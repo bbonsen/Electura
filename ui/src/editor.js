@@ -790,6 +790,7 @@ export function escape() {
 const TOOL_KEYS = { v: 'select', w: 'wire', b: 'bus', l: 'label', s: 'block', q: 'flag', t: 'text' };
 
 function onKeyDown(e) {
+  if (state.mode !== 'schematic') return;
   const el = document.activeElement;
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
   if (document.querySelector('dialog[open]')) return;

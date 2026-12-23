@@ -27,9 +27,11 @@ milestone states what is done and what is not.
 ```
 Electura/
 ├── crates/
-│   ├── electura-core/      data model, connectivity, ERC, annotation, BOM, netlist export
+│   ├── electura-core/      data model, connectivity, ERC, annotation, BOM, netlist export,
+│   │                       board geometry, ratsnest, design rule check
 │   ├── electura-library/   built-in component library, box-symbol generator
-│   ├── electura-kicad/     KiCad symbol libraries, schematics, footprints (import and export)
+│   ├── electura-footprints/ standard packages generated from their dimensions
+│   ├── electura-kicad/     KiCad symbol libraries, schematics, footprints, boards (import and export)
 │   ├── electura-easyeda/   LCSC / EasyEDA component import (symbol + footprint), part search
 │   ├── electura-api/       the JSON command surface that everything else calls
 │   ├── electura-wasm/      the command surface as a WebAssembly module for the UI
@@ -40,7 +42,7 @@ Electura/
 └── examples/
 ```
 
-Later milestones add `electura-pcb` (board geometry, DRC, placement, routing), `electura-fab`
+Later milestones add `electura-route` (placement and routing automation), `electura-fab`
 (Gerber, drill, pick-and-place), `electura-sim` (electrical and thermal analysis),
 `electura-altium`, `electura-eagle` and `electura-mcp`.
 
@@ -75,6 +77,26 @@ Defined in `crates/electura-core/src/model.rs`; the file format is that model as
 * **Board** — outline, stackup, design rules, placed components (with a `locked` flag), tracks,
   vias and zones. Tracks and vias carry `locked` too, so automatic tools know what they may touch.
 
+### Board conventions
+
+* Millimetres, x to the right, y down, seen from the top side. Rotations are in degrees,
+  clockwise on screen. Copper layer 0 is the top, the last one the bottom.
+* A component on the bottom side is mirrored left to right (x negated) before it is rotated;
+  `BoardComponent::transform` in the core and `compXf` in `ui/src/board/model.js` are the two
+  places that implement this, and they must agree.
+* **The schematic owns connectivity.** A pad has the net of the symbol pin with the same number;
+  the board never stores pad nets. Tracks, vias and zones carry a net name. A component remembers
+  the schematic part it came from (`source`), so renumbering a part keeps its place on the board.
+* `board::sync` brings the board in step with the schematic: new components are parked in rows
+  below the outline, removed ones leave, footprint changes are followed; placement, tracks and
+  locks of everything that stays are kept.
+* Copper is described by one shape type for every check: a convex polygon grown by a radius (a
+  circle, a capsule, a rounded rectangle). `geom.rs` measures clearances between such shapes,
+  `connectivity.rs` groups copper into islands per net and derives the ratsnest, `drc.rs` applies
+  the rules.
+* A zone is, for now, solid copper of its net over its whole outline: it connects what lies in
+  it. It is not yet poured around other nets; that comes with the router.
+
 ### Connectivity rules
 
 Implemented in `netlist.rs`, mirrored for drawing in `ui/src/geom.js`.
@@ -101,7 +123,8 @@ sheets. Each issue has a stable code, a plain-language message and a location.
 ## 4. Command surface
 
 `crates/electura-api` exposes every capability as a named command taking and returning JSON
-(`netlist`, `erc`, `annotate`, `bom`, `symbol.box`, `import.kicadSchematic`, `export.bomCsv`, …;
+(`netlist`, `erc`, `annotate`, `bom`, `symbol.box`, `import.kicadSchematic`, `export.bomCsv`,
+`board.sync`, `board.drc`, `footprint.generate`, `export.kicadPcb`, …;
 `electura call --list` prints them). The UI calls them through WebAssembly, scripts through the
 CLI. They are also the assistant's tools: this is what makes the assistant open rather than a
 feature welded to one vendor.
@@ -125,6 +148,14 @@ and no framework.
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
 | `panels/` | component picker (library and LCSC search), new-component dialog, inspector, sheet tree, nets, check list |
 | `core.js`, `platform.js` | bridge to the core; file and HTTP access for desktop and browser |
+| `board/model.js` | board geometry on the UI side: pad positions and nets, boxes, rules per net |
+| `board/render.js` | canvas renderer for the board (layers, ratsnest, DRC markers) and footprint previews |
+| `board/editor.js` | board view, selection, moving with tracks following, routing, vias, outline and zones |
+| `board/board.js` | update from schematic, the running design rule check, footprint assignment |
+| `board/panels.js` | layers, components and nets lists, board inspector, footprint chooser, DRC list |
+
+The schematic and the board are two modes of one window (F1 / F2). Each has its own canvas, tools
+and selection; they share the project, the undo history and the panels' frames.
 
 ---
 
@@ -144,7 +175,7 @@ and no framework.
 
 ## 7. Roadmap
 
-### Milestone 1 — schematic capture (this milestone)
+### Milestone 1 — schematic capture (done)
 
 Schematic editor with hierarchy, sheet ports and buses; live electrical check; annotation;
 built-in library; LCSC search and import; KiCad symbol and schematic import, KiCad schematic and
@@ -170,6 +201,46 @@ unconnected" wire is reported as a warning only; De Morgan body styles are dropp
   distance, component spacing, unrouted nets; violations listed and marked on the board.
 * KiCad `.kicad_pcb` and footprint library import and export.
 * 3D view (later in the milestone).
+
+State on 2026-12-23, first part of the milestone:
+
+* **Done.** Board from schematic with update in both directions of the flow that matters now
+  (schematic to board; the board never changes the schematic except through the footprint
+  chooser). Generated standard footprints with a chooser and suggestions. Placement with
+  locking; tracks that end on a moved part follow it. Manual 45° routing with vias and 2, 4 or 6
+  copper layers; net classes. Board outline and zone outlines. Ratsnest. Design rule check with
+  21 rule codes, running as you work. KiCad `.kicad_pcb` export and import. CLI: `board`, `drc`,
+  `export-kicad-pcb`, `import-kicad-pcb`.
+* **Checked how.** Automated tests for geometry, connectivity, every DRC rule, board sync, the
+  footprint generator and the KiCad board files (`npm test`). The KiCad export is checked against
+  KiCad itself where KiCad is installed (ignored tests: its DRC finds every pad connected and
+  nothing shorted, its Gerbers have every pad where Electura puts it, a board re-saved by KiCad
+  imports the same). The editor was exercised by hand in the browser build with the Blinky
+  example; on that board Electura and KiCad's DRC count the same 20 unrouted connections.
+* **Not done yet in this milestone.** Push-aside routing and differential pairs; zones poured
+  around other nets (a zone counts as solid copper of its net, and is not checked against other
+  nets); outline cut-outs and keep-outs; back annotation of reference changes; the 3D view; an
+  importer for whole KiCad footprint libraries in the interface (single `.kicad_mod` files and
+  the footprints of an imported board work).
+* **Footprints.** `electura-footprints` generates packages from their name (KiCad's naming, so
+  libraries and files line up): 401 in the catalogue, among them all 59 the built-in symbols
+  refer to. Where KiCad is installed, an ignored test compares pad numbers, kinds, positions,
+  sizes and holes with KiCad's footprint of the same name: 395 of the 401 are identical, the six
+  others are deliberate (one solid ground pad under the ESP32 modules, and three small-package
+  cases). For the parametric IC families outside the catalogue, lands can differ from a
+  vendor's drawing by up to a few tenths of a millimetre; the chooser tells the user to check
+  the datasheet. Silkscreen and courtyards are checked for structure, not against KiCad. No
+  KiCad library content is in this repository.
+* **Model gaps found on the way,** for milestone 3: no polygon pad shape (tabs such as SOT-89
+  become rectangles), no paste or mask data per pad, no stroke width on footprint drawings, no
+  keep-outs, and one land that carries two pad numbers (USB type C) passes the DRC only while
+  both numbers are on the same net.
+* **Known limits.** Component boxes are axis-aligned, so a part turned 45° can raise a false
+  component-spacing finding. `board::sync` removes components that are not in the schematic,
+  which includes mounting holes and logos of an imported KiCad board. Hole-to-hole and
+  hole-to-copper distances are not checked. KiCad's parity check reports net-name differences
+  for local labels (`/NAME` there, `NAME` here). Not exercised by hand: the desktop build's file
+  dialogs, and KiCad's graphical editor (only `kicad-cli` and its Python module were used).
 
 ### Milestone 3 — library editor
 

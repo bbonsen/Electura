@@ -578,7 +578,14 @@ fn part_node(plan: &Plan, sheet: &Sheet, p: &Placed, instances: &[Instance], pag
     let (value_at, value_hidden) = place("Value");
     items.push(field("Value", &value, value_at, &[], value_hidden));
     let prop = |key: &str| part.props.get(key).map(String::as_str).unwrap_or("");
-    items.push(field("Footprint", prop("footprint"), hidden_at.clone(), &[], true));
+    // KiCad names a footprint `Library:Name`; ids of footprints taken from KiCad libraries carry
+    // a `kicad:` prefix here, which the board export drops as well.
+    let footprint = prop("footprint");
+    let footprint = match footprint.strip_prefix("kicad:") {
+        Some(rest) if rest.contains(':') => rest,
+        _ => footprint,
+    };
+    items.push(field("Footprint", footprint, hidden_at.clone(), &[], true));
     items.push(field("Datasheet", prop("datasheet"), hidden_at.clone(), &[], true));
     let description = part.props.get("Description").map(String::as_str).or(p.symbol.map(|s| s.description.as_str())).unwrap_or("");
     items.push(field("Description", description, hidden_at.clone(), &[], true));

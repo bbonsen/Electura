@@ -6,7 +6,7 @@
   <title>Electura</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-mode="schematic">
   <div id="app">
     <header id="topbar">
       <div class="brand" title="Electura">
@@ -14,6 +14,10 @@
         <span>Electura</span>
       </div>
       <input id="project-name" class="ghost-input" spellcheck="false" aria-label="Project name">
+      <div id="mode-switch" class="seg" role="tablist" aria-label="Editor">
+        <button data-mode="schematic" role="tab" title="Schematic (F1)">Schematic</button>
+        <button data-mode="board" role="tab" title="Board (F2)">Board</button>
+      </div>
       <nav id="breadcrumb" aria-label="Sheet path"></nav>
       <div class="spacer"></div>
       <div class="group">
@@ -21,9 +25,10 @@
         <button id="btn-redo" class="icon" title="Redo (Ctrl+Shift+Z)" data-icon="redo"></button>
       </div>
       <div class="group">
-        <button id="btn-add" class="primary" title="Add a component (A)"><span data-icon="plus"></span>Add part</button>
-        <button id="btn-annotate" title="Number all parts that have no number yet">Annotate</button>
-        <button id="btn-check" title="Show the electrical check"><span id="check-badge" class="badge ok">✓</span>Check</button>
+        <button id="btn-add" class="primary sch-only" title="Add a component (A)"><span data-icon="plus"></span>Add part</button>
+        <button id="btn-annotate" class="sch-only" title="Number all parts that have no number yet">Annotate</button>
+        <button id="btn-sync" class="board-only" title="Bring the board in step with the schematic"><span data-icon="sync"></span>Update from schematic</button>
+        <button id="btn-check" title="Show the check"><span id="check-badge" class="badge ok">✓</span>Check</button>
       </div>
       <div class="group">
         <button id="btn-file" title="Open, save, import and export"><span data-icon="file"></span>File</button>
@@ -32,24 +37,39 @@
     </header>
 
     <aside id="left">
-      <section class="panel">
+      <section class="panel sch-only">
         <h2>Sheets <button id="btn-new-sheet" class="icon small" title="Draw a sub-sheet block (S)" data-icon="plus"></button></h2>
         <div id="sheet-tree"></div>
       </section>
-      <section class="panel grow">
+      <section class="panel grow sch-only">
         <h2>Nets</h2>
         <div id="net-list" class="list"></div>
+      </section>
+      <section class="panel board-only">
+        <h2>Layers</h2>
+        <div id="layer-list"></div>
+      </section>
+      <section class="panel grow board-only">
+        <h2>Components <span id="component-count" class="count"></span></h2>
+        <div id="component-list" class="list"></div>
+      </section>
+      <section class="panel grow board-only">
+        <h2>Nets</h2>
+        <div id="board-net-list" class="list"></div>
       </section>
     </aside>
 
     <main id="stage">
-      <canvas id="canvas"></canvas>
+      <canvas id="canvas" class="sch-only"></canvas>
+      <canvas id="board-canvas" class="board-only"></canvas>
+      <div id="board-banner" hidden></div>
       <div id="toolbar" role="toolbar" aria-label="Tools"></div>
       <div id="tool-options"></div>
       <div id="hint"></div>
       <div id="statusbar">
         <span id="status-net"></span>
         <span class="spacer"></span>
+        <select id="status-grid" class="board-only" title="Grid the cursor snaps to"></select>
         <span id="status-pos"></span>
         <button id="btn-fit" class="icon small" title="Fit to window (F)" data-icon="fit"></button>
         <span id="status-zoom"></span>
@@ -70,6 +90,7 @@
 
   <dialog id="picker" class="sheet-dialog"></dialog>
   <dialog id="newpart" class="sheet-dialog"></dialog>
+  <dialog id="footprints" class="sheet-dialog"></dialog>
   <div id="menu" class="menu" hidden></div>
   <div id="toast" hidden></div>
 

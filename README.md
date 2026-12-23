@@ -3,9 +3,9 @@
 An open-source electronics CAD with a clean, quiet interface. Electura runs as a desktop app
 (Tauri) and in a browser, with one Rust core behind both.
 
-**Status: milestone 1, schematic capture.** The PCB editor, design rule check, autorouter,
-fabrication output, board analysis and the assistant are planned; see
-[ARCHITECTURE.md](ARCHITECTURE.md) for the roadmap.
+**Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
+Automatic placement and routing, fabrication output, board analysis and the assistant are
+planned; see [ARCHITECTURE.md](ARCHITECTURE.md) for the roadmap.
 
 ## What works today
 
@@ -25,7 +25,29 @@ fabrication output, board analysis and the assistant are planned; see
 * **KiCad interchange** — import and export schematics (`.kicad_sch`, hierarchy included), export
   a netlist for KiCad's PCB editor.
 * **Bill of materials** — CSV, generic or in JLCPCB's assembly format.
-* **Command line** — `electura check | netlist | bom | annotate | import-kicad | export-kicad`.
+* **Board editor** (the Board tab, `F2`) — the board is made from the schematic and follows it:
+  * **Update from schematic** adds new components, removes the ones that are gone and follows
+    footprint changes, keeping what you placed and routed.
+  * **Footprints** — choose from about 400 generated standard packages (chip parts, SOIC, SOT,
+    QFP, QFN, DIP, headers, JST, terminal blocks, modules and more), or from parts imported from
+    LCSC or KiCad, with suggestions that fit the part. They use KiCad's names and are checked
+    against KiCad's own footprints; still check the datasheet of your part before ordering.
+  * **Placement** — drag, rotate, flip to the other side; tracks that end on a part follow it.
+    **Lock** a component, track or via to keep it where it is.
+  * **Routing** — 45° tracks that snap to pads, vias with a layer change, 2, 4 or 6 copper
+    layers, track width from the design rules or the net's class. The connections still to make
+    are shown as thin lines and counted per net.
+  * **Board outline and copper zones** — draw them, drag corners and edges, or type a size.
+  * **Live design rule check** — clearances, shorts, track widths, via and drill sizes, annular
+    rings, distance to the board edge, component spacing, unrouted connections. Click a finding
+    to jump to it.
+  * **KiCad** — export and import the board as `.kicad_pcb`.
+* **Command line** — `electura check | netlist | bom | annotate | board | drc | import-kicad |
+  export-kicad | export-kicad-pcb | import-kicad-pcb`.
+
+Not there yet on the board side: automatic placement and routing, pushing other tracks aside
+while routing, zones poured around other nets (a zone is treated as solid copper of its net),
+drawing your own footprints, Gerber output, a 3D view.
 
 ## Run it
 
@@ -57,7 +79,8 @@ Tests:
 npm test
 ```
 
-**File → Open the example** loads a 555 blinker with a sub-sheet used twice.
+**File → Open the example** loads a 555 blinker with a sub-sheet used twice. Its parts have
+footprints, so the Board tab can make a board from it right away.
 
 ## Keys
 
@@ -72,13 +95,25 @@ npm test
 | `Q` | No-connect flag | `Esc` | Step back |
 | `T` | Note | `/` | Flip the wire corner |
 
+On the board (`F1` schematic, `F2` board):
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| `W` | Route a track | `R` / `Shift+R` | Rotate |
+| `V` while routing | Via and change side | `X` | Flip to the other side |
+| `I` | Via | `L` | Lock or unlock |
+| `O` | Board outline | `1` `2` … | Work on that copper layer |
+| `Z` | Copper zone | Arrow keys | Nudge by one grid step |
+| `Backspace` | Step back while routing | `Enter` | Finish a track or shape |
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `crates/electura-core` | Data model, connectivity, electrical check, annotation, BOM |
+| `crates/electura-core` | Data model, connectivity, electrical check, annotation, BOM, board geometry, ratsnest, design rule check |
 | `crates/electura-library` | Built-in symbols and the box-symbol generator |
-| `crates/electura-kicad` | KiCad symbols, schematics, footprints |
+| `crates/electura-footprints` | Standard footprints generated from package dimensions |
+| `crates/electura-kicad` | KiCad symbols, schematics, footprints, boards |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |

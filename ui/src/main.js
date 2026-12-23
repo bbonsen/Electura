@@ -4,7 +4,7 @@ import { initCore, call } from './core.js';
 import * as platform from './platform.js';
 import {
   state, on, emit, setProject, blankProject, mutate, serialize, setTool, undo, redo, canUndo, canRedo, inGesture,
-  currentSheet, select,
+  currentSheet, select, setMode, setBoardTool, selectBoard,
 } from './store.js';
 import { readTheme } from './render.js';
 import { initEditor, requestDraw, fitView, zoomBy } from './editor.js';
@@ -14,6 +14,11 @@ import { initPicker, openPicker } from './panels/picker.js';
 import { initNewPart, openNewPart } from './panels/newpart.js';
 import { initInspector, focusField } from './panels/inspector.js';
 import { initSidebar, toggleIssues } from './panels/sidebar.js';
+import { readBoardTheme } from './board/render.js';
+import { initBoardEditor, requestBoardDraw, fitBoard, zoomBoardBy, setLayer } from './board/editor.js';
+import { initBoard, updateFromSchematic, runBoardCheck } from './board/board.js';
+import { initBoardPanels, openFootprintChooser } from './board/panels.js';
+import * as boardModel from './board/model.js';
 
 const $ = (id) => document.getElementById(id);
 const AUTOSAVE = 'electura.autosave';
@@ -46,7 +51,26 @@ const HINTS = {
   text: 'Click where the note should go',
 };
 
+const BOARD_TOOLS = [
+  { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
+  { id: 'route', icon: 'route', tip: 'Route a track', key: 'W' },
+  { id: 'via', icon: 'via', tip: 'Via', key: 'I' },
+  { divider: true },
+  { id: 'outline', icon: 'outline', tip: 'Draw the board outline', key: 'O' },
+  { id: 'zone', icon: 'zone', tip: 'Copper zone', key: 'Z' },
+];
+
+const BOARD_HINTS = {
+  route: 'Click a pad to start · click to turn · a pad of the same net finishes · V drops a via and changes side · / flips the corner · Backspace steps back',
+  via: 'Click a track or a pad to add a via on its net',
+  outline: 'Click the corners of the board · click the first corner again or press Enter to close',
+  zone: 'Click the corners of a copper zone on the active layer · Enter closes it',
+};
+
+const inBoard = () => state.mode === 'board';
+
 function activeToolId() {
+  if (inBoard()) return state.pcb.tool;
   if (state.tool === 'label' && state.toolOpts.kind === 'port') return 'port';
   if (state.tool === 'place') return state.toolOpts.symbol?.power ? 'power' : 'place';
   return state.tool;
@@ -59,13 +83,15 @@ function openPowerMenu() {
 
 function buildToolbar() {
   const bar = $('toolbar');
-  for (const t of TOOLS) {
+  bar.replaceChildren();
+  for (const t of inBoard() ? BOARD_TOOLS : TOOLS) {
     if (t.divider) { bar.append(h('div', { class: 'divider' })); continue; }
     bar.append(h('button', {
       dataset: { tool: t.id, tip: t.key ? `${t.tip}  ·  ${t.key}` : t.tip },
       'aria-label': t.tip,
       onclick: () => {
-        if (t.menu) openPowerMenu();
+        if (inBoard()) setBoardTool(t.id);
+        else if (t.menu) openPowerMenu();
         else if (t.picker) openPicker();
         else setTool(t.tool || t.id, { ...(t.opts || {}) });
       },
@@ -73,13 +99,41 @@ function buildToolbar() {
   }
 }
 
+function drawBoardToolOptions(opts) {
+  const pcb = state.pcb;
+  const b = boardModel.board();
+  if (!b) return;
+  if (pcb.tool === 'route') {
+    const auto = boardModel.rules().trackWidth;
+    opts.append(h('label', { class: 'opt' }, 'Width', h('input', {
+      value: pcb.toolOpts.width || '', placeholder: `${auto} auto`, inputMode: 'decimal', title: 'Track width in mm; empty follows the design rules and net classes',
+      onchange: (e) => {
+        const v = parseFloat(e.target.value.replace(',', '.'));
+        if (v > 0) pcb.toolOpts.width = v; else { delete pcb.toolOpts.width; e.target.value = ''; }
+        e.target.blur();
+      },
+      onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); e.stopPropagation(); },
+    }), 'mm'));
+  }
+  if (pcb.tool === 'route' || pcb.tool === 'zone') {
+    opts.append(h('label', { class: 'opt' }, 'Layer', h('select', { onchange: (e) => { setLayer(+e.target.value); e.target.blur(); } },
+      Array.from({ length: boardModel.bottomLayer(b) + 1 }, (_, i) => h('option', { value: i, selected: i === pcb.layer }, boardModel.layerName(i, b))))));
+  }
+  if (pcb.tool === 'zone') {
+    const current = pcb.toolOpts.net ?? boardModel.defaultZoneNet();
+    opts.append(h('label', { class: 'opt' }, 'Net', h('select', { onchange: (e) => { pcb.toolOpts.net = e.target.value; e.target.blur(); } },
+      boardModel.netNames().map((n) => h('option', { value: n, selected: n === current }, n)))));
+  }
+}
+
 function drawToolState() {
   const active = activeToolId();
   for (const b of document.querySelectorAll('#toolbar button')) b.classList.toggle('active', b.dataset.tool === active);
-  $('hint').textContent = HINTS[activeToolId()] || HINTS[state.tool] || '';
+  $('hint').textContent = inBoard() ? (BOARD_HINTS[state.pcb.tool] || '') : (HINTS[activeToolId()] || HINTS[state.tool] || '');
   const opts = $('tool-options');
   opts.replaceChildren();
-  if (state.tool === 'label') {
+  if (inBoard()) drawBoardToolOptions(opts);
+  else if (state.tool === 'label') {
     const o = state.toolOpts;
     const seg = (items, current, apply) => h('div', { class: 'seg' }, items.map(([value, text]) =>
       h('button', { class: value === current ? 'active' : '', onclick: () => { apply(value); emit('tool'); requestDraw(); } }, text)));
@@ -229,6 +283,30 @@ async function exportKicadSchematic() {
   }
 }
 
+async function importKicadBoard() {
+  try {
+    const f = await platform.openTextFile('KiCad board', ['kicad_pcb']);
+    if (!f) return;
+    const res = call('import.kicadPcb', { project: state.project, text: f.text });
+    mutate((p) => {
+      p.board = res.project.board;
+      p.footprints = res.project.footprints || {};
+    });
+    setMode('board');
+    runBoardCheck();
+    fitBoard();
+    toast(res.warnings.length ? `Board imported with ${res.warnings.length} notes: ${res.warnings.slice(0, 2).join(' ')}` : 'KiCad board imported.');
+    if (res.warnings.length) console.warn('KiCad board import notes:', res.warnings);
+  } catch (err) {
+    fail(err);
+  }
+}
+
+function exportKicadBoard() {
+  if (!state.project.board) return toast('There is no board yet. Switch to Board and create it first.');
+  return exportText('export.kicadPcb', {}, fileBase() + '.kicad_pcb', 'KiCad board', 'kicad_pcb');
+}
+
 function fileMenu() {
   const base = fileBase();
   showMenu($('btn-file'), [
@@ -240,11 +318,13 @@ function fileMenu() {
     { divider: true },
     { heading: 'Import' },
     { label: 'KiCad schematic…', action: importKicadSchematic },
+    { label: 'KiCad board (replaces the board)…', action: importKicadBoard },
     { label: 'KiCad symbol library…', action: () => openPicker() },
     { divider: true },
     { heading: 'Export' },
     { label: 'Netlist for KiCad PCB (.net)', action: () => exportText('export.kicadNetlist', {}, base + '.net', 'KiCad netlist', 'net') },
     { label: 'KiCad schematic (.kicad_sch)', action: exportKicadSchematic },
+    { label: 'KiCad board (.kicad_pcb)', action: exportKicadBoard },
     { label: 'Bill of materials (.csv)', action: () => exportText('export.bomCsv', { style: 'generic' }, base + '-bom.csv', 'CSV', 'csv') },
     { label: 'BOM for JLCPCB assembly (.csv)', action: () => exportText('export.bomCsv', { style: 'jlcpcb' }, base + '-bom-jlcpcb.csv', 'CSV', 'csv') },
   ]);
@@ -261,7 +341,7 @@ function drawTitle() {
 
 function drawEmptyState() {
   const sheet = currentSheet();
-  const empty = sheet && !sheet.parts.length && !sheet.wires.length && !sheet.blocks.length && !sheet.labels.length && state.tool === 'select';
+  const empty = !inBoard() && sheet && !sheet.parts.length && !sheet.wires.length && !sheet.blocks.length && !sheet.labels.length && state.tool === 'select';
   let el = document.querySelector('.empty-state');
   if (!empty) return void el?.remove();
   if (!el) {
@@ -290,12 +370,40 @@ function setTheme(name) {
   document.documentElement.dataset.theme = name;
   localStorage.setItem('electura.theme', name);
   readTheme();
+  readBoardTheme();
   requestDraw();
+  requestBoardDraw();
+  emit('layers');
+}
+
+// ---- schematic <-> board ---------------------------------------------------------------------------
+
+const GRIDS = [0.05, 0.1, 0.25, 0.5, 1, 1.27, 2.54];
+
+function drawMode() {
+  document.body.dataset.mode = state.mode;
+  for (const b of document.querySelectorAll('#mode-switch button')) b.classList.toggle('active', b.dataset.mode === state.mode);
+  $('btn-check').title = inBoard() ? 'Show the design rule check' : 'Show the electrical check';
+  $('breadcrumb').style.visibility = inBoard() ? 'hidden' : '';
+  $('status-net').textContent = '';
+  buildToolbar();
+  drawToolState();
+  drawEmptyState();
+  emit('view');
+  if (!inBoard()) requestDraw();
+}
+
+function drawSyncButton() {
+  const p = state.pcb.pending;
+  const n = p ? p.added.length + p.removed.length + p.changed.length : 0;
+  $('btn-sync').classList.toggle('pending', n > 0);
+  $('btn-sync').title = n ? `The schematic has ${n} ${n === 1 ? 'change' : 'changes'} the board does not have yet` : 'Bring the board in step with the schematic';
 }
 
 async function boot() {
   document.documentElement.dataset.theme = localStorage.getItem('electura.theme') || 'dark';
   readTheme();
+  readBoardTheme();
   hydrateIcons();
   buildToolbar();
   await initCore();
@@ -312,14 +420,35 @@ async function boot() {
   initNewPart((sym) => setTool('place', { symbol: sym }));
   initInspector();
   initSidebar();
+  initBoardEditor($('board-canvas'), { save, open, chooseFootprint: openFootprintChooser });
+  initBoard();
+  initBoardPanels();
+  on('mode', drawMode);
+  on('drc', drawSyncButton);
+  on('layers', () => { if (inBoard()) drawToolState(); });
+  on('status', (text) => { if (inBoard()) $('status-net').textContent = text || (state.pcb.highlightNet ? `Net ${state.pcb.highlightNet}` : ''); });
+  for (const b of document.querySelectorAll('#mode-switch button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+  $('btn-sync').addEventListener('click', () => updateFromSchematic());
+  $('status-grid').replaceChildren(...GRIDS.map((g) => h('option', { value: g, selected: g === state.pcb.grid }, `Grid ${g} mm`)));
+  $('status-grid').addEventListener('change', (e) => { state.pcb.grid = +e.target.value; e.target.blur(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'F1' && e.key !== 'F2') return;
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    setMode(e.key === 'F1' ? 'schematic' : 'board');
+  });
 
   on('tool', () => { drawToolState(); drawEmptyState(); });
   on('change', () => { drawTitle(); drawEmptyState(); scheduleAnalysis(); autosave(); });
   on('nav', drawEmptyState);
   on('project', drawTitle);
-  on('pointer', (m) => { $('status-pos').textContent = `${(m.x * 0.254).toFixed(1)}, ${(m.y * 0.254).toFixed(1)} mm`; });
-  on('view', () => { $('status-zoom').textContent = `${Math.round(state.view.k * 50)}%`; });
+  on('pointer', (m) => {
+    $('status-pos').textContent = m.mm ? `${m.x.toFixed(2)}, ${m.y.toFixed(2)} mm` : `${(m.x * 0.254).toFixed(1)}, ${(m.y * 0.254).toFixed(1)} mm`;
+  });
+  // 100% is life size on a 96 dpi screen.
+  on('view', () => { $('status-zoom').textContent = inBoard() ? `${Math.round((state.pcb.view.k / 3.78) * 100)}%` : `${Math.round(state.view.k * 50)}%`; });
   on('highlight', () => {
+    if (inBoard()) return void ($('status-net').textContent = state.pcb.highlightNet ? `Net ${state.pcb.highlightNet}` : '');
     const net = state.highlightNet != null ? state.analysis?.netlist?.nets[state.highlightNet] : null;
     $('status-net').textContent = net ? `Net ${net.name} · ${net.nodes.length} pins` : '';
   });
@@ -333,7 +462,7 @@ async function boot() {
   ]));
   $('btn-check').addEventListener('click', () => toggleIssues());
   $('btn-file').addEventListener('click', fileMenu);
-  $('btn-fit').addEventListener('click', fitView);
+  $('btn-fit').addEventListener('click', () => (inBoard() ? fitBoard() : fitView()));
   $('btn-new-sheet').addEventListener('click', () => setTool('block'));
   $('btn-theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
   $('project-name').addEventListener('change', (e) => {
@@ -352,12 +481,15 @@ async function boot() {
   } else {
     setProject(blankProject());
   }
-  drawToolState();
+  drawMode();
   drawTitle();
   fitView();
   emit('view');
   // Handy when poking at the app from the console, and for automated checks.
-  window.electura = { state, call, lib, setProject, fitView, zoomBy, select, setTool };
+  window.electura = {
+    state, call, lib, setProject, fitView, zoomBy, select, setTool,
+    setMode, setBoardTool, selectBoard, fitBoard, zoomBoardBy, updateFromSchematic, runBoardCheck, board: boardModel,
+  };
 }
 
 boot().catch((err) => {

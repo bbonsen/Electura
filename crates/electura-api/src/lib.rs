@@ -6,7 +6,7 @@
 //! commands, an assistant from any provider can do the same way. Nothing here touches the file
 //! system or the network; the host passes file contents and fetched data in.
 
-use electura_core::{annotate, bom, bus, erc, export, netlist, Project, Symbol};
+use electura_core::{annotate, board, bom, bus, drc, erc, export, netlist, Project, Symbol};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -27,6 +27,14 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "erc", about: "{project} -> electrical rule check: issues plus the netlist." },
     Command { name: "annotate", about: "{project, reset?} -> {project, changed}: number the parts." },
     Command { name: "bom", about: "{project} -> bill of materials rows." },
+    Command { name: "board.sync", about: "{project} -> {project, report}: bring the board in step with the schematic." },
+    Command { name: "board.drc", about: "{project} -> {issues, errors, warnings, ratsnest}: the design rule check." },
+    Command { name: "export.kicadPcb", about: "{project} -> text of a .kicad_pcb file." },
+    Command { name: "import.kicadPcb", about: "{text, project} -> {project, warnings}: replace the board by a KiCad one." },
+    Command { name: "board.pads", about: "{project} -> every pad at its place on the board, with its net." },
+    Command { name: "footprint.generate", about: "{name} -> the standard footprint with this name, or null." },
+    Command { name: "footprint.catalog", about: "The standard footprints on offer." },
+    Command { name: "footprint.suggest", about: "{prefix, pads} -> likely footprint names for a component." },
     Command { name: "bus.members", about: "{text} -> member net names of a bus name, or null." },
     Command { name: "export.bomCsv", about: "{project, style?: generic|jlcpcb} -> CSV text." },
     Command { name: "export.kicadNetlist", about: "{project} -> KiCad netlist (.net) text." },
@@ -91,6 +99,27 @@ pub fn call(cmd: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({ "project": project, "changed": changed }))
         }
         "bom" => out(bom::bom(&netlist::netlist(&arg::<Project>(args, "project")?))),
+        "board.sync" => {
+            let mut project: Project = arg(args, "project")?;
+            let report = board::sync(&mut project, &electura_footprints::generate);
+            Ok(json!({ "project": project, "report": report }))
+        }
+        "board.drc" => out(drc::check(&arg::<Project>(args, "project")?)),
+        "export.kicadPcb" => out(electura_kicad::export_board(&arg::<Project>(args, "project")?)?),
+        "import.kicadPcb" => {
+            let mut project: Project = arg(args, "project")?;
+            let warnings = electura_kicad::import_board(&arg::<String>(args, "text")?, &mut project)?;
+            Ok(json!({ "project": project, "warnings": warnings }))
+        }
+        "board.pads" => {
+            let project: Project = arg(args, "project")?;
+            out(board::placed_pads(&project, &netlist::netlist(&project)))
+        }
+        "footprint.generate" => out(electura_footprints::generate(&arg::<String>(args, "name")?)),
+        "footprint.catalog" => out(electura_footprints::catalog()),
+        "footprint.suggest" => {
+            out(electura_footprints::suggest(&arg::<String>(args, "prefix")?, opt(args, "pads")?.unwrap_or(0)))
+        }
         "bus.members" => out(bus::members(&arg::<String>(args, "text")?)),
         "export.bomCsv" => {
             let rows = bom::bom(&netlist::netlist(&arg::<Project>(args, "project")?));

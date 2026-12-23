@@ -24,6 +24,27 @@ fn r4(v: f64) -> f64 {
     }
 }
 
+/// How a footprint node is to be read: as a library footprint, or as one placed on a board.
+///
+/// A footprint in a board file keeps its drawings and pad positions in its own, unrotated frame,
+/// but pad angles include the footprint's rotation, and a footprint on the back of the board is
+/// stored flipped: y negated, the front and back layers swapped, pad angles negated. [`convert`]
+/// undoes both, so the result is the footprint as it is in a library (seen on the top side).
+#[derive(Clone, Copy)]
+pub(crate) struct Frame {
+    /// Rotation of the footprint on the board, degrees counter-clockwise (KiCad's `at` angle).
+    pub angle: f64,
+    /// The footprint is on the back of the board.
+    pub back: bool,
+    /// Rounding applied to every length and angle.
+    pub round: fn(f64) -> f64,
+}
+
+impl Frame {
+    /// A footprint as it is stored in a `.kicad_mod` file.
+    pub(crate) const LIBRARY: Frame = Frame { angle: 0.0, back: false, round: r4 };
+}
+
 /// Parse a `.kicad_mod` footprint. `lib_name` is the library nickname (the `.pretty` folder
 /// name without its extension); the id becomes `kicad:<lib_name>:<footprint name>`.
 pub fn import_footprint(text: &str, lib_name: &str) -> Result<Footprint, String> {
@@ -38,18 +59,20 @@ pub fn import_footprint(text: &str, lib_name: &str) -> Result<Footprint, String>
     let name = root.arg_text(0).ok_or_else(|| format!("footprint in '{lib_name}': the footprint has no name"))?;
     // Inside a board file the name carries the library nickname.
     let short = name.rsplit(':').next().unwrap_or(name);
-    let mut fp = Footprint {
-        id: format!("kicad:{lib_name}:{short}"),
-        name: short.to_string(),
-        description: root.child_text("descr").unwrap_or("").trim().to_string(),
-        ..Default::default()
-    };
+    Ok(convert(&root, format!("kicad:{lib_name}:{short}"), short.to_string(), &Frame::LIBRARY))
+}
+
+/// Convert a `(footprint …)` node, from a library or from a board, to a footprint with the given
+/// id and name. See [`Frame`] for what is undone for a footprint taken from a board.
+pub(crate) fn convert(root: &Sexpr, id: String, name: String, frame: &Frame) -> Footprint {
+    let mut fp = Footprint { id, name, description: root.child_text("descr").unwrap_or("").trim().to_string(), ..Default::default() };
     for item in root.args() {
         match item.tag() {
-            Some("pad") => fp.pads.extend(pad(item)),
+            Some("pad") => fp.pads.extend(pad(item, frame)),
             Some("fp_line") | Some("fp_rect") | Some("fp_circle") | Some("fp_arc") | Some("fp_poly") => {
-                if let Some(layer) = graphic_layer(item) {
-                    if let Some(shape) = graphic(item) {
+                if let Some(layer) = graphic_layer(item, frame.back) {
+                    if let Some(shape) = graphic(item, frame.round) {
+                        let shape = if frame.back { mirror_y(shape, frame.round) } else { shape };
                         fp.graphics.push(FootprintGraphic { layer: layer.to_string(), shape });
                     }
                 }
@@ -57,7 +80,24 @@ pub fn import_footprint(text: &str, lib_name: &str) -> Result<Footprint, String>
             _ => {}
         }
     }
-    Ok(fp)
+    fp
+}
+
+/// A drawing mirrored top to bottom (y negated), which is how KiCad stores a flipped footprint.
+fn mirror_y(shape: Graphic, r4: fn(f64) -> f64) -> Graphic {
+    match shape {
+        Graphic::Line { pts, closed, fill, unit } => {
+            Graphic::Line { pts: pts.into_iter().map(|p| [p[0], r4(-p[1])]).collect(), closed, fill, unit }
+        }
+        Graphic::Rect { x, y, w, h, fill, unit } => Graphic::Rect { x, y: r4(-(y + h)), w, h, fill, unit },
+        Graphic::Circle { cx, cy, r, fill, unit } => Graphic::Circle { cx, cy: r4(-cy), r, fill, unit },
+        Graphic::Arc { cx, cy, r, a1, a2, unit } => {
+            // Angles change sign, so the arc that ran from a1 to a2 now runs from -a2 to -a1.
+            let start = r4(norm_deg(-a2));
+            Graphic::Arc { cx, cy: r4(-cy), r, a1: start, a2: r4(start + (a2 - a1)), unit }
+        }
+        Graphic::Text { x, y, text, size, anchor, unit } => Graphic::Text { x, y: r4(-y), text, size, anchor, unit },
+    }
 }
 
 fn xy(parent: &Sexpr, tag: &str) -> Option<(f64, f64)> {
@@ -76,13 +116,14 @@ fn layers(item: &Sexpr) -> Vec<&str> {
     out
 }
 
-/// The Electura layer a footprint drawing belongs to, or `None` for layers that are not kept.
-fn graphic_layer(item: &Sexpr) -> Option<&'static str> {
-    layers(item).into_iter().find_map(|l| match l {
-        "F.SilkS" | "F.Silkscreen" => Some("silk"),
-        "F.Fab" => Some("fab"),
-        "F.CrtYd" | "F.Courtyard" => Some("courtyard"),
-        "Edge.Cuts" => Some("edge"),
+/// The Electura layer a footprint drawing belongs to, or `None` for layers that are not kept:
+/// the front layers of a footprint on the front, the back layers of one that is flipped.
+fn graphic_layer(item: &Sexpr, back: bool) -> Option<&'static str> {
+    layers(item).into_iter().find_map(|l| match (l, back) {
+        ("F.SilkS" | "F.Silkscreen", false) | ("B.SilkS" | "B.Silkscreen", true) => Some("silk"),
+        ("F.Fab", false) | ("B.Fab", true) => Some("fab"),
+        ("F.CrtYd" | "F.Courtyard", false) | ("B.CrtYd" | "B.Courtyard", true) => Some("courtyard"),
+        ("Edge.Cuts", _) => Some("edge"),
         _ => None,
     })
 }
@@ -96,7 +137,7 @@ fn is_filled(item: &Sexpr) -> Fill {
     }
 }
 
-fn graphic(item: &Sexpr) -> Option<Graphic> {
+fn graphic(item: &Sexpr, r4: fn(f64) -> f64) -> Option<Graphic> {
     match item.tag()? {
         "fp_line" => {
             let (s, e) = (xy(item, "start")?, xy(item, "end")?);
@@ -151,7 +192,8 @@ fn graphic(item: &Sexpr) -> Option<Graphic> {
 }
 
 /// Convert a pad. Returns `None` for pads without copper (paste or mask apertures).
-fn pad(item: &Sexpr) -> Option<Pad> {
+fn pad(item: &Sexpr, frame: &Frame) -> Option<Pad> {
+    let r4 = frame.round;
     let kind = match item.arg_text(1)? {
         "thru_hole" => PadKind::Through,
         "np_thru_hole" => PadKind::Npth,
@@ -167,7 +209,8 @@ fn pad(item: &Sexpr) -> Option<Pad> {
     }
     let at = item.child("at")?;
     let (mut x, mut y) = (at.arg_f64(0)?, at.arg_f64(1)?);
-    let angle = at.arg_f64(2).unwrap_or(0.0);
+    // The pad's angle within the footprint.
+    let angle = at.arg_f64(2).unwrap_or(0.0) - frame.angle;
     let size = item.child("size")?;
     let (mut w, mut h) = (size.arg_f64(0)?, size.arg_f64(1).unwrap_or(size.arg_f64(0)?));
 
@@ -207,6 +250,8 @@ fn pad(item: &Sexpr) -> Option<Pad> {
             _ => {}
         }
     }
+    // A flipped footprint: y and the pad angle are negated, and its own side is the back.
+    let (y, rot, own_side) = if frame.back { (-y, angle, back) } else { (y, -angle, front) };
     Some(Pad {
         number: item.arg_text(0).unwrap_or("").to_string(),
         shape,
@@ -215,11 +260,11 @@ fn pad(item: &Sexpr) -> Option<Pad> {
         y: r4(y),
         w: r4(w),
         h: r4(h),
-        rot: r4(norm_deg(-angle)),
+        rot: r4(norm_deg(rot)),
         drill,
         slot,
         radius,
-        side: if front || kind != PadKind::Smd { BoardSide::Top } else { BoardSide::Bottom },
+        side: if own_side || kind != PadKind::Smd { BoardSide::Top } else { BoardSide::Bottom },
     })
 }
 

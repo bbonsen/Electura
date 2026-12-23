@@ -3,16 +3,18 @@
 import { h, icon } from '../ui.js';
 import {
   state, on, selected, mutate, find, currentSheet, symbolOf, refOf, setRef, sheetById, goTo, renamePort, usesOf,
-  select, unitSuffix, pathKey,
+  select, unitSuffix, pathKey, setMode, selectBoard,
 } from '../store.js';
 import { renderPreview } from '../render.js';
 import { rotateSelection, flipSelection, duplicateSelection, deleteSelection, fitView } from '../editor.js';
+import { boardInspector, openFootprintChooser } from '../board/panels.js';
+import { centerOnBoard } from '../board/editor.js';
 
 let root;
 
 export function initInspector() {
   root = document.getElementById('inspector');
-  for (const evt of ['selection', 'change', 'nav', 'analysis', 'highlight']) on(evt, schedule);
+  for (const evt of ['selection', 'change', 'nav', 'analysis', 'highlight', 'mode', 'drc']) on(evt, schedule);
   schedule();
 }
 
@@ -89,8 +91,12 @@ function partView(part) {
       const units = Array.from({ length: sym.units }, (_, i) => [String(i + 1), `Unit ${String.fromCharCode(65 + i)}`]);
       fields.append(selectField('Unit', String(part.unit || 1), units, (v) => edit(id, (p) => { p.unit = +v; })));
     }
+    const fpField = textField('Footprint', prop('footprint'), setProp('footprint'), { placeholder: 'none yet' });
+    const fpInput = fpField.lastChild;
+    fpField.replaceChild(h('div', { class: 'inline' }, fpInput,
+      h('button', { class: 'outline icon', title: 'Choose a footprint', disabled: ref.includes('?'), onclick: () => openFootprintChooser(ref) }, icon('search'))), fpField.lastChild);
     fields.append(
-      textField('Footprint', prop('footprint'), setProp('footprint'), { placeholder: 'Library:Name' }),
+      fpField,
       textField('LCSC part', prop('lcsc'), setProp('lcsc'), { placeholder: 'C12345' }),
       textField('MPN', prop('mpn'), setProp('mpn')),
       textField('Manufacturer', prop('manufacturer'), setProp('manufacturer')),
@@ -101,9 +107,15 @@ function partView(part) {
       fields.append(h('div', { class: 'muted', style: 'font-size:12px' }, 'This sheet is used more than once; the reference belongs to this instance.'));
     }
   }
+  const onBoard = state.project.board?.components.find((c) => c.ref === ref);
   out.push(fields, actions(
     act('Rotate', 'rotate', rotateSelection), act('Flip', 'flip', () => flipSelection('h')),
-    act('Duplicate', 'plus', duplicateSelection), act('Delete', 'trash', deleteSelection, 'danger')));
+    act('Duplicate', 'plus', duplicateSelection), act('Delete', 'trash', deleteSelection, 'danger'),
+    onBoard ? act('Show on board', 'enter', () => {
+      setMode('board');
+      selectBoard(['c:' + ref]);
+      requestAnimationFrame(() => centerOnBoard(onBoard.x, onBoard.y, 0));
+    }) : null));
   return out;
 }
 
@@ -263,6 +275,7 @@ function sheetView() {
 }
 
 function draw() {
+  if (state.mode === 'board') return void root.replaceChildren(...boardInspector().flat(Infinity).filter(Boolean));
   const items = selected();
   let view;
   if (!items.length) view = sheetView();

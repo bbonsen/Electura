@@ -21,11 +21,32 @@ export const state = {
   dirty: false,
   /** { name, path } of the file the project was opened from or saved to. */
   file: null,
+  /** Which editor is showing: 'schematic' or 'board'. */
+  mode: 'schematic',
+  /** Board editor state. Selection keys are 'c:<ref>', 't:<track id>', 'v:<via id>', 'z:<zone id>', 'outline'. */
+  pcb: {
+    view: { x: -10, y: -10, k: 8 },
+    selection: new Set(),
+    tool: 'select',
+    toolOpts: {},
+    /** Active copper layer. */
+    layer: 0,
+    /** Hidden layer keys: 'cu0', 'cu1', ..., 'silk-top', 'silk-bottom', 'fab', 'courtyard', 'ratsnest'. */
+    hidden: new Set(['fab']),
+    /** Name of the highlighted net, or null. */
+    highlightNet: null,
+    grid: 0.25,
+    /** Latest design rule check: { issues, errors, warnings, ratsnest }. */
+    report: null,
+    /** What updating from the schematic would change: a sync report, or null when in step. */
+    pending: null,
+  },
 };
 
 // ---------------------------------------------------------------------------------------------
 // Events: 'project' (another project loaded), 'change' (project edited), 'draw' (repaint only),
-// 'nav' (moved to another sheet), 'selection', 'tool', 'analysis'.
+// 'nav' (moved to another sheet), 'selection', 'tool', 'analysis', 'mode' (schematic <-> board),
+// 'drc' (board check finished).
 
 const handlers = new Map();
 export function on(evt, fn) {
@@ -86,6 +107,14 @@ export function setProject(project, file = null) {
   redoStack.length = 0;
   idCounter = 0;
   scanIds(project.sheets);
+  scanIds(project.board);
+  state.pcb.selection.clear();
+  state.pcb.highlightNet = null;
+  state.pcb.report = null;
+  state.pcb.pending = null;
+  state.pcb.layer = 0;
+  state.pcb.sync = null;
+  state.pcb.fitted = false;
   syncBlocks();
   state.rev++;
   emit('project');
@@ -137,6 +166,47 @@ function repairNavigation() {
   while (state.path.length && !sheetAt(state.path)) state.path.pop();
   const sheet = currentSheet();
   for (const id of [...state.selection]) if (!find(id, sheet)) state.selection.delete(id);
+  for (const key of [...state.pcb.selection]) if (!findBoard(key)) state.pcb.selection.delete(key);
+}
+
+/** The board item behind a selection key, as { kind, item }, or null. */
+export function findBoard(key) {
+  const b = state.project.board;
+  if (!b) return null;
+  if (key === 'outline') return b.outline?.length ? { kind: 'outline', item: b } : null;
+  const id = key.slice(2);
+  const pick = (kind, list, test) => { const item = (list || []).find(test); return item ? { kind, item } : null; };
+  if (key.startsWith('c:')) return pick('component', b.components, (c) => c.ref === id);
+  if (key.startsWith('t:')) return pick('track', b.tracks, (t) => t.id === id);
+  if (key.startsWith('v:')) return pick('via', b.vias, (v) => v.id === id);
+  if (key.startsWith('z:')) return pick('zone', b.zones, (z) => z.id === id);
+  return null;
+}
+
+export function setMode(mode) {
+  if (state.mode === mode) return;
+  state.mode = mode;
+  emit('mode');
+  emit('tool');
+  emit('selection');
+  emit('draw');
+}
+
+export function selectBoard(keys, { add = false, toggle = false } = {}) {
+  const sel = state.pcb.selection;
+  if (!add && !toggle) sel.clear();
+  for (const k of keys) {
+    if (toggle && sel.has(k)) sel.delete(k); else sel.add(k);
+  }
+  emit('selection');
+  emit('draw');
+}
+
+export function setBoardTool(tool, opts = {}) {
+  state.pcb.tool = tool;
+  state.pcb.toolOpts = opts;
+  emit('tool');
+  emit('draw');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -359,5 +429,10 @@ export function serialize() {
   const used = new Set();
   for (const s of p.sheets) for (const part of s.parts) used.add(part.symbol);
   for (const id of Object.keys(p.symbols)) if (!used.has(id)) delete p.symbols[id];
+  // Footprints stay while a part names them or the board uses them.
+  const fps = new Set((p.board?.components || []).map((c) => c.footprint));
+  for (const s of p.sheets) for (const part of s.parts) if (part.props?.footprint) fps.add(part.props.footprint);
+  for (const sym of Object.values(p.symbols)) if (sym.props?.footprint) fps.add(sym.props.footprint);
+  for (const id of Object.keys(p.footprints || {})) if (!fps.has(id)) delete p.footprints[id];
   return JSON.stringify(p, null, 1) + '\n';
 }

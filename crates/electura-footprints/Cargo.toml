@@ -1,0 +1,15 @@
+[package]
+name = "electura-footprints"
+description = "Electura footprint library: standard packages generated from their dimensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+electura-kicad.workspace = true
+electura-library.workspace = true

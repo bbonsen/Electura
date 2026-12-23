@@ -1,6 +1,8 @@
 //! Helpers shared by the integration tests.
 #![allow(dead_code)]
 
+pub mod board_fixture;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

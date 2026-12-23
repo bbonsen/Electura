@@ -1,0 +1,478 @@
+// Canvas renderer for the board and for footprint previews.
+
+import { state } from '../store.js';
+import { FONT } from '../render.js';
+import * as M from './model.js';
+
+/** Colours from the CSS custom properties `--pcb-*`. */
+export const colors = {};
+const KEYS = [
+  'bg', 'board', 'edge', 'grid', 'top', 'bottom', 'inner1', 'inner2', 'pad', 'hole', 'via', 'silk-top', 'silk-bottom',
+  'fab', 'courtyard', 'ratsnest', 'select', 'highlight', 'text', 'error', 'warn', 'locked',
+];
+export function readBoardTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of KEYS) colors[k] = cs.getPropertyValue('--pcb-' + k).trim();
+}
+
+export function layerColor(i, b = M.board()) {
+  const bottom = M.bottomLayer(b);
+  if (i === 0) return colors.top;
+  if (i === bottom) return colors.bottom;
+  return i % 2 ? colors.inner1 : colors.inner2;
+}
+
+const hidden = (key) => state.pcb.hidden.has(key);
+const copperHidden = (first, last) => {
+  for (let i = first; i <= last; i++) if (!hidden('cu' + i)) return false;
+  return true;
+};
+
+// ---- primitives ----------------------------------------------------------------------------------
+
+function padPath(ctx, pad, growBy = 0) {
+  const w = pad.w + growBy * 2, h = pad.h + growBy * 2;
+  ctx.beginPath();
+  if (pad.shape === 'round' || pad.shape === 'oval') {
+    const r = Math.min(w, h) / 2;
+    ctx.roundRect(-w / 2, -h / 2, w, h, r);
+  } else if (pad.shape === 'roundrect') {
+    ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(w, h) * Math.min(0.5, Math.max(0, pad.radius ?? 0.25)) + growBy);
+  } else {
+    ctx.rect(-w / 2, -h / 2, w, h);
+  }
+}
+
+function drawPadShape(ctx, pad, fill, growBy = 0) {
+  ctx.save();
+  ctx.translate(pad.x, pad.y);
+  ctx.rotate((pad.rot * Math.PI) / 180);
+  padPath(ctx, pad, growBy);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHole(ctx, pad) {
+  if (!pad.drill) return;
+  ctx.save();
+  ctx.translate(pad.x, pad.y);
+  ctx.rotate((pad.rot * Math.PI) / 180);
+  ctx.beginPath();
+  // A slot runs along the pad's longer side.
+  if (pad.slot && pad.slot > pad.drill) {
+    if (pad.h > pad.w) ctx.roundRect(-pad.drill / 2, -pad.slot / 2, pad.drill, pad.slot, pad.drill / 2);
+    else ctx.roundRect(-pad.slot / 2, -pad.drill / 2, pad.slot, pad.drill, pad.drill / 2);
+  }
+  else ctx.arc(0, 0, pad.drill / 2, 0, Math.PI * 2);
+  ctx.fillStyle = colors.hole;
+  ctx.fill();
+  ctx.restore();
+}
+
+function strokeGraphic(ctx, g) {
+  ctx.beginPath();
+  if (g.t === 'line') {
+    (g.pts || []).forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    if (g.closed) ctx.closePath();
+  } else if (g.t === 'rect') ctx.rect(g.x, g.y, g.w, g.h);
+  else if (g.t === 'circle') ctx.arc(g.cx, g.cy, g.r, 0, Math.PI * 2);
+  else if (g.t === 'arc') ctx.arc(g.cx, g.cy, g.r, (g.a1 * Math.PI) / 180, (g.a2 * Math.PI) / 180);
+  else return;
+  if (g.fill === 'solid') { ctx.fillStyle = ctx.strokeStyle; ctx.fill(); }
+  ctx.stroke();
+}
+
+/** Footprint drawings of one layer ('silk', 'fab', 'courtyard') in the footprint's own frame. */
+function drawGraphics(ctx, fp, layer, color, width) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const g of fp.graphics || []) if (g.layer === layer) strokeGraphic(ctx, g);
+}
+
+function withComponent(ctx, c, fn) {
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.rotate(((c.rot || 0) * Math.PI) / 180);
+  if (c.side === 'bottom') ctx.scale(-1, 1);
+  fn();
+  ctx.restore();
+}
+
+function text(ctx, str, x, y, size, color, align = 'center') {
+  ctx.font = `500 ${size}px ${FONT}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(str, x, y);
+}
+
+function polygon(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+  ctx.closePath();
+}
+
+function trackPath(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+}
+
+// ---- the board -----------------------------------------------------------------------------------
+
+/**
+ * Paint the board. `overlay` = { draft, band, ghost, cursor } from the editor: the track being
+ * routed, the selection rectangle, a shape being drawn, the snapped cursor.
+ */
+export function renderBoard(canvas, overlay = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  const v = state.pcb.view;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(dpr * v.k, 0, 0, dpr * v.k, -v.x * v.k * dpr, -v.y * v.k * dpr);
+  const px = 1 / v.k;
+  const b = M.board();
+  const x1 = v.x, y1 = v.y, x2 = v.x + w / v.k, y2 = v.y + h / v.k;
+
+  // Board substrate first, so the grid sits on top of it.
+  if (b?.outline?.length >= 3) {
+    polygon(ctx, b.outline);
+    ctx.fillStyle = colors.board;
+    ctx.fill();
+  }
+
+  // Grid: millimetre dots, heavier every 5 mm, thinned out when zoomed far away.
+  let step = 1;
+  while (step * v.k < 9) step *= 5;
+  ctx.fillStyle = colors.grid;
+  const dot = Math.max(px, 0.02);
+  for (let gx = Math.floor(x1 / step) * step; gx <= x2; gx += step) {
+    for (let gy = Math.floor(y1 / step) * step; gy <= y2; gy += step) {
+      const major = Math.round(gx / step) % 5 === 0 && Math.round(gy / step) % 5 === 0;
+      const s = major ? dot * 2.2 : dot;
+      ctx.fillRect(gx - s / 2, gy - s / 2, s, s);
+    }
+  }
+  if (!b) return;
+
+  const pads = M.placedPads();
+  const active = state.pcb.layer;
+  const bottom = M.bottomLayer(b);
+  const hi = state.pcb.highlightNet;
+  const layers = [];
+  for (let i = bottom; i >= 0; i--) if (i !== active && !hidden('cu' + i)) layers.push(i);
+  if (!hidden('cu' + active)) layers.push(active);
+
+  // Zones: a tint and a dashed outline.
+  for (const z of b.zones || []) {
+    if (hidden('cu' + z.layer) || (z.outline || []).length < 3) continue;
+    polygon(ctx, z.outline);
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = layerColor(z.layer, b);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.setLineDash([6 * px, 4 * px]);
+    ctx.strokeStyle = layerColor(z.layer, b);
+    ctx.lineWidth = 1.2 * px;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+
+  // Bottom silkscreen lies under everything else.
+  const silk = (side) => {
+    if (hidden('silk-' + side)) return;
+    for (const c of b.components) {
+      if ((c.side || 'top') !== side) continue;
+      const fp = M.footprintOf(c);
+      if (fp) withComponent(ctx, c, () => drawGraphics(ctx, fp, 'silk', colors['silk-' + side], Math.max(0.12, px)));
+    }
+  };
+  silk('bottom');
+
+  // Copper, layer by layer, the active one last and at full strength.
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const layer of layers) {
+    const color = layerColor(layer, b);
+    ctx.globalAlpha = layer === active ? 1 : 0.5;
+    for (const t of b.tracks || []) {
+      if (t.layer !== layer || t.pts.length < 2) continue;
+      trackPath(ctx, t.pts);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = t.width;
+      ctx.stroke();
+    }
+    for (const p of pads) {
+      if (p.kind !== 'smd' || p.first !== layer) continue;
+      drawPadShape(ctx, p, color);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Through-hole pads and vias reach every layer.
+  for (const p of pads) {
+    if (p.kind === 'smd' || copperHidden(p.first, p.last)) continue;
+    if (p.kind === 'through') drawPadShape(ctx, p, colors.pad);
+    drawHole(ctx, p);
+  }
+  for (const via of b.vias || []) {
+    if (copperHidden(Math.min(via.from, via.to), Math.max(via.from, via.to))) continue;
+    ctx.beginPath();
+    ctx.arc(via.x, via.y, via.diameter / 2, 0, Math.PI * 2);
+    ctx.fillStyle = colors.via;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(via.x, via.y, via.drill / 2, 0, Math.PI * 2);
+    ctx.fillStyle = colors.hole;
+    ctx.fill();
+  }
+
+  // The highlighted net, brightened.
+  if (hi) {
+    ctx.globalAlpha = 0.85;
+    for (const t of b.tracks || []) {
+      if (t.net !== hi || hidden('cu' + t.layer)) continue;
+      trackPath(ctx, t.pts);
+      ctx.strokeStyle = colors.highlight;
+      ctx.lineWidth = t.width;
+      ctx.stroke();
+    }
+    for (const p of pads) if (p.net === hi && p.kind !== 'npth' && !copperHidden(p.first, p.last)) drawPadShape(ctx, p, colors.highlight);
+    for (const via of b.vias || []) {
+      if (via.net !== hi) continue;
+      ctx.beginPath();
+      ctx.arc(via.x, via.y, via.diameter / 2, 0, Math.PI * 2);
+      ctx.arc(via.x, via.y, via.drill / 2, 0, Math.PI * 2, true);
+      ctx.fillStyle = colors.highlight;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Component drawings and names.
+  silk('top');
+  for (const [layer, width] of [['fab', 0.08], ['courtyard', 0.05]]) {
+    if (hidden(layer)) continue;
+    for (const c of b.components) {
+      const fp = M.footprintOf(c);
+      if (fp) withComponent(ctx, c, () => drawGraphics(ctx, fp, layer, colors[layer], Math.max(width, px)));
+    }
+  }
+  for (const c of b.components) {
+    const fp = M.footprintOf(c);
+    const side = c.side || 'top';
+    if (!fp) {
+      // A component whose footprint is missing still needs to be seen and moved.
+      ctx.strokeStyle = colors.error;
+      ctx.lineWidth = Math.max(0.1, px);
+      ctx.setLineDash([4 * px, 3 * px]);
+      ctx.strokeRect(c.x - 1.5, c.y - 1.5, 3, 3);
+      ctx.setLineDash([]);
+    }
+    const box = M.componentBox(c, fp);
+    // The name sits above the component at a fixed size on screen, clear of its own pads.
+    if (!hidden('silk-' + side) && (box[2] - box[0]) * v.k >= 12) {
+      ctx.globalAlpha = side === 'bottom' ? 0.6 : 0.9;
+      text(ctx, c.ref, (box[0] + box[2]) / 2, box[1] - 7 * px, 10.5 * px, colors.text);
+      ctx.globalAlpha = 1;
+    }
+    if (c.locked) {
+      // A pin in the corner marks a component that is fixed in place.
+      ctx.beginPath();
+      ctx.arc(box[2], box[1], 3.2 * px, 0, Math.PI * 2);
+      ctx.fillStyle = colors.locked;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(box[2], box[1], 1.2 * px, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bg;
+      ctx.fill();
+    }
+  }
+
+  // Pad numbers and net names once there is room for them.
+  if (v.k > 22) {
+    for (const p of pads) {
+      if (p.kind === 'npth' || copperHidden(p.first, p.last)) continue;
+      const room = Math.min(p.w, p.h);
+      const size = Math.min(room * 0.62, 0.7);
+      if (size * v.k < 6) continue;
+      const netShown = p.net && Math.max(p.w, p.h) * v.k > 60 && size * v.k > 7;
+      text(ctx, p.number, p.x, p.y - (netShown ? size * 0.55 : 0), size, colors.bg);
+      if (netShown) text(ctx, p.net.length > 9 ? p.net.slice(0, 8) + '…' : p.net, p.x, p.y + size * 0.6, size * 0.62, colors.bg);
+    }
+  }
+
+  // Board edge on top of the copper.
+  if (b.outline?.length >= 3) {
+    polygon(ctx, b.outline);
+    ctx.strokeStyle = colors.edge;
+    ctx.lineWidth = Math.max(0.12, 1.5 * px);
+    ctx.stroke();
+  }
+
+  // Ratsnest: what still has to be connected.
+  const rats = state.pcb.report?.ratsnest?.airwires || [];
+  if (!hidden('ratsnest') && rats.length) {
+    ctx.lineWidth = Math.max(px, 0.03);
+    for (const a of rats) {
+      ctx.strokeStyle = hi && a.net === hi ? colors.highlight : colors.ratsnest;
+      ctx.globalAlpha = hi && a.net !== hi ? 0.35 : 1;
+      ctx.beginPath();
+      ctx.moveTo(a.from[0], a.from[1]);
+      ctx.lineTo(a.to[0], a.to[1]);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Selection.
+  const sel = state.pcb.selection;
+  ctx.strokeStyle = colors.select;
+  ctx.lineWidth = Math.max(1.5 * px, 0.04);
+  for (const key of sel) {
+    if (key === 'outline') {
+      polygon(ctx, b.outline);
+      ctx.stroke();
+      ctx.fillStyle = colors.select;
+      for (const p of b.outline) ctx.fillRect(p[0] - 3.5 * px, p[1] - 3.5 * px, 7 * px, 7 * px);
+      continue;
+    }
+    const id = key.slice(2);
+    if (key.startsWith('c:')) {
+      const c = b.components.find((x) => x.ref === id);
+      if (!c) continue;
+      const box = M.componentBox(c);
+      ctx.strokeRect(box[0] - 2 * px, box[1] - 2 * px, box[2] - box[0] + 4 * px, box[3] - box[1] + 4 * px);
+    } else if (key.startsWith('t:')) {
+      const t = b.tracks.find((x) => x.id === id);
+      if (!t) continue;
+      trackPath(ctx, t.pts);
+      ctx.save();
+      ctx.lineWidth = t.width + 4 * px;
+      ctx.globalAlpha = 0.45;
+      ctx.stroke();
+      ctx.restore();
+    } else if (key.startsWith('v:')) {
+      const via = b.vias.find((x) => x.id === id);
+      if (!via) continue;
+      ctx.beginPath();
+      ctx.arc(via.x, via.y, via.diameter / 2 + 2 * px, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (key.startsWith('z:')) {
+      const z = b.zones.find((x) => x.id === id);
+      if (!z) continue;
+      polygon(ctx, z.outline);
+      ctx.stroke();
+      ctx.fillStyle = colors.select;
+      for (const p of z.outline) ctx.fillRect(p[0] - 3 * px, p[1] - 3 * px, 6 * px, 6 * px);
+    }
+  }
+
+  // Findings of the design rule check.
+  for (const issue of state.pcb.report?.issues || []) {
+    if (issue.x == null || issue.code === 'unrouted') continue;
+    ctx.beginPath();
+    ctx.arc(issue.x, issue.y, Math.max(7 * px, 0.25), 0, Math.PI * 2);
+    ctx.strokeStyle = issue.severity === 'error' ? colors.error : colors.warn;
+    ctx.lineWidth = 1.6 * px;
+    ctx.stroke();
+  }
+
+  // What the active tool is drawing.
+  if (overlay.draft) {
+    const d = overlay.draft;
+    const color = layerColor(d.layer, b);
+    if (d.pts.length > 1) {
+      trackPath(ctx, d.pts);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = d.width;
+      ctx.stroke();
+    }
+    if (d.preview?.length > 1) {
+      ctx.globalAlpha = 0.7;
+      trackPath(ctx, d.preview);
+      ctx.strokeStyle = d.blocked ? colors.error : color;
+      ctx.lineWidth = d.width;
+      ctx.stroke();
+      // The clearance the rules ask for, as a faint halo.
+      ctx.globalAlpha = 0.13;
+      ctx.lineWidth = d.width + 2 * d.clearance;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (overlay.ghost?.length) {
+    ctx.beginPath();
+    overlay.ghost.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    if (overlay.ghostClosed) ctx.closePath();
+    ctx.strokeStyle = colors.select;
+    ctx.lineWidth = 1.5 * px;
+    ctx.setLineDash([5 * px, 4 * px]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (overlay.band) {
+    const r = overlay.band;
+    ctx.fillStyle = colors.select;
+    ctx.globalAlpha = 0.08;
+    ctx.fillRect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = px;
+    ctx.strokeStyle = colors.select;
+    ctx.strokeRect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+  }
+  if (overlay.cursor) {
+    const c = overlay.cursor;
+    ctx.strokeStyle = colors.select;
+    ctx.lineWidth = px;
+    ctx.beginPath();
+    if (c.snapped) ctx.arc(c.x, c.y, 5 * px, 0, Math.PI * 2);
+    else { ctx.moveTo(c.x - 5 * px, c.y); ctx.lineTo(c.x + 5 * px, c.y); ctx.moveTo(c.x, c.y - 5 * px); ctx.lineTo(c.x, c.y + 5 * px); }
+    ctx.stroke();
+  }
+}
+
+// ---- footprint preview -----------------------------------------------------------------------------
+
+/** Draw one footprint, fitted to a small canvas. */
+export function renderFootprintPreview(canvas, fp) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 240, h = canvas.clientHeight || 160;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!fp) return;
+  const box = [...M.footprintBox(fp)];
+  for (const g of fp.graphics || []) {
+    if (g.t === 'line') for (const p of g.pts || []) { box[0] = Math.min(box[0], p[0]); box[1] = Math.min(box[1], p[1]); box[2] = Math.max(box[2], p[0]); box[3] = Math.max(box[3], p[1]); }
+  }
+  const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
+  const k = Math.min((w - 24) / bw, (h - 24) / bh, 60);
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, (w / 2 - ((box[0] + box[2]) / 2) * k) * dpr, (h / 2 - ((box[1] + box[3]) / 2) * k) * dpr);
+  const px = 1 / k;
+  drawGraphics(ctx, fp, 'courtyard', colors.courtyard, Math.max(0.05, px));
+  drawGraphics(ctx, fp, 'fab', colors.fab, Math.max(0.08, px));
+  for (const pad of fp.pads || []) {
+    const p = { ...pad, rot: pad.rot || 0, shape: pad.shape || 'rect', kind: pad.kind || 'smd' };
+    if (p.kind !== 'npth') drawPadShape(ctx, p, p.kind === 'through' ? colors.pad : (p.side === 'bottom' ? colors.bottom : colors.top));
+    drawHole(ctx, p);
+  }
+  drawGraphics(ctx, fp, 'silk', colors['silk-top'], Math.max(0.12, px));
+  for (const pad of fp.pads || []) {
+    const size = Math.min(pad.w, pad.h) * 0.6;
+    if (size * k >= 7 && pad.number) text(ctx, pad.number, pad.x, pad.y, Math.min(size, 0.9), colors.bg);
+  }
+}

@@ -4,6 +4,8 @@
     python3 scripts/gen-example.py lib.json ui/examples/blinky.electura
     electura annotate ui/examples/blinky.electura
     electura check ui/examples/blinky.electura      # expect 0 errors, 0 warnings
+
+The example has no board: 'electura board <copy>' or the Board tab makes one from it.
 """
 import json, sys
 lib = json.load(open(sys.argv[1])); lib = lib if isinstance(lib, list) else lib['ok']
@@ -12,8 +14,14 @@ n = [0]
 def uid(p):
     n[0] += 1; return f"{p}{n[0]}"
 used = {}
+# Footprints for the generic symbols, so the board can be made from the example as it is.
+FOOTPRINTS = {
+    'R': 'Resistor_SMD:R_0603_1608Metric', 'C': 'Capacitor_SMD:C_0603_1608Metric', 'LED': 'LED_SMD:LED_0603_1608Metric',
+    'Conn_01x02': 'Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical',
+}
 def part(name, x, y, ref, value=None, rot=0, props=None):
     s = by[name]; used[s['id']] = s
+    if props is None and name in FOOTPRINTS: props = {"footprint": FOOTPRINTS[name]}
     return {"id": uid('p'), "symbol": s['id'], "x": x, "y": y, "rot": rot, "mirror": False, "unit": 1,
             "ref": ref, "value": value or s.get('props', {}).get('value', name), "props": props or {}}
 def wire(x1, y1, x2, y2): return {"id": uid('w'), "x1": x1, "y1": y1, "x2": x2, "y2": y2}
@@ -26,7 +34,7 @@ def pwr(name, x, y): return part(name, x, y, '#PWR', name)
 main = {"id": "main", "name": "Main", "parts": [
     part('NE555', 0, 0, 'U1', 'NE555', props={"footprint": "Package_DIP:DIP-8_W7.62mm"}),
     part('R', -120, -90, 'R1', '1k'), part('R', -120, -40, 'R2', '47k'),
-    part('C', -120, 30, 'C1', '10u'), part('C', -65, 40, 'C2', '10n'),
+    part('C', -120, 30, 'C1', '10u', props={"footprint": "Capacitor_SMD:C_0805_2012Metric"}), part('C', -65, 40, 'C2', '10n'),
     dict(part('Conn_01x02', -240, -30, 'J1', '5 V in'), mirror=True), part('C', -180, 0, 'C3', '100n'),
     pwr('+5V', -120, -110), pwr('GND', -120, 50), pwr('+5V', -85, 10), pwr('GND', -65, 60),
     pwr('+5V', 0, -70), pwr('GND', 0, 70), pwr('+5V', -180, -50), pwr('GND', -180, 30),

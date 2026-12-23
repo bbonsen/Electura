@@ -82,6 +82,7 @@ function drawNets() {
 // ---- check -------------------------------------------------------------------------------------
 
 function drawIssues() {
+  if (state.mode === 'board') return;
   const a = state.analysis;
   const badge = document.getElementById('check-badge');
   const summary = document.getElementById('issues-summary');
@@ -112,6 +113,7 @@ export function toggleIssues(open) {
 
 export function initSidebar() {
   for (const evt of ['change', 'nav', 'project']) on(evt, () => { drawSheets(); drawBreadcrumb(); });
+  on('mode', drawIssues);
   for (const evt of ['analysis', 'highlight']) on(evt, drawNets);
   on('analysis', drawIssues);
   document.getElementById('issues-toggle').addEventListener('click', () => toggleIssues());

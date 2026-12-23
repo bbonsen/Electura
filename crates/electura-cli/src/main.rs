@@ -16,6 +16,11 @@ Usage:
   electura annotate <project> [--reset]             Number the parts (rewrites the file)
   electura import-kicad <root.kicad_sch> [-o file]  Convert a KiCad schematic to Electura
   electura export-kicad <project> [-o directory]    Write KiCad schematic files
+  electura board <project> [-o file]                Bring the board in step with the schematic
+  electura drc <project>                            Run the board's design rule check
+  electura export-kicad-pcb <project> [-o file]     Write the board as a KiCad .kicad_pcb file
+  electura import-kicad-pcb <project> <board.kicad_pcb> [-o file]
+                                                    Replace the board by a KiCad one
   electura call <command> [json | @file]            Run any core command with JSON arguments
   electura call --list                              List the core commands
 
@@ -146,6 +151,55 @@ fn run(raw: &[String]) -> Result<ExitCode, String> {
                 std::fs::write(&path, f["text"].as_str().unwrap_or("")).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
                 println!("{}", path.display());
             }
+        }
+        "board" => {
+            let path = first()?;
+            let res = call("board.sync", &json!({ "project": load_project(&path)? }))?;
+            let r = &res["report"];
+            let count = |k: &str| r[k].as_array().map_or(0, Vec::len);
+            println!("{} added, {} removed, {} changed", count("added"), count("removed"), count("changed"));
+            for c in r["withoutFootprint"].as_array().into_iter().flatten() {
+                println!("no footprint: {}", c.as_str().unwrap_or(""));
+            }
+            for c in r["unknownFootprint"].as_array().into_iter().flatten() {
+                println!("footprint not found: {} ({})", c[0].as_str().unwrap_or(""), c[1].as_str().unwrap_or(""));
+            }
+            if r["unannotated"].as_u64().unwrap_or(0) > 0 {
+                println!("{} parts are not numbered yet; run 'electura annotate' first", r["unannotated"]);
+            }
+            let text = serde_json::to_string_pretty(&res["project"]).map_err(|e| e.to_string())? + "\n";
+            let target = args.output.clone().unwrap_or(path);
+            std::fs::write(&target, text).map_err(|e| format!("cannot write {target}: {e}"))?;
+        }
+        "drc" => {
+            let report = call("board.drc", &json!({ "project": load_project(&first()?)? }))?;
+            for i in report["issues"].as_array().into_iter().flatten() {
+                let at = match (i["x"].as_f64(), i["y"].as_f64()) {
+                    (Some(x), Some(y)) => format!("  [{x:.2}, {y:.2} mm]"),
+                    _ => String::new(),
+                };
+                println!("{:7} {:22} {}{}", i["severity"].as_str().unwrap_or(""), i["code"].as_str().unwrap_or(""), i["message"].as_str().unwrap_or(""), at);
+            }
+            let (errors, warnings) = (report["errors"].as_u64().unwrap_or(0), report["warnings"].as_u64().unwrap_or(0));
+            println!("{errors} errors, {warnings} warnings, {} connections to route", report["ratsnest"]["unrouted"].as_u64().unwrap_or(0));
+            if errors > 0 {
+                return Ok(ExitCode::from(1));
+            }
+        }
+        "export-kicad-pcb" => {
+            let text = call("export.kicadPcb", &json!({ "project": load_project(&first()?)? }))?;
+            emit(&args.output, &text_of(text))?;
+        }
+        "import-kicad-pcb" => {
+            let path = first()?;
+            let board = args.positional.get(1).ok_or_else(|| format!("'{cmd}' needs a project and a .kicad_pcb file.\n\n{USAGE}"))?;
+            let res = call("import.kicadPcb", &json!({ "project": load_project(&path)?, "text": read(board)? }))?;
+            for w in res["warnings"].as_array().into_iter().flatten() {
+                eprintln!("note: {}", w.as_str().unwrap_or(""));
+            }
+            let text = serde_json::to_string_pretty(&res["project"]).map_err(|e| e.to_string())? + "\n";
+            let target = args.output.clone().unwrap_or(path);
+            std::fs::write(&target, text).map_err(|e| format!("cannot write {target}: {e}"))?;
         }
         "call" => {
             if has("--list") {

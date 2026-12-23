@@ -117,6 +117,8 @@ export async function removeLibrary(name) {
 }
 
 export const findFootprint = (id) => footprints.get(id);
+/** Footprints that came with imported parts (LCSC, KiCad). */
+export const allFootprints = () => [...footprints.values()];
 
 export async function addFootprint(fp) {
   if (!fp?.id) return;

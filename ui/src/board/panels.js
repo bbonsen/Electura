@@ -1,0 +1,577 @@
+// Board mode panels: layers, components and nets on the left, the inspector on the right, the
+// design rule check along the bottom, and the footprint chooser.
+
+import { h, icon, toast } from '../ui.js';
+import { state, on, emit, mutate, findBoard, selectBoard, setMode, goTo, select } from '../store.js';
+import * as M from './model.js';
+import { layerColor, colors, renderFootprintPreview } from './render.js';
+import {
+  requestBoardDraw, centerOnBoard, setLayer, rotateBoardSelection, flipBoardSelection, lockBoardSelection, deleteBoardSelection,
+} from './editor.js';
+import {
+  updateFromSchematic, syncNotes, catalog, footprintByName, suggestions, alike, assignFootprint, pinCount, setRectOutline,
+  setLayerCount,
+} from './board.js';
+import * as lib from '../library.js';
+
+const pcb = () => state.pcb;
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => String(Math.round(v * 1000) / 1000);
+const short = (name) => (name || '').split(':').pop();
+
+// ---- left: layers ----------------------------------------------------------------------------------
+
+function toggleHidden(key) {
+  if (pcb().hidden.has(key)) pcb().hidden.delete(key); else pcb().hidden.add(key);
+  emit('layers');
+}
+
+function drawLayers() {
+  const b = M.board();
+  const rows = [];
+  const eye = (key) => h('button', {
+    class: 'icon small eye' + (pcb().hidden.has(key) ? ' off' : ''), title: pcb().hidden.has(key) ? 'Show' : 'Hide',
+    onclick: (e) => { e.stopPropagation(); toggleHidden(key); },
+  }, icon(pcb().hidden.has(key) ? 'eyeOff' : 'eye'));
+  const n = M.bottomLayer(b) + 1;
+  for (let i = 0; i < n; i++) {
+    rows.push(h('div', {
+      class: 'row' + (pcb().layer === i ? ' active' : ''), title: `Work on ${M.layerName(i, b)} (${i + 1})`,
+      onclick: () => setLayer(i),
+    }, h('span', { class: 'swatch', style: `background:${layerColor(i, b)}` }), h('span', { class: 'name' }, M.layerName(i, b)),
+    h('span', { class: 'count' }, 'copper'), eye('cu' + i)));
+  }
+  for (const [key, name, color] of [
+    ['silk-top', 'Silkscreen top', colors['silk-top']], ['silk-bottom', 'Silkscreen bottom', colors['silk-bottom']],
+    ['courtyard', 'Courtyards', colors.courtyard], ['fab', 'Component outlines', colors.fab], ['ratsnest', 'Unrouted connections', colors.ratsnest],
+  ]) {
+    rows.push(h('div', { class: 'row', onclick: () => toggleHidden(key) },
+      h('span', { class: 'swatch line', style: `background:${color}` }), h('span', { class: 'name' }, name), eye(key)));
+  }
+  $('layer-list').replaceChildren(...rows);
+}
+
+// ---- left: components --------------------------------------------------------------------------------
+
+function drawComponents() {
+  const b = M.board();
+  const comps = (state.analysis?.netlist?.components || []).filter((c) => !c.ref.startsWith('#'));
+  const placed = new Map((b?.components || []).map((c) => [c.ref, c]));
+  const rows = comps.map((c) => {
+    const on = placed.get(c.ref);
+    const missing = !c.footprint;
+    const unknown = !missing && !on && !c.ref.includes('?');
+    return h('div', {
+      class: 'row' + (pcb().selection.has('c:' + c.ref) ? ' active' : ''),
+      title: missing ? 'No footprint yet: click to choose one' : `${c.ref} · ${c.value || ''} · ${c.footprint}`,
+      onclick: (e) => {
+        if (on) {
+          selectBoard(['c:' + c.ref], { toggle: e.shiftKey });
+          if (!e.shiftKey) centerOnBoard(on.x, on.y, 0);
+        } else if (c.ref.includes('?')) toast('Number this part first: Annotate in the schematic.');
+        else openFootprintChooser(c.ref);
+      },
+    }, h('span', { class: 'name' }, h('strong', {}, c.ref), ' ', h('span', { class: 'muted' }, c.value || '')),
+    missing ? h('span', { class: 'tag warn' }, 'footprint?')
+      : unknown ? h('span', { class: 'tag warn' }, pcb().pending ? 'not placed' : 'unknown')
+        : h('span', { class: 'count' }, short(c.footprint)),
+    on?.locked ? h('span', { class: 'lock', title: 'Locked' }, icon('lock')) : null);
+  });
+  $('component-list').replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted', style: 'padding:4px 8px;font-size:12px' }, 'Parts of the schematic appear here.')]));
+  $('component-count').textContent = comps.length ? `${comps.filter((c) => placed.has(c.ref)).length}/${comps.length}` : '';
+}
+
+// ---- left: nets ----------------------------------------------------------------------------------------
+
+function drawBoardNets() {
+  const status = new Map((pcb().report?.ratsnest?.nets || []).map((n) => [n.name, n]));
+  const rows = [];
+  for (const net of state.analysis?.netlist?.nets || []) {
+    const pins = net.nodes.length;
+    if (pins < 2) continue;
+    if (rows.length > 400) break;
+    const st = status.get(net.name);
+    const open = st ? Math.max(0, st.islands - 1) : null;
+    rows.push(h('div', {
+      class: 'row' + (pcb().highlightNet === net.name ? ' active' : ''),
+      title: net.nodes.map((n) => `${n.ref}.${n.pin}`).join(', '),
+      onclick: () => {
+        pcb().highlightNet = pcb().highlightNet === net.name ? null : net.name;
+        emit('highlight');
+        requestBoardDraw();
+      },
+    }, h('span', { class: 'name' }, net.name),
+    open == null ? h('span', { class: 'count' }, pins)
+      : open ? h('span', { class: 'count todo', title: `${open} still to route` }, `${open} open`)
+        : h('span', { class: 'count done', title: 'Fully routed' }, '✓')));
+  }
+  $('board-net-list').replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted', style: 'padding:4px 8px;font-size:12px' }, 'Nets of the schematic appear here.')]));
+}
+
+// ---- stage: banner and empty state --------------------------------------------------------------------
+
+function drawBanner() {
+  const el = $('board-banner');
+  if (state.mode !== 'board') { el.hidden = true; return; }
+  const b = M.board();
+  const r = pcb().sync;
+  const comps = (state.analysis?.netlist?.components || []).filter((c) => !c.ref.startsWith('#'));
+  const notes = syncNotes(r);
+  const fix = r?.withoutFootprint?.length
+    ? h('button', { class: 'outline', onclick: () => openFootprintChooser(r.withoutFootprint[0]) }, 'Choose footprints')
+    : null;
+  if (!b) {
+    el.className = 'board-start';
+    el.hidden = false;
+    const ready = r ? r.added.length : 0;
+    el.replaceChildren(...[
+      h('strong', {}, 'No board yet'),
+      h('div', {}, comps.length
+        ? `The schematic has ${comps.length} ${comps.length === 1 ? 'part' : 'parts'}; ${ready} ${ready === 1 ? 'has' : 'have'} a footprint and can be placed.`
+        : 'Draw the schematic first: the board gets its parts and connections from it.'),
+      notes ? h('div', { class: 'muted' }, `Waiting: ${notes}.`) : null,
+      h('div', { class: 'actions', style: 'justify-content:center;margin-top:8px' },
+        h('button', { class: 'primary', disabled: !comps.length, onclick: () => updateFromSchematic() }, 'Create the board'), fix),
+    ].filter(Boolean));
+    return;
+  }
+  const p = pcb().pending;
+  if (!p && !notes) { el.hidden = true; return; }
+  el.className = 'board-note';
+  el.hidden = false;
+  const bits = [];
+  if (p?.added.length) bits.push(`${p.added.length} new`);
+  if (p?.removed.length) bits.push(`${p.removed.length} removed`);
+  if (p?.changed.length) bits.push(`${p.changed.length} changed`);
+  if (fix) fix.classList.add('small');
+  el.replaceChildren(...[
+    h('span', {}, p ? `The schematic has changed: ${bits.join(', ')}.` : `Not on the board yet: ${notes}.`),
+    p ? h('button', { class: 'primary small', onclick: () => updateFromSchematic() }, 'Update board') : null,
+    fix,
+  ].filter(Boolean));
+}
+
+// ---- bottom: design rule check ---------------------------------------------------------------------
+
+function keysOf(items) {
+  const b = M.board();
+  const keys = [];
+  for (const id of items || []) {
+    if (b.components.some((c) => c.ref === id)) keys.push('c:' + id);
+    else if (b.tracks.some((t) => t.id === id)) keys.push('t:' + id);
+    else if (b.vias.some((v) => v.id === id)) keys.push('v:' + id);
+    else if ((b.zones || []).some((z) => z.id === id)) keys.push('z:' + id);
+  }
+  return keys;
+}
+
+export function drawBoardIssues() {
+  if (state.mode !== 'board') return;
+  const r = pcb().report;
+  const badge = $('check-badge');
+  const summary = $('issues-summary');
+  const list = $('issues-list');
+  if (!r) {
+    badge.className = 'badge ok';
+    badge.textContent = '–';
+    summary.textContent = 'No board yet';
+    list.replaceChildren();
+    return;
+  }
+  badge.className = 'badge ' + (r.errors ? 'error' : r.warnings ? 'warn' : 'ok');
+  badge.textContent = r.errors || r.warnings || '✓';
+  summary.textContent = r.errors || r.warnings
+    ? [r.errors ? `${r.errors} ${r.errors === 1 ? 'error' : 'errors'}` : null, r.warnings ? `${r.warnings} ${r.warnings === 1 ? 'warning' : 'warnings'}` : null].filter(Boolean).join(', ')
+    : 'The board meets its design rules';
+  const b = M.board();
+  list.replaceChildren(...r.issues.slice(0, 500).map((issue) => h('div', {
+    class: 'row',
+    onclick: () => {
+      if (issue.layer != null) setLayer(issue.layer);
+      if (issue.x != null) centerOnBoard(issue.x, issue.y);
+      selectBoard(keysOf(issue.items));
+    },
+  }, h('span', { class: 'dot ' + issue.severity }), h('span', {}, issue.message),
+  h('span', { class: 'where' }, issue.layer != null ? M.layerName(issue.layer, b) : ''))));
+  if (!r.issues.length) list.replaceChildren(h('div', { class: 'muted', style: 'padding:6px 8px' }, 'The design rule check runs as you work. Nothing to fix.'));
+}
+
+// ---- right: inspector ----------------------------------------------------------------------------------
+
+function numberField(label, value, commit, opts = {}) {
+  const input = h('input', {
+    value: value == null ? '' : fmt(value), inputMode: 'decimal', spellcheck: false, placeholder: opts.placeholder || '',
+    onchange: (e) => {
+      const v = parseFloat(e.target.value.replace(',', '.'));
+      if (Number.isFinite(v) && (opts.min == null || v >= opts.min)) commit(v);
+      else e.target.value = value == null ? '' : fmt(value);
+    },
+    onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); e.stopPropagation(); },
+  });
+  return h('div', { class: 'field' }, h('label', {}, label), h('div', { class: 'inline' }, input, opts.unit ? h('span', { class: 'muted' }, opts.unit) : null));
+}
+
+function selectField(label, value, options, commit) {
+  return h('div', { class: 'field' }, h('label', {}, label),
+    h('select', { onchange: (e) => commit(e.target.value) }, options.map(([v, text]) => h('option', { value: v, selected: String(v) === String(value) }, text))));
+}
+
+function checkField(label, value, commit, note) {
+  return h('div', { class: 'field' }, h('label', {}, label),
+    h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: !!value, onchange: (e) => commit(e.target.checked) }), note ? h('span', { class: 'muted' }, note) : null));
+}
+
+const readField = (label, value) => h('div', { class: 'field' }, h('label', {}, label), h('span', { style: 'user-select:text' }, value));
+const actions = (...buttons) => h('div', { class: 'actions' }, ...buttons);
+const act = (label, iconName, fn, cls = '') => h('button', { class: 'outline ' + cls, onclick: fn }, iconName ? icon(iconName) : null, label);
+
+/** Edit a board item found again by its key, as one undo step. */
+function edit(key, fn) {
+  mutate(() => {
+    const hit = findBoard(key);
+    if (hit) fn(hit.item);
+  });
+}
+
+function netOptions(current) {
+  const names = M.netNames();
+  if (current && !names.includes(current)) names.unshift(current);
+  return [['', '(none)'], ...names.map((n) => [n, n])];
+}
+
+function layerOptions() {
+  const b = M.board();
+  return Array.from({ length: M.bottomLayer(b) + 1 }, (_, i) => [i, M.layerName(i, b)]);
+}
+
+function showInSchematic(ref) {
+  const comp = M.schematicComponent(ref);
+  const u = comp?.units?.[0];
+  if (!u) return;
+  setMode('schematic');
+  goTo(u.path === '/' ? [] : u.path.slice(1).split('/'));
+  select([u.part]);
+}
+
+function componentView(key, c) {
+  const sc = M.schematicComponent(c.ref);
+  const fp = M.footprintOf(c);
+  const canvas = h('canvas', { class: 'preview' });
+  requestAnimationFrame(() => renderFootprintPreview(canvas, fp));
+  const nets = M.placedPads().filter((p) => p.comp === c);
+  return [
+    h('div', {}, h('h3', {}, c.ref, c.locked ? h('span', { class: 'lock', title: 'Locked' }, icon('lock')) : null),
+      h('div', { class: 'sub' }, [sc?.value, sc?.description].filter(Boolean).join(' · ') || (sc ? '' : 'Not in the schematic any more'))),
+    canvas,
+    h('div', { class: 'fields' },
+      h('div', { class: 'field' }, h('label', {}, 'Footprint'),
+        h('button', { class: 'outline pick', title: c.footprint, onclick: () => openFootprintChooser(c.ref) }, h('span', {}, short(c.footprint)))),
+      numberField('X', c.x, (v) => edit(key, (o) => { o.x = v; }), { unit: 'mm' }),
+      numberField('Y', c.y, (v) => edit(key, (o) => { o.y = v; }), { unit: 'mm' }),
+      numberField('Rotation', c.rot || 0, (v) => edit(key, (o) => { o.rot = ((v % 360) + 360) % 360; }), { unit: '°' }),
+      selectField('Side', c.side || 'top', [['top', 'Top'], ['bottom', 'Bottom']], (v) => edit(key, (o) => { o.side = v; })),
+      checkField('Locked', c.locked, (v) => edit(key, (o) => { if (v) o.locked = true; else delete o.locked; }), 'keep this placement'),
+    ),
+    actions(act('Rotate', 'rotate', () => rotateBoardSelection(90)), act('Flip side', 'flip', flipBoardSelection),
+      sc ? act('Show in schematic', 'enter', () => showInSchematic(c.ref)) : null),
+    h('div', { class: 'section-title', style: 'margin:6px 0 0' }, 'Pads'),
+    h('div', { class: 'padlist' }, nets.map((p) => h('div', {
+      class: 'row', onclick: () => { pcb().highlightNet = p.net || null; emit('highlight'); requestBoardDraw(); },
+    }, h('span', { class: 'name' }, p.number || '–'), h('span', { class: 'count' }, p.net || 'not connected')))),
+  ];
+}
+
+function trackView(key, t) {
+  const r = M.rulesFor(t.net);
+  return [
+    h('div', {}, h('h3', {}, 'Track'), h('div', { class: 'sub' }, `${t.net || 'No net'} · ${fmt(M.trackLength(t))} mm long${r.class ? ' · class ' + r.class : ''}`)),
+    h('div', { class: 'fields' },
+      selectField('Net', t.net, netOptions(t.net), (v) => edit(key, (o) => { o.net = v; })),
+      selectField('Layer', t.layer, layerOptions(), (v) => edit(key, (o) => { o.layer = +v; })),
+      numberField('Width', t.width, (v) => edit(key, (o) => { o.width = v; }), { unit: 'mm', min: 0.01 }),
+      checkField('Locked', t.locked, (v) => edit(key, (o) => { if (v) o.locked = true; else delete o.locked; }), 'keep when rerouting'),
+    ),
+    actions(act('Delete', 'trash', deleteBoardSelection, 'danger')),
+  ];
+}
+
+function viaView(key, v) {
+  return [
+    h('div', {}, h('h3', {}, 'Via'), h('div', { class: 'sub' }, `${v.net || 'No net'} · ${M.layerName(v.from)} to ${M.layerName(v.to)}`)),
+    h('div', { class: 'fields' },
+      selectField('Net', v.net, netOptions(v.net), (n) => edit(key, (o) => { o.net = n; })),
+      numberField('X', v.x, (n) => edit(key, (o) => { o.x = n; }), { unit: 'mm' }),
+      numberField('Y', v.y, (n) => edit(key, (o) => { o.y = n; }), { unit: 'mm' }),
+      numberField('Diameter', v.diameter, (n) => edit(key, (o) => { o.diameter = n; }), { unit: 'mm', min: 0.05 }),
+      numberField('Drill', v.drill, (n) => edit(key, (o) => { o.drill = n; }), { unit: 'mm', min: 0.05 }),
+      checkField('Locked', v.locked, (n) => edit(key, (o) => { if (n) o.locked = true; else delete o.locked; })),
+    ),
+    actions(act('Delete', 'trash', deleteBoardSelection, 'danger')),
+  ];
+}
+
+function zoneView(key, z) {
+  return [
+    h('div', {}, h('h3', {}, 'Copper zone'), h('div', { class: 'sub' }, `${z.outline.length} corners`)),
+    h('div', { class: 'fields' },
+      selectField('Net', z.net, netOptions(z.net), (n) => edit(key, (o) => { o.net = n; })),
+      selectField('Layer', z.layer, layerOptions(), (n) => edit(key, (o) => { o.layer = +n; })),
+    ),
+    h('div', { class: 'tips' }, 'Drag a corner or an edge to reshape. Double-click an edge to add a corner, Alt-click a corner to remove it.'),
+    h('div', { class: 'muted', style: 'font-size:12px' }, 'For now a zone counts as solid copper of its net over its whole area: it connects what lies inside it, but it is not yet cut back around other nets.'),
+    actions(act('Delete', 'trash', deleteBoardSelection, 'danger')),
+  ];
+}
+
+function outlineSize(b) {
+  const o = b.outline || [];
+  if (!o.length) return null;
+  const xs = o.map((p) => p[0]), ys = o.map((p) => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), ht = Math.max(...ys) - Math.min(...ys);
+  const rect = o.length === 4 && o.every((p) => (p[0] === Math.min(...xs) || p[0] === Math.max(...xs)) && (p[1] === Math.min(...ys) || p[1] === Math.max(...ys)));
+  return { w, h: ht, rect };
+}
+
+function sizeFields(b) {
+  const size = outlineSize(b) || { w: 0, h: 0, rect: true };
+  return [
+    numberField('Width', size.w, (v) => setRectOutline(v, size.h || v), { unit: 'mm', min: 1 }),
+    numberField('Height', size.h, (v) => setRectOutline(size.w || v, v), { unit: 'mm', min: 1 }),
+    size.rect ? null : h('div', { class: 'muted', style: 'font-size:12px' }, 'The outline is not a rectangle: entering a size replaces it by one.'),
+  ];
+}
+
+function outlineView(b) {
+  return [
+    h('div', {}, h('h3', {}, 'Board outline'), h('div', { class: 'sub' }, `${b.outline.length} corners`)),
+    h('div', { class: 'fields' }, sizeFields(b)),
+    h('div', { class: 'tips' }, 'Drag a corner or an edge to reshape. Double-click an edge to add a corner, Alt-click a corner to remove it. The outline tool draws a new shape.'),
+  ];
+}
+
+function multiView(items) {
+  const count = (kind) => items.filter((s) => s.kind === kind).length;
+  const bits = [['component', 'component'], ['track', 'track'], ['via', 'via'], ['zone', 'zone']]
+    .map(([k, name]) => (count(k) ? `${count(k)} ${name}${count(k) === 1 ? '' : 's'}` : null)).filter(Boolean);
+  const tracks = items.filter((s) => s.kind === 'track');
+  const out = [
+    h('div', {}, h('h3', {}, `${items.length} selected`), h('div', { class: 'sub' }, bits.join(', '))),
+    actions(
+      count('component') ? act('Rotate', 'rotate', () => rotateBoardSelection(90)) : null,
+      count('component') ? act('Flip side', 'flip', flipBoardSelection) : null,
+      act('Lock / unlock', 'lock', lockBoardSelection),
+      count('track') || count('via') || count('zone') ? act('Delete', 'trash', deleteBoardSelection, 'danger') : null,
+    ),
+  ];
+  if (tracks.length) {
+    const same = tracks.every((s) => s.item.width === tracks[0].item.width);
+    out.push(h('div', { class: 'fields' }, numberField('Track width', same ? tracks[0].item.width : null,
+      (v) => mutate(() => { for (const s of tracks) { const hit = findBoard(s.key); if (hit) hit.item.width = v; } }), { unit: 'mm', min: 0.01, placeholder: 'mixed' })));
+  }
+  return out;
+}
+
+function ruleField(label, key, title) {
+  const r = M.rules();
+  const f = numberField(label, r[key], (v) => mutate((p) => { (p.board.rules ||= {})[key] = v; }), { unit: 'mm', min: 0 });
+  f.title = title;
+  return f;
+}
+
+function classesView(b) {
+  const classes = b.rules?.classes || {};
+  const setClass = (name, fn) => mutate((p) => {
+    const cls = ((p.board.rules ||= {}).classes ||= {});
+    fn(cls, cls[name]);
+  });
+  const rows = Object.entries(classes).map(([name, c]) => h('div', { class: 'netclass' },
+    h('div', { class: 'inline' },
+      h('input', { value: name, spellcheck: false, title: 'Name of the class', onchange: (e) => {
+        const to = e.target.value.trim();
+        if (to && to !== name && !classes[to]) setClass(name, (cls) => { cls[to] = cls[name]; delete cls[name]; });
+      }, onkeydown: (e) => e.stopPropagation() }),
+      h('button', { class: 'icon small', title: 'Remove this class', onclick: () => setClass(name, (cls) => { delete cls[name]; }) }, icon('trash'))),
+    h('div', { class: 'field' }, h('label', {}, 'Nets'), h('input', {
+      value: (c.nets || []).join(', '), placeholder: 'e.g. +5V, VBUS, PWR_*', spellcheck: false, title: 'Net names, separated by commas; * stands for any text',
+      onchange: (e) => setClass(name, (_, x) => { x.nets = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); }),
+      onkeydown: (e) => e.stopPropagation(),
+    })),
+    numberField('Track width', c.trackWidth, (v) => setClass(name, (_, x) => { x.trackWidth = v; }), { unit: 'mm', min: 0.01, placeholder: 'default' }),
+    numberField('Clearance', c.clearance, (v) => setClass(name, (_, x) => { x.clearance = v; }), { unit: 'mm', min: 0, placeholder: 'default' }),
+  ));
+  return [
+    h('div', { class: 'section-title', style: 'margin:8px 0 0' }, 'Net classes',
+      h('button', { class: 'icon small', title: 'Add a net class, e.g. wider tracks for power', onclick: () => {
+        let n = 1;
+        while (classes['Class ' + n]) n++;
+        const name = classes.Power ? 'Class ' + n : 'Power';
+        setClass(name, (cls) => { cls[name] = { nets: [], trackWidth: 0.5 }; });
+      } }, icon('plus'))),
+    rows.length ? rows : h('div', { class: 'muted', style: 'font-size:12px' }, 'Give some nets their own track width and clearance, for instance wider tracks for power.'),
+  ];
+}
+
+function boardView(b) {
+  const rats = pcb().report?.ratsnest;
+  const placedInside = b.components.length;
+  return [
+    h('div', {}, h('h3', {}, 'Board'), h('div', { class: 'sub' },
+      `${placedInside} ${placedInside === 1 ? 'component' : 'components'} · ${b.tracks.length} ${b.tracks.length === 1 ? 'track' : 'tracks'} · ${b.vias.length} ${b.vias.length === 1 ? 'via' : 'vias'}`
+      + (rats ? ` · ${rats.unrouted} to route` : ''))),
+    h('div', { class: 'fields' },
+      sizeFields(b),
+      selectField('Copper layers', M.bottomLayer(b) + 1, [[2, '2 layers'], [4, '4 layers'], [6, '6 layers']], (v) => setLayerCount(+v)),
+      numberField('Thickness', b.stackup?.thickness ?? 1.6, (v) => mutate((p) => { (p.board.stackup ||= { copper: [] }).thickness = v; }), { unit: 'mm', min: 0.1 }),
+    ),
+    h('div', { class: 'section-title', style: 'margin:8px 0 0' }, 'Design rules'),
+    h('div', { class: 'fields' },
+      ruleField('Clearance', 'clearance', 'Smallest gap between copper of different nets'),
+      ruleField('Track width', 'trackWidth', 'Width of new tracks'),
+      ruleField('Min. track', 'minTrackWidth', 'Narrowest track the manufacturer can make'),
+      ruleField('Via diameter', 'viaDiameter', 'Outer diameter of new vias'),
+      ruleField('Via drill', 'viaDrill', 'Hole of new vias'),
+      ruleField('Min. drill', 'minDrill', 'Smallest hole the manufacturer can drill'),
+      ruleField('Annular ring', 'minAnnularRing', 'Smallest copper ring around a hole'),
+      ruleField('To board edge', 'edgeClearance', 'Smallest distance between copper and the board edge'),
+      ruleField('Between parts', 'componentClearance', 'Smallest distance between component courtyards'),
+    ),
+    classesView(b),
+    h('hr'),
+    h('div', { class: 'tips' },
+      h('div', {}, 'Route a track', h('kbd', {}, 'W')),
+      h('div', {}, 'Via while routing', h('kbd', {}, 'V')),
+      h('div', {}, 'Rotate / flip side', h('span', {}, h('kbd', {}, 'R'), ' ', h('kbd', {}, 'X'))),
+      h('div', {}, 'Lock in place', h('kbd', {}, 'L')),
+      h('div', {}, 'Layer', h('span', {}, h('kbd', {}, '1'), ' ', h('kbd', {}, '2'), ' …')),
+    ),
+  ];
+}
+
+/** Content of the inspector in board mode. */
+export function boardInspector() {
+  const b = M.board();
+  if (!b) {
+    return [h('div', {}, h('h3', {}, 'Board'), h('div', { class: 'sub' }, 'The board is made from the schematic: every part with a footprint becomes a component, every net a set of connections to route.'))];
+  }
+  const items = [...pcb().selection].map((key) => ({ key, ...(findBoard(key) || {}) })).filter((s) => s.item);
+  if (!items.length) return boardView(b);
+  if (items.length > 1) return multiView(items);
+  const { key, kind, item } = items[0];
+  return kind === 'component' ? componentView(key, item) : kind === 'track' ? trackView(key, item) : kind === 'via' ? viaView(key, item)
+    : kind === 'zone' ? zoneView(key, item) : outlineView(b);
+}
+
+// ---- footprint chooser -----------------------------------------------------------------------------
+
+const chooser = { ref: null, query: '', category: 'Suggested', pick: null, all: true };
+
+function chooserEntries() {
+  const entries = new Map();
+  for (const e of catalog()) entries.set(e.id || e.name, { id: e.id || e.name, name: e.name || e.id, description: e.description || '', category: e.category || 'Standard', pads: e.pads });
+  const add = (fp, category) => {
+    if (fp?.id && !entries.has(fp.id)) entries.set(fp.id, { id: fp.id, name: short(fp.name || fp.id), description: fp.description || '', category, pads: new Set((fp.pads || []).map((p) => p.number).filter(Boolean)).size });
+  };
+  for (const fp of Object.values(state.project.footprints || {})) add(fp, 'In this project');
+  for (const fp of lib.allFootprints()) add(fp, 'Imported parts');
+  return [...entries.values()];
+}
+
+export function openFootprintChooser(ref) {
+  const sc = M.schematicComponent(ref);
+  if (!sc) return toast('This component is not in the schematic any more.');
+  chooser.ref = ref;
+  chooser.query = '';
+  chooser.pick = sc.footprint || null;
+  chooser.suggested = suggestions(ref);
+  chooser.category = chooser.suggested.length ? 'Suggested' : 'All';
+  if (!chooser.pick && chooser.suggested.length) chooser.pick = chooser.suggested[0];
+  chooser.all = true;
+  drawChooser();
+  const dlg = $('footprints');
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('input')?.focus();
+}
+
+function drawChooser() {
+  const dlg = $('footprints');
+  const ref = chooser.ref;
+  const sc = M.schematicComponent(ref);
+  const pins = pinCount(ref);
+  const entries = chooserEntries();
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const categories = ['All', ...new Set(entries.map((e) => e.category))];
+  if (chooser.suggested.length) categories.unshift('Suggested');
+  const q = chooser.query.trim().toLowerCase();
+  let shown;
+  if (q) {
+    const words = q.split(/\s+/);
+    shown = entries.filter((e) => words.every((w) => (e.name + ' ' + e.description + ' ' + e.id).toLowerCase().includes(w)));
+  } else if (chooser.category === 'Suggested') {
+    shown = chooser.suggested.map((id) => byId.get(id) || { id, name: short(id), description: '', category: 'Suggested', pads: pins });
+  } else {
+    shown = chooser.category === 'All' ? entries : entries.filter((e) => e.category === chooser.category);
+  }
+  // Packages with the right number of pads first.
+  if (q || chooser.category !== 'Suggested') shown = [...shown].sort((a, b) => (a.pads === pins ? 0 : 1) - (b.pads === pins ? 0 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const more = shown.length > 300;
+  shown = shown.slice(0, 300);
+
+  const pick = chooser.pick;
+  const fp = pick ? footprintByName(pick) : null;
+  const others = alike(ref);
+  const canvas = h('canvas', { class: 'preview' });
+  const padCount = fp ? new Set((fp.pads || []).map((p) => p.number).filter(Boolean)).size : 0;
+  const mismatch = fp && pins && padCount !== pins;
+  const search = h('input', {
+    value: chooser.query, placeholder: 'Search footprints: 0603, SOIC-8, TO-220, 2.54 header…', spellcheck: false,
+    oninput: (e) => { chooser.query = e.target.value; drawChooser(); $('footprints').querySelector('input').focus(); },
+    onkeydown: (e) => { if (e.key === 'Enter' && chooser.pick) use(); },
+  });
+  function use() {
+    if (!chooser.pick || !fp) return;
+    dlg.close();
+    assignFootprint(chooser.all && others.length ? [ref, ...others] : [ref], chooser.pick);
+  }
+  dlg.replaceChildren(
+    h('div', { class: 'dialog-head' }, h('span', { dataset: { icon: 'search' }, class: 'muted' }, icon('search')), search, h('button', { class: 'outline', onclick: () => dlg.close() }, 'Close')),
+    h('div', { class: 'picker-body' },
+      h('div', {}, categories.map((c) => h('div', {
+        class: 'row' + (!q && chooser.category === c ? ' active' : ''),
+        onclick: () => { chooser.category = c; chooser.query = ''; drawChooser(); },
+      }, h('span', { class: 'name' }, c)))),
+      h('div', {}, shown.length ? shown.map((e) => h('div', {
+        class: 'result' + (e.id === pick ? ' active' : ''),
+        onclick: () => { chooser.pick = e.id; drawChooser(); },
+        ondblclick: () => { chooser.pick = e.id; drawChooser(); assignFootprint(chooser.all && others.length ? [ref, ...others] : [ref], e.id); dlg.close(); },
+      }, h('span', { class: 'title' }, e.name), h('span', { class: 'meta' }, e.pads ? `${e.pads} pads` : ''), h('span', { class: 'desc' }, e.description || e.category)))
+        : h('div', { class: 'empty' }, q ? 'No footprint matches. Parts from LCSC bring their own footprint; custom footprints come with the footprint editor.' : 'Nothing here yet.'),
+      more ? h('div', { class: 'empty' }, 'More than 300 matches: type a few more letters.') : null),
+      h('div', { class: 'detail' },
+        h('div', {}, h('h3', {}, `Footprint for ${ref}`), h('p', {}, [sc?.value, `${pins} ${pins === 1 ? 'pin' : 'pins'}`].filter(Boolean).join(' · '))),
+        canvas,
+        pick ? h('div', {}, h('h3', {}, short(pick)), h('p', {}, fp ? (fp.description || byId.get(pick)?.description || '') : 'This footprint could not be found.')) : h('p', {}, 'Pick a footprint from the list.'),
+        mismatch ? h('p', { style: 'color:var(--warn)' }, `This footprint has ${padCount} pads, the symbol has ${pins} pins. Pins without a pad of the same number stay unconnected.`) : null,
+        others.length ? h('label', { class: 'inline', style: 'display:flex;gap:6px;align-items:center;font-size:12px' },
+          h('input', { type: 'checkbox', checked: chooser.all, onchange: (e) => { chooser.all = e.target.checked; } }),
+          `Also use it for ${others.length} other ${others.length === 1 ? 'part' : 'parts'} of the same kind without a footprint`) : null,
+      ),
+    ),
+    h('div', { class: 'dialog-foot' },
+      h('span', { class: 'muted' }, 'Standard packages are generated from their published dimensions. Check the datasheet of your part before ordering boards.'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', disabled: !fp, onclick: use }, 'Use this footprint')),
+  );
+  requestAnimationFrame(() => renderFootprintPreview(canvas, fp));
+}
+
+// ---- set-up ----------------------------------------------------------------------------------------
+
+export function initBoardPanels() {
+  const left = () => { if (state.mode === 'board') { drawLayers(); drawComponents(); drawBoardNets(); } };
+  for (const evt of ['mode', 'drc', 'layers', 'project']) on(evt, left);
+  on('selection', () => { if (state.mode === 'board') drawComponents(); });
+  on('highlight', () => { if (state.mode === 'board') drawBoardNets(); });
+  on('analysis', () => { if (state.mode === 'board') { drawComponents(); drawBoardNets(); } });
+  for (const evt of ['mode', 'drc', 'project']) on(evt, drawBanner);
+  for (const evt of ['mode', 'drc']) on(evt, drawBoardIssues);
+}

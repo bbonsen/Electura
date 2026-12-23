@@ -1,0 +1,355 @@
+//! Board export and import on boards built for these tests (no KiCad needed).
+
+mod common;
+
+use common::board_fixture::{asym3, board_difference, odd, routed_project, PLACEMENTS};
+use electura_core::board::{pad_nets, placed_pads};
+use electura_core::netlist::netlist;
+use electura_core::sexpr;
+use electura_core::{Block, Board, BoardComponent, BoardSide, Part, Pin, Project, Sheet, Symbol};
+use electura_kicad::{export_board, export_schematic, import_board};
+
+const TOL: f64 = 1e-4;
+
+/// Export, then import into a copy of the project whose board is `into` (the old board, another
+/// one, or none).
+fn round_trip(project: &Project, keep_board: bool) -> (Project, Vec<String>) {
+    let text = export_board(project).expect("export");
+    let mut back = project.clone();
+    if !keep_board {
+        // Without the old board the link of each component to its schematic part is gone.
+        back.board = None;
+    }
+    let notes = import_board(&text, &mut back).expect("import");
+    (back, notes)
+}
+
+#[test]
+fn two_layer_board_round_trips() {
+    let project = routed_project("Two layers", &[asym3(), odd()], 2);
+    let board = project.board.as_ref().unwrap();
+    assert_eq!(board.components.iter().filter(|c| c.reference.starts_with('U')).count(), 2 * PLACEMENTS.len());
+    assert!(board.components.iter().any(|c| c.side == BoardSide::Bottom && c.rot == 217.5));
+    // 3 + 5 wired pads per footprint, ten placements each.
+    assert_eq!(board.tracks.len(), 80);
+
+    let (back, notes) = round_trip(&project, true);
+    assert_eq!(board_difference(&project, &back, TOL, true), None);
+    // Nothing is new: the footprints are the ones the project had, under the ids it had.
+    assert_eq!(back.footprints, project.footprints);
+    assert_eq!(notes, ["Design rules are not part of a KiCad board file: the project's rules were kept."]);
+    // The file is the same when it is written again.
+    assert_eq!(export_board(&back).unwrap(), export_board(&project).unwrap());
+}
+
+#[test]
+fn four_layer_board_round_trips() {
+    let project = routed_project("Four layers", &[asym3(), odd()], 4);
+    let board = project.board.as_ref().unwrap();
+    assert_eq!(board.stackup.copper.len(), 4);
+    assert!(board.tracks.iter().any(|t| t.layer == 1) && board.tracks.iter().any(|t| t.layer == 2) && board.tracks.iter().any(|t| t.layer == 3));
+    assert!(board.vias.iter().any(|v| v.to == 3) && board.vias.iter().any(|v| v.to == 1 || v.to == 2));
+    assert_eq!(board.zones.len(), 2);
+
+    let text = export_board(&project).unwrap();
+    for needle in ["(1 \"In1.Cu\" signal)", "(2 \"In2.Cu\" signal)", "(31 \"B.Cu\" signal)", "(via blind", "(thickness 0.0175)"] {
+        assert!(text.contains(needle), "the export lacks {needle}");
+    }
+    let (back, _) = round_trip(&project, true);
+    assert_eq!(board_difference(&project, &back, TOL, true), None);
+
+    // Layers with names of their own keep them, as KiCad's display names.
+    let mut named = project.clone();
+    let copper = &mut named.board.as_mut().unwrap().stackup.copper;
+    (copper[1].name, copper[2].name) = ("Ground".into(), "Power".into());
+    let text = export_board(&named).unwrap();
+    assert!(text.contains("(0 \"F.Cu\" signal)") && text.contains("(1 \"In1.Cu\" signal \"Ground\")") && text.contains("(2 \"In2.Cu\" signal \"Power\")"));
+    let (back, _) = round_trip(&named, true);
+    assert_eq!(board_difference(&named, &back, TOL, true), None);
+}
+
+#[test]
+fn import_into_a_project_without_board_keeps_the_geometry() {
+    let project = routed_project("Fresh", &[asym3(), odd()], 2);
+    let text = export_board(&project).unwrap();
+    // The same schematic, but no board and no footprints yet.
+    let mut fresh = project.clone();
+    fresh.board = None;
+    fresh.footprints.clear();
+    let notes = import_board(&text, &mut fresh).unwrap();
+    assert_eq!(notes, ["Design rules are not part of a KiCad board file: the default rules are used."]);
+    // Footprints come in under KiCad's `Library:Name`.
+    assert_eq!(fresh.footprints.keys().map(String::as_str).collect::<Vec<_>>(), ["Demo:ASYM-3", "Demo:ODD-5", "Demo:TP"]);
+    assert_eq!(fresh.footprints["Demo:ASYM-3"].description, "Fixture: three pads, no symmetry");
+
+    // Same board, apart from the ids the footprints go by and the links to the schematic parts.
+    let mut expected = project.clone();
+    let odd = expected.footprints.remove("kicad:Demo:ODD-5").unwrap();
+    expected.footprints.insert("Demo:ODD-5".into(), odd);
+    for c in &mut expected.board.as_mut().unwrap().components {
+        c.source.clear();
+        if c.footprint == "kicad:Demo:ODD-5" {
+            c.footprint = "Demo:ODD-5".into();
+        }
+    }
+    assert_eq!(board_difference(&expected, &fresh, TOL, true), None);
+
+    // Every pad is where it was, on the net it was on.
+    let (before, after) = (placed_pads(&project, &netlist(&project)), placed_pads(&fresh, &netlist(&fresh)));
+    assert_eq!(before.len(), after.len());
+    for (a, b) in before.iter().zip(&after) {
+        assert_eq!((&a.reference, &a.number, &a.net), (&b.reference, &b.number, &b.net));
+        assert!((a.x - b.x).abs() < TOL && (a.y - b.y).abs() < TOL, "{a:?} vs {b:?}");
+        assert_eq!((a.first_layer, a.last_layer), (b.first_layer, b.last_layer));
+    }
+}
+
+#[test]
+fn footprints_that_differ_get_their_own_id() {
+    let project = routed_project("Variants", &[asym3()], 2);
+    let text = export_board(&project).unwrap();
+    let mut other = project.clone();
+    // The project's footprint of the same name has a pad somewhere else.
+    other.footprints.get_mut("Demo:ASYM-3").unwrap().pads[0].x -= 0.3;
+    let notes = import_board(&text, &mut other).unwrap();
+    assert!(other.footprints.contains_key("Demo:ASYM-3#2"));
+    assert_eq!(other.footprints["Demo:ASYM-3#2"].id, "Demo:ASYM-3#2");
+    assert_eq!(other.footprints["Demo:ASYM-3#2"].pads, project.footprints["Demo:ASYM-3"].pads);
+    let board = other.board.as_ref().unwrap();
+    assert!(board.components.iter().filter(|c| c.reference.starts_with('U')).all(|c| c.footprint == "Demo:ASYM-3#2"));
+    assert!(notes.iter().any(|n| n.starts_with("1 footprints differ") && n.contains("Demo:ASYM-3#2")), "{notes:?}");
+    // All ten placements, on both sides, are one footprint.
+    assert_eq!(other.footprints.len(), project.footprints.len() + 1);
+}
+
+/// A board as KiCad 10 writes it: nets by name and no net table, new layer numbers, the outline
+/// as lines and an arc, and things Electura does not have.
+const KICAD10: &str = r#"(kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0")
+  (general (thickness 1.2) (legacy_teardrops no))
+  (layers (0 "F.Cu" signal) (4 "In1.Cu" signal "Ground") (6 "In2.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user "F.Silkscreen") (25 "Edge.Cuts" user))
+  (setup (stackup (layer "F.Cu" (type "copper") (thickness 0.07)) (layer "dielectric 1" (type "core") (thickness 0.5)) (layer "In1.Cu" (type "copper") (thickness 0.035))))
+  (footprint "Demo:TP" (locked yes) (layer "F.Cu") (uuid "a") (at 5 5)
+    (property "Reference" "TP1" (at 0 -1) (layer "F.SilkS"))
+    (pad "1" smd circle (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net "/SIG") (uuid "b")))
+  (footprint "Demo:TP" (layer "B.Cu") (uuid "c") (at 15 5 90)
+    (property "Reference" "TP2" (at 0 -1) (layer "B.SilkS"))
+    (pad "1" smd circle (at 0 0) (size 0.8 0.8) (layers "B.Cu") (net "/SIG") (uuid "d")))
+  (footprint "Demo:TP" (layer "F.Cu") (uuid "e") (at 10 8)
+    (property "Reference" "TP2" (at 0 -1) (layer "F.SilkS"))
+    (pad "1" smd circle (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net "Net-(X1-Pad1)") (uuid "f")))
+  (gr_line (start 2 0) (end 20 0) (layer "Edge.Cuts"))
+  (gr_line (start 20 10) (end 20 0) (layer "Edge.Cuts"))
+  (gr_line (start 20 10) (end 0 10) (layer "Edge.Cuts"))
+  (gr_line (start 0 10) (end 0 2) (layer "Edge.Cuts"))
+  (gr_arc (start 0 2) (mid 0.585786 0.585786) (end 2 0) (layer "Edge.Cuts"))
+  (gr_circle (center 10 5) (end 11 5) (layer "Edge.Cuts"))
+  (gr_line (start 30 30) (end 31 30) (layer "Edge.Cuts"))
+  (gr_text "Rev A" (at 3 3) (layer "F.SilkS"))
+  (gr_line (start 1 1) (end 2 1) (layer "F.SilkS"))
+  (gr_rect (start 1 1) (end 2 2) (layer "F.Cu"))
+  (dimension (type aligned) (layer "Dwgs.User"))
+  (segment (start 5 5) (end 10 5) (width 0.25) (layer "F.Cu") (net "/SIG") (uuid "g"))
+  (segment (start 15 5) (end 10 5) (width 0.25) (locked yes) (layer "B.Cu") (net "/SIG") (uuid "h"))
+  (arc (start 10 8) (mid 11 7) (end 12 8) (width 0.2) (layer "In1.Cu") (net "Net-(X1-Pad1)") (uuid "i"))
+  (via (at 10 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "/SIG") (uuid "j"))
+  (via blind (at 12 8) (size 0.5) (drill 0.2) (layers "F.Cu" "In1.Cu") (locked yes) (net "Net-(X1-Pad1)") (uuid "k"))
+  (zone (net "/SIG") (layers "In1.Cu" "In2.Cu") (uuid "l") (polygon (pts (xy 1 1) (xy 19 1) (xy 19 9) (xy 1 9))))
+  (zone (net "") (layer "F.Cu") (uuid "m") (keepout (tracks not_allowed)) (polygon (pts (xy 1 1) (xy 2 1) (xy 2 2))))
+  (zone (net "/SIG") (layer "F.Cu") (uuid "n") (attr (teardrop (type padvia))) (polygon (pts (xy 1 1) (xy 2 1) (xy 2 2))))
+)"#;
+
+#[test]
+fn imports_a_board_in_the_kicad_10_form() {
+    // The schematic has TP1 and TP2 on a net called SIG; KiCad calls it /SIG.
+    let mut project = routed_project("K10", &[], 2);
+    project.board = None;
+    let nets = pad_nets(&netlist(&project));
+    let sig = nets[&("TPZ1".to_string(), "1".to_string())].clone();
+    for part in &mut project.sheets[0].parts {
+        part.reference = part.reference.replace("TPZ", "TP");
+    }
+    let notes = import_board(KICAD10, &mut project).unwrap();
+    let board = project.board.as_ref().unwrap();
+
+    assert_eq!(board.stackup.thickness, 1.2);
+    let layers: Vec<(&str, f64)> = board.stackup.copper.iter().map(|c| (c.name.as_str(), c.thickness_um)).collect();
+    assert_eq!(layers, [("Top", 70.0), ("Ground", 35.0), ("Inner 2", 35.0), ("Bottom", 35.0)]);
+
+    // The second TP2 is renamed; all three are one footprint.
+    let comps: Vec<(&str, f64, f64, f64, BoardSide, bool)> = board.components.iter().map(|c| (c.reference.as_str(), c.x, c.y, c.rot, c.side, c.locked)).collect();
+    assert_eq!(
+        comps,
+        [("TP1", 5.0, 5.0, 0.0, BoardSide::Top, true), ("TP2", 15.0, 5.0, 90.0, BoardSide::Bottom, false), ("TP2_2", 10.0, 8.0, 0.0, BoardSide::Top, false)]
+    );
+    assert!(board.components.iter().all(|c| c.footprint == "Demo:TP"));
+
+    // /SIG is the schematic's net of TP1 and TP2; the other net keeps its KiCad name.
+    assert_eq!(board.tracks.len(), 3);
+    assert_eq!((board.tracks[0].net.as_str(), board.tracks[0].layer, board.tracks[0].locked), (sig.as_str(), 0, false));
+    assert_eq!((board.tracks[1].net.as_str(), board.tracks[1].layer, board.tracks[1].locked), (sig.as_str(), 3, true));
+    let arc = &board.tracks[2];
+    assert_eq!((arc.net.as_str(), arc.layer, arc.width, arc.id.as_str()), ("Net-(X1-Pad1)", 1, 0.2, "t3"));
+    assert!(arc.pts.len() > 8, "the arc is one track of short segments");
+    assert_eq!((arc.pts[0], arc.pts[arc.pts.len() - 1]), ([10.0, 8.0], [12.0, 8.0]));
+    assert!(arc.pts.iter().all(|p| ((p[0] - 11.0).hypot(p[1] - 8.0) - 1.0).abs() < 1e-5));
+
+    let vias: Vec<(&str, &str, usize, usize, bool)> = board.vias.iter().map(|v| (v.id.as_str(), v.net.as_str(), v.from, v.to, v.locked)).collect();
+    assert_eq!(vias, [("v1", sig.as_str(), 0, 3, false), ("v2", "Net-(X1-Pad1)", 0, 1, true)]);
+
+    // One zone per copper layer it is on.
+    let zones: Vec<(&str, &str, usize)> = board.zones.iter().map(|z| (z.id.as_str(), z.net.as_str(), z.layer)).collect();
+    assert_eq!(zones, [("z1", sig.as_str(), 1), ("z2", sig.as_str(), 2)]);
+
+    // The outline is the rounded rectangle, not the hole in it.
+    let xs = board.outline.iter().map(|p| p[0]);
+    let ys = board.outline.iter().map(|p| p[1]);
+    assert_eq!((xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max)), (0.0, 20.0));
+    assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (0.0, 10.0));
+    assert!(board.outline.len() > 10 && !board.outline.contains(&[0.0, 0.0]));
+
+    let expect = [
+        "1 footprints had no reference of their own or shared one; they were renamed: TP2_2.",
+        "1 components on the board are not in the schematic, so their pads have no net: TP2_2.",
+        "1 curved track segments were approximated by short straight segments.",
+        "Curves on the Edge.Cuts layer were approximated by short straight segments.",
+        "1 further closed shapes on the Edge.Cuts layer (cut-outs or other boards) were not imported; the largest one is the board outline.",
+        "1 lines on the Edge.Cuts layer do not form a closed shape and were not imported.",
+        "Not imported: 1 dimensions.",
+        "Not imported: 1 drawings on copper layers.",
+        "Not imported: 1 drawings on other layers (silkscreen, comments and the like).",
+        "Not imported: 1 keep-out areas.",
+        "Not imported: 1 teardrops.",
+        "Not imported: 1 texts.",
+        "1 nets have copper on the board but no pad the schematic knows; their tracks, vias and zones keep the KiCad net name: Net-(X1-Pad1).",
+        "Design rules are not part of a KiCad board file: the default rules are used.",
+    ];
+    assert_eq!(notes, expect);
+}
+
+#[test]
+fn imports_the_kicad_5_form() {
+    let text = r#"(kicad_pcb (version 20171130) (host pcbnew 5.1.9)
+  (layers (0 F.Cu signal) (31 B.Cu signal) (44 Edge.Cuts user))
+  (net 0 "") (net 1 GND)
+  (module Demo:TP (layer B.Cu) (tedit 0) (tstamp 0) (at 5 5 180) locked
+    (fp_text reference TP9 (at 0 0) (layer B.SilkS) (effects (font (size 1 1) (thickness 0.15)) (justify mirror)))
+    (pad 1 smd rect (at 1 0.5 180) (size 0.8 0.4) (layers B.Cu B.Paste B.Mask) (net 1 GND)))
+  (gr_line (start 10 10) (end 0 10) (layer Edge.Cuts) (width 0.1))
+  (gr_line (start 10 0) (end 10 10) (layer Edge.Cuts) (width 0.1))
+  (gr_arc (start 10 10) (end 0 10) (angle 90) (layer Edge.Cuts) (width 0.1))
+  (segment (start 4 4.5) (end 2 4.5) (width 0.3) (layer B.Cu) (net 1))
+  (via (at 2 4.5) (size 0.8) (drill 0.4) (layers F.Cu B.Cu) (net 1))
+)"#;
+    let mut project = Project::new("K5");
+    let notes = import_board(text, &mut project).unwrap();
+    let board = project.board.as_ref().unwrap();
+    let c = &board.components[0];
+    // On the back at 180° in KiCad is unturned in Electura: the flip already turned it.
+    assert_eq!((c.reference.as_str(), c.side, c.rot, c.locked), ("TP9", BoardSide::Bottom, 0.0, true));
+    let pad = &project.footprints["Demo:TP"].pads[0];
+    assert_eq!((pad.x, pad.y, pad.rot, pad.side), (1.0, -0.5, 0.0, BoardSide::Top));
+    // Where the pad is on the board, as in KiCad: (5, 5) + (1, 0.5) turned half a turn.
+    let placed = placed_pads(&project, &netlist(&project));
+    assert_eq!((placed[0].x, placed[0].y, placed[0].first_layer), (4.0, 4.5, 1));
+    assert_eq!((board.tracks[0].net.as_str(), board.tracks[0].layer, board.vias[0].net.as_str()), ("GND", 1, "GND"));
+    // The quarter circle around (10, 10) from (0, 10) runs through the upper left to (10, 0).
+    assert!(board.outline.len() > 10, "{:?}", board.outline);
+    assert!(board.outline.iter().all(|p| (0.0..=10.0).contains(&p[0]) && (0.0..=10.0).contains(&p[1])));
+    assert!(board.outline.iter().all(|p| (p[0] - 10.0).hypot(p[1] - 10.0) <= 10.0 + 1e-6));
+    assert!(notes.iter().any(|n| n.contains("keep the KiCad net name: GND")), "{notes:?}");
+}
+
+#[test]
+fn export_needs_a_board_with_its_layers() {
+    let mut project = Project::new("Empty");
+    assert_eq!(export_board(&project), Err("the project has no board".to_string()));
+    project = routed_project("Layers", &[asym3()], 2);
+    project.board.as_mut().unwrap().tracks[0].layer = 5;
+    assert_eq!(export_board(&project), Err("track 't1' is on copper layer 6 but the board has 2 copper layers".to_string()));
+    assert!(import_board("(kicad_sch (version 1))", &mut project).unwrap_err().starts_with("not a KiCad board"));
+    // KiCad refuses a board with three copper layers.
+    let three = routed_project("Three", &[asym3()], 3);
+    assert_eq!(export_board(&three), Err("the board has 3 copper layers; KiCad boards have an even number of them, 32 at most".to_string()));
+}
+
+#[test]
+fn export_is_a_kicad_8_board() {
+    let project = routed_project("Shape", &[asym3(), odd()], 2);
+    let text = export_board(&project).unwrap();
+    let root = sexpr::parse(&text).unwrap();
+    assert_eq!(root.tag(), Some("kicad_pcb"));
+    assert_eq!(root.child_text("version"), Some("20240108"));
+    // Net 0 is "no net"; the others are the nets on the board, numbered without gaps.
+    let nets: Vec<(f64, &str)> = root.children("net").map(|n| (n.arg_f64(0).unwrap(), n.arg_text(1).unwrap())).collect();
+    assert_eq!(nets[0], (0.0, ""));
+    assert_eq!(nets.len(), 82);
+    assert!(nets.iter().enumerate().all(|(i, n)| n.0 == i as f64));
+
+    let board = project.board.as_ref().unwrap();
+    let footprints: Vec<&sexpr::Sexpr> = root.children("footprint").collect();
+    assert_eq!(footprints.len(), board.components.len());
+    // U6 is the three-pad part on the bottom, not turned: flipped top to bottom and at 180°.
+    let u6 = footprints.iter().find(|f| f.children("property").any(|p| p.arg_text(1) == Some("U6"))).unwrap();
+    assert_eq!(u6.arg_text(0), Some("Demo:ASYM-3"));
+    assert_eq!(u6.child_text("layer"), Some("B.Cu"));
+    assert_eq!(u6.child("at").unwrap().arg_f64(2), Some(180.0));
+    let pad1 = u6.children("pad").find(|p| p.arg_text(0) == Some("1")).unwrap();
+    let at = pad1.child("at").unwrap();
+    assert_eq!((at.arg_f64(0), at.arg_f64(1), at.arg_f64(2)), (Some(-0.95), Some(-1.1), Some(180.0)));
+    assert_eq!(pad1.child("layers").unwrap().arg_text(0), Some("B.Cu"));
+    assert!(u6.children("fp_line").all(|l| l.child_text("layer") == Some("B.SilkS")));
+    assert_eq!(u6.children("property").find(|p| p.arg_text(0) == Some("Value")).unwrap().arg_text(1), Some("V6"));
+    // The kicad: prefix of a library footprint is not part of KiCad's name.
+    assert!(footprints.iter().any(|f| f.arg_text(0) == Some("Demo:ODD-5")));
+    assert!(!text.contains("kicad:Demo"));
+    assert_eq!(root.children("gr_poly").count(), 1);
+    assert_eq!(root.children("segment").count(), 160);
+    assert_eq!(root.children("zone").count(), 1);
+}
+
+/// A footprint's `path` is how KiCad finds its schematic symbol: the uuids of the sheet blocks
+/// that lead to the part and of the part itself, as the schematic export writes them.
+#[test]
+fn footprints_point_at_the_symbols_of_the_exported_schematic() {
+    let mut project = Project::new("Linked");
+    project.symbols.insert(
+        "test:R".into(),
+        Symbol { id: "test:R".into(), name: "R".into(), prefix: "R".into(), units: 1, pins: vec![Pin { number: "1".into(), ..Default::default() }], ..Default::default() },
+    );
+    let part = |id: &str, reference: &str| Part { id: id.into(), symbol: "test:R".into(), unit: 1, reference: reference.into(), value: "1k".into(), ..Default::default() };
+    project.sheets[0].parts.push(part("p1", "R1"));
+    project.sheets[0].blocks.push(Block { id: "b7".into(), x: 100.0, y: 0.0, w: 50.0, h: 50.0, name: "Sub".into(), sheet: "s2".into(), pins: vec![] });
+    let mut sub = Sheet::new("s2", "Sub");
+    sub.parts.push(part("p1", "R2"));
+    project.sheets.push(sub);
+    let mut tp = common::board_fixture::test_point();
+    tp.id = "Demo:TP".into();
+    project.footprints.insert(tp.id.clone(), tp);
+    let comp = |reference: &str, source: &str| BoardComponent { reference: reference.into(), footprint: "Demo:TP".into(), source: source.into(), ..Default::default() };
+    project.board = Some(Board { components: vec![comp("R1", "/|p1"), comp("R2", "/b7|p1"), comp("R3", "")], ..Default::default() });
+
+    // (reference → path) on the board.
+    let board = sexpr::parse(&export_board(&project).unwrap()).unwrap();
+    let path_of = |reference: &str| {
+        let fp = board.children("footprint").find(|f| f.children("property").any(|p| p.arg_text(1) == Some(reference))).unwrap();
+        fp.child_text("path").map(str::to_string)
+    };
+    // (reference → sheet path without the root sheet + symbol uuid) in the schematic files.
+    let mut expected = std::collections::BTreeMap::new();
+    for (name, text) in export_schematic(&project).unwrap() {
+        if !name.ends_with(".kicad_sch") {
+            continue;
+        }
+        let sheet = sexpr::parse(&text).unwrap();
+        for symbol in sheet.children("symbol") {
+            let instance = symbol.child("instances").and_then(|i| i.child("project")).and_then(|p| p.child("path")).unwrap();
+            // The sheet path starts with the root sheet's uuid, which a footprint path leaves out.
+            let below_root: String = instance.arg_text(0).unwrap().split('/').skip(2).map(|u| format!("/{u}")).collect();
+            expected.insert(instance.child_text("reference").unwrap().to_string(), format!("{below_root}/{}", symbol.child_text("uuid").unwrap()));
+        }
+    }
+    assert_eq!(path_of("R1").as_ref(), expected.get("R1"));
+    assert_eq!(path_of("R2").as_ref(), expected.get("R2"));
+    assert_eq!(path_of("R2").unwrap().matches('/').count(), 2, "sheet block, then symbol");
+    assert_eq!(path_of("R3"), None, "a component that names no part has no path");
+}

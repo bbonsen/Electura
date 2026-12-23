@@ -619,6 +619,9 @@ pub struct FootprintGraphic {
 /// A printed circuit board. The schematic's netlist is the source of truth for connectivity;
 /// the board stores geometry only and refers to nets by name and to components by reference.
 ///
+/// Board coordinates are millimetres, x to the right, y down, as seen from the top side. Copper
+/// layers are indices into [`Stackup::copper`]: 0 is the top layer, the last one the bottom.
+///
 /// This is the shape the PCB editor, placement, routing, DRC and the electrical/thermal analysis
 /// of later milestones build on; it is deliberately complete enough to compute copper geometry
 /// and currents from.
@@ -737,11 +740,34 @@ pub struct BoardComponent {
     /// Locked components are never moved by automatic placement or routing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// The schematic part this component was created for, as `<instance key>|<part id>`, so that
+    /// it keeps its place when the part is renumbered.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+}
+
+impl BoardComponent {
+    /// Map a point in footprint coordinates to board coordinates. A component on the bottom side
+    /// is mirrored left to right first; `rot` then turns it clockwise as seen on screen (y down).
+    pub fn transform(&self, x: f64, y: f64) -> (f64, f64) {
+        let x = if self.side == BoardSide::Bottom { -x } else { x };
+        let (s, c) = self.rot.to_radians().sin_cos();
+        (self.x + x * c - y * s, self.y + x * s + y * c)
+    }
+
+    /// Rotation on the board, in degrees clockwise on screen, of something that is turned by
+    /// `rot` degrees clockwise inside the footprint (a pad, a text).
+    pub fn rotation_of(&self, rot: f64) -> f64 {
+        let r = if self.side == BoardSide::Bottom { -rot } else { rot };
+        (r + self.rot).rem_euclid(360.0)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
+    #[serde(default)]
+    pub id: Id,
     pub net: String,
     /// Index into [`Stackup::copper`].
     pub layer: usize,
@@ -755,6 +781,8 @@ pub struct Track {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Via {
+    #[serde(default)]
+    pub id: Id,
     pub net: String,
     pub x: f64,
     pub y: f64,
@@ -771,6 +799,8 @@ pub struct Via {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Zone {
+    #[serde(default)]
+    pub id: Id,
     pub net: String,
     pub layer: usize,
     pub outline: Vec<[f64; 2]>,
