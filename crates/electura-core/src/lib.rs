@@ -1,0 +1,15 @@
+//! Electura core: the data model and everything that can be computed from it without a GUI.
+//!
+//! The desktop app, the web UI (through WebAssembly), the CLI and the assistant all use this
+//! crate, most of them through the JSON command surface of `electura-api`.
+
+pub mod annotate;
+pub mod bom;
+pub mod bus;
+pub mod erc;
+pub mod export;
+pub mod model;
+pub mod netlist;
+pub mod sexpr;
+
+pub use model::*;

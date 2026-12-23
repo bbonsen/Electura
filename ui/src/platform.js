@@ -1,0 +1,76 @@
+// What differs between the desktop app (Tauri) and a browser: files and cross-origin HTTP.
+
+const tauri = window.__TAURI__?.core;
+export const isDesktop = !!tauri;
+
+/** Ask for a file and return { name, path, text } or null. `ext` is a list like ['electura']. */
+export async function openTextFile(description, ext) {
+  if (tauri) return await tauri.invoke('open_text_file', { description, extensions: ext });
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = ext.map((e) => '.' + e).join(',');
+    input.onchange = async () => {
+      const f = input.files[0];
+      resolve(f ? { name: f.name, path: null, text: await f.text() } : null);
+    };
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
+/** Several files at once (KiCad projects span files). Returns [{ name, text }]. */
+export async function openTextFiles(description, ext) {
+  if (tauri) return await tauri.invoke('open_text_files', { description, extensions: ext });
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = ext.map((e) => '.' + e).join(',');
+    input.onchange = async () => resolve(await Promise.all([...input.files].map(async (f) => ({ name: f.name, text: await f.text() }))));
+    input.oncancel = () => resolve([]);
+    input.click();
+  });
+}
+
+/**
+ * Save text. With `path` (desktop) the file is overwritten in place; otherwise the user picks a
+ * location (desktop) or the browser downloads it. Returns the path or name written, or null.
+ */
+export async function saveTextFile(name, text, { path = null, description = 'File', ext = [] } = {}) {
+  if (tauri) {
+    if (path) { await tauri.invoke('write_text_file', { path, text }); return path; }
+    return await tauri.invoke('save_text_file', { name, description, extensions: ext, text });
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return name;
+}
+
+/** Save several files into one folder (desktop) or download them one by one (browser). */
+export async function saveTextFiles(files) {
+  if (tauri) return await tauri.invoke('save_text_files', { files });
+  for (const f of files) await saveTextFile(f.name, f.text);
+  return files.length;
+}
+
+/**
+ * GET a URL on one of the component-data hosts and return the parsed JSON. The desktop app
+ * fetches natively; the dev server proxies; a statically hosted page falls back to a direct
+ * request, which works only where the host allows cross-origin requests.
+ */
+export async function fetchJson(url) {
+  if (tauri) return JSON.parse(await tauri.invoke('http_get', { url }));
+  let res = null;
+  try {
+    res = await fetch('/proxy?url=' + encodeURIComponent(url));
+    if (res.status === 404) res = null;
+  } catch { res = null; }
+  if (!res) res = await fetch(url);
+  if (!res.ok) throw new Error(`Request failed (${res.status}).`);
+  return await res.json();
+}

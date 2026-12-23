@@ -1,0 +1,14 @@
+[package]
+name = "electura-api"
+description = "Electura's JSON command surface: one set of commands for the app, the CLI and the assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+electura-library.workspace = true
+electura-kicad.workspace = true
+electura-easyeda.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "electura-kicad"
+description = "Electura KiCad interoperability: symbol libraries, schematics, footprints, netlists"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

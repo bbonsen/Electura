@@ -1,0 +1,5 @@
+/target
+/node_modules
+/ui/core/*.wasm
+crates/electura-app/gen
+.DS_Store

@@ -1,0 +1,12 @@
+[package]
+name = "electura-wasm"
+description = "Electura core as a WebAssembly module for the web UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+electura-api = { path = "../electura-api" }

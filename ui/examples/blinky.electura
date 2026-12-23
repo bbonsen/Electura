@@ -1,0 +1,1061 @@
+{
+  "footprints": {},
+  "format": "electura-project",
+  "instanceRefs": {
+    "/blkA": {
+      "p39": "R3",
+      "p40": "D1"
+    },
+    "/blkB": {
+      "p39": "R4",
+      "p40": "D2"
+    }
+  },
+  "name": "Blinky",
+  "root": "main",
+  "sheets": [
+    {
+      "blocks": [
+        {
+          "h": 30.0,
+          "id": "blkA",
+          "name": "LED A",
+          "pins": [
+            {
+              "name": "IN",
+              "pos": 10.0,
+              "side": "left"
+            }
+          ],
+          "sheet": "ind",
+          "w": 60.0,
+          "x": 110.0,
+          "y": -30.0
+        },
+        {
+          "h": 30.0,
+          "id": "blkB",
+          "name": "LED B",
+          "pins": [
+            {
+              "name": "IN",
+              "pos": 10.0,
+              "side": "left"
+            }
+          ],
+          "sheet": "ind",
+          "w": 60.0,
+          "x": 110.0,
+          "y": 40.0
+        }
+      ],
+      "flags": [],
+      "id": "main",
+      "labels": [
+        {
+          "dir": "passive",
+          "id": "l35",
+          "kind": "local",
+          "rot": 180,
+          "text": "DIS",
+          "x": -120.0,
+          "y": -65.0
+        },
+        {
+          "dir": "passive",
+          "id": "l36",
+          "kind": "local",
+          "rot": 0,
+          "text": "DIS",
+          "x": 70.0,
+          "y": 0.0
+        },
+        {
+          "dir": "passive",
+          "id": "l37",
+          "kind": "local",
+          "rot": 0,
+          "text": "OUT",
+          "x": 60.0,
+          "y": -20.0
+        }
+      ],
+      "name": "Main",
+      "parts": [
+        {
+          "id": "p1",
+          "mirror": false,
+          "props": {
+            "footprint": "Package_DIP:DIP-8_W7.62mm"
+          },
+          "ref": "U1",
+          "rot": 0,
+          "symbol": "builtin:NE555",
+          "unit": 1,
+          "value": "NE555",
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "id": "p2",
+          "mirror": false,
+          "ref": "R1",
+          "rot": 0,
+          "symbol": "builtin:R",
+          "unit": 1,
+          "value": "1k",
+          "x": -120.0,
+          "y": -90.0
+        },
+        {
+          "id": "p3",
+          "mirror": false,
+          "ref": "R2",
+          "rot": 0,
+          "symbol": "builtin:R",
+          "unit": 1,
+          "value": "47k",
+          "x": -120.0,
+          "y": -40.0
+        },
+        {
+          "id": "p4",
+          "mirror": false,
+          "ref": "C1",
+          "rot": 0,
+          "symbol": "builtin:C",
+          "unit": 1,
+          "value": "10u",
+          "x": -120.0,
+          "y": 30.0
+        },
+        {
+          "id": "p5",
+          "mirror": false,
+          "ref": "C2",
+          "rot": 0,
+          "symbol": "builtin:C",
+          "unit": 1,
+          "value": "10n",
+          "x": -65.0,
+          "y": 40.0
+        },
+        {
+          "id": "p6",
+          "mirror": true,
+          "ref": "J1",
+          "rot": 0,
+          "symbol": "builtin:Conn_01x02",
+          "unit": 1,
+          "value": "5 V in",
+          "x": -240.0,
+          "y": -30.0
+        },
+        {
+          "id": "p7",
+          "mirror": false,
+          "ref": "C3",
+          "rot": 0,
+          "symbol": "builtin:C",
+          "unit": 1,
+          "value": "100n",
+          "x": -180.0,
+          "y": 0.0
+        },
+        {
+          "id": "p8",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:+5V",
+          "unit": 1,
+          "value": "+5V",
+          "x": -120.0,
+          "y": -110.0
+        },
+        {
+          "id": "p9",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:GND",
+          "unit": 1,
+          "value": "GND",
+          "x": -120.0,
+          "y": 50.0
+        },
+        {
+          "id": "p10",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:+5V",
+          "unit": 1,
+          "value": "+5V",
+          "x": -85.0,
+          "y": 10.0
+        },
+        {
+          "id": "p11",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:GND",
+          "unit": 1,
+          "value": "GND",
+          "x": -65.0,
+          "y": 60.0
+        },
+        {
+          "id": "p12",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:+5V",
+          "unit": 1,
+          "value": "+5V",
+          "x": 0.0,
+          "y": -70.0
+        },
+        {
+          "id": "p13",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:GND",
+          "unit": 1,
+          "value": "GND",
+          "x": 0.0,
+          "y": 70.0
+        },
+        {
+          "id": "p14",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:+5V",
+          "unit": 1,
+          "value": "+5V",
+          "x": -180.0,
+          "y": -50.0
+        },
+        {
+          "id": "p15",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:GND",
+          "unit": 1,
+          "value": "GND",
+          "x": -180.0,
+          "y": 30.0
+        }
+      ],
+      "texts": [
+        {
+          "id": "t38",
+          "size": 5.0,
+          "text": "555 astable, about 1.5 Hz: f = 1.44 / ((R1 + 2 R2) C1)",
+          "x": -240.0,
+          "y": -130.0
+        }
+      ],
+      "wires": [
+        {
+          "id": "w16",
+          "x1": -120.0,
+          "x2": -120.0,
+          "y1": -70.0,
+          "y2": -60.0
+        },
+        {
+          "id": "w17",
+          "x1": -120.0,
+          "x2": -50.0,
+          "y1": -20.0,
+          "y2": -20.0
+        },
+        {
+          "id": "w18",
+          "x1": -120.0,
+          "x2": -120.0,
+          "y1": -20.0,
+          "y2": 10.0
+        },
+        {
+          "id": "w19",
+          "x1": -80.0,
+          "x2": -50.0,
+          "y1": -10.0,
+          "y2": -10.0
+        },
+        {
+          "id": "w20",
+          "x1": -80.0,
+          "x2": -80.0,
+          "y1": -10.0,
+          "y2": -20.0
+        },
+        {
+          "id": "w21",
+          "x1": -50.0,
+          "x2": -85.0,
+          "y1": 10.0,
+          "y2": 10.0
+        },
+        {
+          "id": "w22",
+          "x1": -50.0,
+          "x2": -65.0,
+          "y1": 20.0,
+          "y2": 20.0
+        },
+        {
+          "id": "w23",
+          "x1": 50.0,
+          "x2": 70.0,
+          "y1": 0.0,
+          "y2": 0.0
+        },
+        {
+          "id": "w24",
+          "x1": 50.0,
+          "x2": 110.0,
+          "y1": -20.0,
+          "y2": -20.0
+        },
+        {
+          "id": "w25",
+          "x1": 90.0,
+          "x2": 90.0,
+          "y1": -20.0,
+          "y2": 50.0
+        },
+        {
+          "id": "w26",
+          "x1": 90.0,
+          "x2": 110.0,
+          "y1": 50.0,
+          "y2": 50.0
+        },
+        {
+          "id": "w27",
+          "x1": -220.0,
+          "x2": -200.0,
+          "y1": -40.0,
+          "y2": -40.0
+        },
+        {
+          "id": "w28",
+          "x1": -200.0,
+          "x2": -200.0,
+          "y1": -40.0,
+          "y2": -50.0
+        },
+        {
+          "id": "w29",
+          "x1": -200.0,
+          "x2": -180.0,
+          "y1": -50.0,
+          "y2": -50.0
+        },
+        {
+          "id": "w30",
+          "x1": -180.0,
+          "x2": -180.0,
+          "y1": -50.0,
+          "y2": -20.0
+        },
+        {
+          "id": "w31",
+          "x1": -220.0,
+          "x2": -210.0,
+          "y1": -30.0,
+          "y2": -30.0
+        },
+        {
+          "id": "w32",
+          "x1": -210.0,
+          "x2": -210.0,
+          "y1": -30.0,
+          "y2": 30.0
+        },
+        {
+          "id": "w33",
+          "x1": -210.0,
+          "x2": -180.0,
+          "y1": 30.0,
+          "y2": 30.0
+        },
+        {
+          "id": "w34",
+          "x1": -180.0,
+          "x2": -180.0,
+          "y1": 30.0,
+          "y2": 20.0
+        }
+      ]
+    },
+    {
+      "blocks": [],
+      "flags": [],
+      "id": "ind",
+      "labels": [
+        {
+          "dir": "in",
+          "id": "l46",
+          "kind": "port",
+          "rot": 180,
+          "text": "IN",
+          "x": -60.0,
+          "y": 0.0
+        }
+      ],
+      "name": "Indicator",
+      "parts": [
+        {
+          "id": "p39",
+          "mirror": false,
+          "ref": "R?",
+          "rot": 90,
+          "symbol": "builtin:R",
+          "unit": 1,
+          "value": "330",
+          "x": -20.0,
+          "y": 0.0
+        },
+        {
+          "id": "p40",
+          "mirror": false,
+          "ref": "D?",
+          "rot": 0,
+          "symbol": "builtin:LED",
+          "unit": 1,
+          "value": "LED",
+          "x": 40.0,
+          "y": 0.0
+        },
+        {
+          "id": "p41",
+          "mirror": false,
+          "ref": "#PWR",
+          "rot": 0,
+          "symbol": "builtin:GND",
+          "unit": 1,
+          "value": "GND",
+          "x": 80.0,
+          "y": 20.0
+        }
+      ],
+      "texts": [],
+      "wires": [
+        {
+          "id": "w42",
+          "x1": -60.0,
+          "x2": -40.0,
+          "y1": 0.0,
+          "y2": 0.0
+        },
+        {
+          "id": "w43",
+          "x1": 0.0,
+          "x2": 20.0,
+          "y1": 0.0,
+          "y2": 0.0
+        },
+        {
+          "id": "w44",
+          "x1": 60.0,
+          "x2": 80.0,
+          "y1": 0.0,
+          "y2": 0.0
+        },
+        {
+          "id": "w45",
+          "x1": 80.0,
+          "x2": 80.0,
+          "y1": 0.0,
+          "y2": 20.0
+        }
+      ]
+    }
+  ],
+  "symbols": {
+    "builtin:+5V": {
+      "category": "Power symbols",
+      "description": "Power rail +5V",
+      "graphics": [
+        {
+          "pts": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              -10.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              -8.0,
+              -10.0
+            ],
+            [
+              8.0,
+              -10.0
+            ]
+          ],
+          "t": "line"
+        }
+      ],
+      "hidePinNames": true,
+      "hidePinNumbers": true,
+      "id": "builtin:+5V",
+      "keywords": "power rail supply 5v",
+      "name": "+5V",
+      "pins": [
+        {
+          "dir": "up",
+          "length": 0.0,
+          "name": "+5V",
+          "number": "1",
+          "type": "power_in",
+          "x": 0.0,
+          "y": 0.0
+        }
+      ],
+      "power": true,
+      "prefix": "#PWR",
+      "props": {
+        "value": "+5V"
+      },
+      "units": 1
+    },
+    "builtin:C": {
+      "category": "Passives",
+      "description": "Capacitor",
+      "graphics": [
+        {
+          "pts": [
+            [
+              0.0,
+              -10.0
+            ],
+            [
+              0.0,
+              -2.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              0.0,
+              2.0
+            ],
+            [
+              0.0,
+              10.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              -8.0,
+              -2.0
+            ],
+            [
+              8.0,
+              -2.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              -8.0,
+              2.0
+            ],
+            [
+              8.0,
+              2.0
+            ]
+          ],
+          "t": "line"
+        }
+      ],
+      "hidePinNames": true,
+      "hidePinNumbers": true,
+      "id": "builtin:C",
+      "keywords": "capacitor cap c ceramic film mlcc",
+      "name": "C",
+      "pins": [
+        {
+          "dir": "down",
+          "length": 10.0,
+          "name": "",
+          "number": "1",
+          "type": "passive",
+          "x": 0.0,
+          "y": -20.0
+        },
+        {
+          "dir": "up",
+          "length": 10.0,
+          "name": "",
+          "number": "2",
+          "type": "passive",
+          "x": 0.0,
+          "y": 20.0
+        }
+      ],
+      "prefix": "C",
+      "props": {
+        "value": "100nF"
+      },
+      "units": 1
+    },
+    "builtin:Conn_01x02": {
+      "category": "Connectors",
+      "description": "Pin header or socket, 1x2",
+      "graphics": [
+        {
+          "fill": "body",
+          "h": 20.0,
+          "t": "rect",
+          "w": 20.0,
+          "x": -10.0,
+          "y": -15.0
+        },
+        {
+          "h": 3.0,
+          "t": "rect",
+          "w": 8.0,
+          "x": -10.0,
+          "y": -11.5
+        },
+        {
+          "h": 3.0,
+          "t": "rect",
+          "w": 8.0,
+          "x": -10.0,
+          "y": -1.5
+        }
+      ],
+      "hidePinNames": true,
+      "id": "builtin:Conn_01x02",
+      "keywords": "connector header socket pin single row 2.54 strip",
+      "name": "Conn_01x02",
+      "pins": [
+        {
+          "dir": "right",
+          "length": 10.0,
+          "name": "Pin_1",
+          "number": "1",
+          "type": "passive",
+          "x": -20.0,
+          "y": -10.0
+        },
+        {
+          "dir": "right",
+          "length": 10.0,
+          "name": "Pin_2",
+          "number": "2",
+          "type": "passive",
+          "x": -20.0,
+          "y": 0.0
+        }
+      ],
+      "prefix": "J",
+      "props": {
+        "value": "Conn_01x02"
+      },
+      "units": 1
+    },
+    "builtin:GND": {
+      "category": "Power symbols",
+      "description": "Ground",
+      "graphics": [
+        {
+          "pts": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              10.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              -10.0,
+              10.0
+            ],
+            [
+              10.0,
+              10.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              -6.0,
+              14.0
+            ],
+            [
+              6.0,
+              14.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              -2.0,
+              18.0
+            ],
+            [
+              2.0,
+              18.0
+            ]
+          ],
+          "t": "line"
+        }
+      ],
+      "hidePinNames": true,
+      "hidePinNumbers": true,
+      "id": "builtin:GND",
+      "keywords": "gnd ground 0v common return power",
+      "name": "GND",
+      "pins": [
+        {
+          "dir": "down",
+          "length": 0.0,
+          "name": "GND",
+          "number": "1",
+          "type": "power_in",
+          "x": 0.0,
+          "y": 0.0
+        }
+      ],
+      "power": true,
+      "prefix": "#PWR",
+      "props": {
+        "value": "GND"
+      },
+      "units": 1
+    },
+    "builtin:LED": {
+      "category": "Diodes",
+      "description": "Light emitting diode",
+      "graphics": [
+        {
+          "pts": [
+            [
+              -10.0,
+              0.0
+            ],
+            [
+              -5.0,
+              0.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              5.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "closed": true,
+          "pts": [
+            [
+              -5.0,
+              -6.0
+            ],
+            [
+              -5.0,
+              6.0
+            ],
+            [
+              5.0,
+              0.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              5.0,
+              -6.0
+            ],
+            [
+              5.0,
+              6.0
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              1.0,
+              -8.0
+            ],
+            [
+              4.5,
+              -14.062
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "closed": true,
+          "fill": "solid",
+          "pts": [
+            [
+              4.5,
+              -14.062
+            ],
+            [
+              1.909,
+              -12.094
+            ],
+            [
+              4.091,
+              -10.834
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "pts": [
+            [
+              4.897,
+              -5.75
+            ],
+            [
+              8.397,
+              -11.812
+            ]
+          ],
+          "t": "line"
+        },
+        {
+          "closed": true,
+          "fill": "solid",
+          "pts": [
+            [
+              8.397,
+              -11.812
+            ],
+            [
+              5.806,
+              -9.844
+            ],
+            [
+              7.988,
+              -8.584
+            ]
+          ],
+          "t": "line"
+        }
+      ],
+      "hidePinNames": true,
+      "hidePinNumbers": true,
+      "id": "builtin:LED",
+      "keywords": "led light emitting diode indicator lamp",
+      "name": "LED",
+      "pins": [
+        {
+          "dir": "left",
+          "length": 10.0,
+          "name": "K",
+          "number": "1",
+          "type": "passive",
+          "x": 20.0,
+          "y": 0.0
+        },
+        {
+          "dir": "right",
+          "length": 10.0,
+          "name": "A",
+          "number": "2",
+          "type": "passive",
+          "x": -20.0,
+          "y": 0.0
+        }
+      ],
+      "prefix": "D",
+      "props": {
+        "value": "LED"
+      },
+      "units": 1
+    },
+    "builtin:NE555": {
+      "category": "Analog",
+      "description": "555 timer",
+      "graphics": [
+        {
+          "fill": "body",
+          "h": 100.0,
+          "t": "rect",
+          "w": 60.0,
+          "x": -30.0,
+          "y": -50.0
+        }
+      ],
+      "id": "builtin:NE555",
+      "keywords": "timer 555 ne555 lm555 oscillator astable monostable pwm",
+      "name": "NE555",
+      "pins": [
+        {
+          "dir": "right",
+          "length": 20.0,
+          "name": "TRIG",
+          "number": "2",
+          "type": "input",
+          "x": -50.0,
+          "y": -20.0
+        },
+        {
+          "dir": "right",
+          "length": 20.0,
+          "name": "THR",
+          "number": "6",
+          "type": "input",
+          "x": -50.0,
+          "y": -10.0
+        },
+        {
+          "dir": "right",
+          "length": 20.0,
+          "name": "~RESET",
+          "number": "4",
+          "type": "input",
+          "x": -50.0,
+          "y": 10.0
+        },
+        {
+          "dir": "right",
+          "length": 20.0,
+          "name": "CV",
+          "number": "5",
+          "type": "passive",
+          "x": -50.0,
+          "y": 20.0
+        },
+        {
+          "dir": "left",
+          "length": 20.0,
+          "name": "OUT",
+          "number": "3",
+          "type": "output",
+          "x": 50.0,
+          "y": -20.0
+        },
+        {
+          "dir": "left",
+          "length": 20.0,
+          "name": "DIS",
+          "number": "7",
+          "type": "open_collector",
+          "x": 50.0,
+          "y": 0.0
+        },
+        {
+          "dir": "down",
+          "length": 20.0,
+          "name": "VCC",
+          "number": "8",
+          "type": "power_in",
+          "x": 0.0,
+          "y": -70.0
+        },
+        {
+          "dir": "up",
+          "length": 20.0,
+          "name": "GND",
+          "number": "1",
+          "type": "power_in",
+          "x": 0.0,
+          "y": 70.0
+        }
+      ],
+      "prefix": "U",
+      "props": {
+        "value": "NE555"
+      },
+      "units": 1
+    },
+    "builtin:R": {
+      "category": "Passives",
+      "description": "Resistor",
+      "graphics": [
+        {
+          "h": 20.0,
+          "t": "rect",
+          "w": 8.0,
+          "x": -4.0,
+          "y": -10.0
+        }
+      ],
+      "hidePinNames": true,
+      "hidePinNumbers": true,
+      "id": "builtin:R",
+      "keywords": "resistor res ohm r",
+      "name": "R",
+      "pins": [
+        {
+          "dir": "down",
+          "length": 10.0,
+          "name": "",
+          "number": "1",
+          "type": "passive",
+          "x": 0.0,
+          "y": -20.0
+        },
+        {
+          "dir": "up",
+          "length": 10.0,
+          "name": "",
+          "number": "2",
+          "type": "passive",
+          "x": 0.0,
+          "y": 20.0
+        }
+      ],
+      "prefix": "R",
+      "props": {
+        "value": "10k"
+      },
+      "units": 1
+    }
+  },
+  "version": 1
+}

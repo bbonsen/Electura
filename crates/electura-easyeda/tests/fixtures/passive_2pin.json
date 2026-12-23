@@ -1,0 +1,59 @@
+{
+  "success": true,
+  "code": 0,
+  "result": {
+    "uuid": "00000000000000000000000000000001",
+    "title": "EX0603-10K",
+    "description": "10kΩ ±1% synthetic test resistor",
+    "docType": 2,
+    "lcsc": { "id": 1, "number": "C1000001", "step": 100, "min": 100, "price": 0.001, "stock": 5000, "url": "https://example.invalid/C1000001" },
+    "tags": ["Resistors"],
+    "SMT": true,
+    "dataStr": {
+      "head": {
+        "docType": "2",
+        "c_para": {
+          "pre": "R?",
+          "name": "EX0603-10K",
+          "package": "R0603-EX",
+          "nameAlias": "Value",
+          "Supplier": "LCSC",
+          "Manufacturer": "Example Devices",
+          "Manufacturer Part": "EX0603-10K",
+          "Supplier Part": "C1000001",
+          "Value": "10kΩ",
+          "JLCPCB Part Class": "Basic Part"
+        },
+        "x": 20,
+        "y": 0
+      },
+      "canvas": "CA~1000~1000~#FFFFFF~yes~#CCCCCC~5~1000~1000~line~5~pixel~5~20~0",
+      "shape": [
+        "P~show~1~2~40~0~0~rep2~0^^40~0^^M 40 -0 h-10~#000000^^0~25~3~0~2~end~~~#000000^^0~35~-1~0~2~start~~~#000000^^0~33~0^^0~M 30 -3 L 27 0 L 30 3",
+        "P~show~1~1~0~0~180~rep3~0^^0~0^^M 10 0 h -10~#000000^^0~15~3~0~1~start~~~#000000^^0~5~-1~0~1~end~~~#000000^^0~7~0^^0~M 10 3 L 13 0 L 10 -3",
+        "R~10~-4~~~20~8~#880000~1~0~none~rep4~0"
+      ],
+      "BBox": { "x": -4, "y": -4, "width": 48, "height": 8 }
+    },
+    "packageDetail": {
+      "uuid": "00000000000000000000000000000002",
+      "title": "R0603-EX",
+      "docType": 4,
+      "dataStr": {
+        "head": { "docType": "4", "c_para": { "package": "R0603-EX", "pre": "R?", "link": "" }, "x": 4000, "y": 3000 },
+        "canvas": "CA~1000~1000~#000000~yes~#FFFFFF~10~1000~1000~line~0.03937~mm~1~45~visible~0.5~4000~3000~0~none",
+        "shape": [
+          "CIRCLE~3997~3001.5~0.118~0.2362~101~gge1~0~~",
+          "SOLIDREGION~100~~M 3997 3001.5 L 3997 2998.5 L 3998 2998.5 L 3998 3001.5 Z ~solid~gge2~~~~0",
+          "SOLIDREGION~99~~M 3997 3001.5 L 3997 2998.5 L 4003 2998.5 L 4003 3001.5 Z ~solid~gge3~~~~0",
+          "SOLIDREGION~5~~M 4004.5 2998.3 L 4001.5 2998.3 L 4001.5 3001.7 L 4004.5 3001.7 Z ~solid~gge4~~~~0",
+          "PAD~RECT~4003~3000~3~4~1~~2~0~4001.5 3002 4001.5 2998 4004.5 2998 4004.5 3002~0~gge5~0~~Y~0~-393.7008~0.2000~4003,3000",
+          "PAD~RECT~3997~3000~3~4~1~~1~0~3998.5 3002 3998.5 2998 3995.5 2998 3995.5 3002~0~gge6~0~~Y~0~-393.7008~0.2000~3997,3000",
+          "TRACK~0.6~3~~4001.5 3003 4005.5 3003 4005.5 2997 4001.5 2997~gge7~0",
+          "TRACK~0.6~3~~3998.5 3003 3994.5 3003 3994.5 2997 3998.5 2997~gge8~0",
+          "SVGNODE~{\"gId\":\"g1_outline\",\"nodeName\":\"g\",\"nodeType\":1,\"layerid\":\"19\",\"attrs\":{\"c_etype\":\"outline3D\",\"title\":\"R0603-EX\"},\"childNodes\":[]}"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,814 @@
+//! The Electura data model.
+//!
+//! Everything here is plain data that serializes to diffable JSON. The same structures are used by
+//! the desktop app, the web UI (through WebAssembly), the CLI and the assistant tool surface.
+//!
+//! ## Units and axes
+//!
+//! * Schematic coordinates are in **schematic units**: 1 unit = 10 mil = 0.254 mm. Pins sit on a
+//!   10-unit (100 mil) grid, the editor snaps to 5 units (50 mil).
+//! * Footprint and board coordinates are in **millimetres**.
+//! * In both, x grows to the right and **y grows downward** (screen convention).
+//!
+//! ## Placement transform
+//!
+//! A symbol point `p` is placed by: mirror (negate x, when `mirror` is set), then rotate clockwise
+//! on screen by `rot` degrees (0, 90, 180, 270), then translate by the part position.
+//! See [`Part::transform`]. The UI implements the identical transform.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub type Id = String;
+
+pub const PROJECT_FORMAT: &str = "electura-project";
+pub const PROJECT_VERSION: u32 = 1;
+
+/// Millimetres per schematic unit.
+pub const MM_PER_UNIT: f64 = 0.254;
+
+// ---------------------------------------------------------------------------------------------
+// Project
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    #[serde(default = "default_format")]
+    pub format: String,
+    #[serde(default = "default_version")]
+    pub version: u32,
+    pub name: String,
+    /// Id of the top-level sheet.
+    pub root: Id,
+    pub sheets: Vec<Sheet>,
+    /// Symbols used by the project, by symbol id. A project file is self-contained: every symbol
+    /// a part refers to is embedded here, so opening it never depends on installed libraries.
+    #[serde(default)]
+    pub symbols: BTreeMap<String, Symbol>,
+    /// Footprints used by the project, by footprint id.
+    #[serde(default)]
+    pub footprints: BTreeMap<String, Footprint>,
+    /// Reference designators for sheets that are instantiated more than once:
+    /// instance path (see [`path_key`]) -> part id -> reference.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub instance_refs: BTreeMap<String, BTreeMap<Id, String>>,
+    /// The board that belongs to this schematic (milestone 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Board>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, String>,
+}
+
+fn default_format() -> String {
+    PROJECT_FORMAT.to_string()
+}
+fn default_version() -> u32 {
+    PROJECT_VERSION
+}
+
+impl Project {
+    pub fn new(name: &str) -> Project {
+        Project {
+            format: default_format(),
+            version: PROJECT_VERSION,
+            name: name.to_string(),
+            root: "s1".to_string(),
+            sheets: vec![Sheet::new("s1", "Main")],
+            symbols: BTreeMap::new(),
+            footprints: BTreeMap::new(),
+            instance_refs: BTreeMap::new(),
+            board: None,
+            meta: BTreeMap::new(),
+        }
+    }
+
+    pub fn sheet(&self, id: &str) -> Option<&Sheet> {
+        self.sheets.iter().find(|s| s.id == id)
+    }
+
+    pub fn sheet_mut(&mut self, id: &str) -> Option<&mut Sheet> {
+        self.sheets.iter_mut().find(|s| s.id == id)
+    }
+}
+
+/// Key of a sheet instance: `/` for the root sheet, `/b3/b9` for the sheet reached through block
+/// `b3` on the root sheet and then block `b9` inside it.
+pub fn path_key(blocks: &[Id]) -> String {
+    if blocks.is_empty() {
+        "/".to_string()
+    } else {
+        let mut s = String::new();
+        for b in blocks {
+            s.push('/');
+            s.push_str(b);
+        }
+        s
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Schematic sheets
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sheet {
+    pub id: Id,
+    pub name: String,
+    #[serde(default)]
+    pub parts: Vec<Part>,
+    #[serde(default)]
+    pub wires: Vec<Wire>,
+    #[serde(default)]
+    pub labels: Vec<Label>,
+    /// Sub-sheet instances ("subsystems") drawn on this sheet.
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    /// No-connect flags.
+    #[serde(default)]
+    pub flags: Vec<NoConnect>,
+    #[serde(default)]
+    pub texts: Vec<Text>,
+}
+
+impl Sheet {
+    pub fn new(id: &str, name: &str) -> Sheet {
+        Sheet { id: id.to_string(), name: name.to_string(), ..Default::default() }
+    }
+}
+
+/// A placed symbol (or one unit of a multi-unit symbol).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    pub id: Id,
+    /// Symbol id, a key of [`Project::symbols`].
+    pub symbol: String,
+    pub x: f64,
+    pub y: f64,
+    /// Clockwise rotation on screen in degrees: 0, 90, 180 or 270.
+    #[serde(default)]
+    pub rot: i32,
+    #[serde(default)]
+    pub mirror: bool,
+    /// 1-based unit of a multi-unit symbol. Parts that share a reference are units of one device.
+    #[serde(default = "one")]
+    pub unit: u32,
+    /// Reference designator, e.g. `R12`. A trailing `?` means "not annotated yet".
+    #[serde(rename = "ref")]
+    pub reference: String,
+    #[serde(default)]
+    pub value: String,
+    /// Free-form properties. Well-known keys: `footprint`, `lcsc`, `mpn`, `manufacturer`,
+    /// `datasheet`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, String>,
+    /// Do not populate: kept in the schematic and netlist, left out of the BOM.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dnp: bool,
+}
+
+fn one() -> u32 {
+    1
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl Part {
+    /// Map a point in symbol coordinates to sheet coordinates.
+    pub fn transform(&self, x: f64, y: f64) -> (f64, f64) {
+        let x = if self.mirror { -x } else { x };
+        let (rx, ry) = match self.rot.rem_euclid(360) {
+            90 => (-y, x),
+            180 => (-x, -y),
+            270 => (y, -x),
+            _ => (x, y),
+        };
+        (self.x + rx, self.y + ry)
+    }
+}
+
+/// A straight wire or bus segment. Segments connect where an end point of one lies on another;
+/// segments that merely cross are not connected.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Wire {
+    pub id: Id,
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bus: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelKind {
+    /// Names a net within one sheet instance.
+    #[default]
+    Local,
+    /// Names a net across the whole project.
+    Global,
+    /// A sheet port: an input or output of the sheet, shown as a pin on every block that
+    /// instantiates the sheet.
+    Port,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PortDir {
+    In,
+    Out,
+    Bidir,
+    #[default]
+    Passive,
+}
+
+/// A net label, global label or sheet port. A label whose text uses bus syntax (`D[0..7]` or
+/// `I2C{SDA,SCL}`, see [`crate::bus`]) names a bus.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Label {
+    pub id: Id,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub rot: i32,
+    pub text: String,
+    #[serde(default)]
+    pub kind: LabelKind,
+    #[serde(default)]
+    pub dir: PortDir,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// An instance of a sheet drawn as a box on its parent sheet. Its pins mirror the port labels of
+/// the sheet it shows.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Block {
+    pub id: Id,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// Instance name, e.g. `Power supply`.
+    pub name: String,
+    /// Id of the sheet this block instantiates.
+    pub sheet: Id,
+    #[serde(default)]
+    pub pins: Vec<BlockPin>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockPin {
+    /// Text of the port label in the child sheet.
+    pub name: String,
+    #[serde(default)]
+    pub side: Side,
+    /// Distance along the side, from the top (left/right sides) or the left (top/bottom sides).
+    pub pos: f64,
+}
+
+impl Block {
+    /// Connection point of a pin in sheet coordinates.
+    pub fn pin_point(&self, pin: &BlockPin) -> (f64, f64) {
+        match pin.side {
+            Side::Left => (self.x, self.y + pin.pos),
+            Side::Right => (self.x + self.w, self.y + pin.pos),
+            Side::Top => (self.x + pin.pos, self.y),
+            Side::Bottom => (self.x + pin.pos, self.y + self.h),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NoConnect {
+    pub id: Id,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Text {
+    pub id: Id,
+    pub x: f64,
+    pub y: f64,
+    pub text: String,
+    /// Text height in schematic units.
+    #[serde(default = "default_text_size")]
+    pub size: f64,
+}
+
+fn default_text_size() -> f64 {
+    5.0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Symbols
+// ---------------------------------------------------------------------------------------------
+
+/// A schematic symbol.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Symbol {
+    /// Globally unique id: `<library>:<name>`, e.g. `builtin:R`, `kicad:Device:R`, `lcsc:C25804`.
+    pub id: String,
+    pub name: String,
+    /// Reference designator prefix, e.g. `R`, `C`, `U`.
+    #[serde(default = "default_prefix")]
+    pub prefix: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// Space-separated search keywords.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub keywords: String,
+    /// Library category shown in the picker, e.g. `Passives`, `Connectors`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    /// Number of units (gates) in the device. Pins and graphics with `unit == 0` belong to all.
+    #[serde(default = "one")]
+    pub units: u32,
+    /// Power symbol (GND, +3V3 ...): its pins join the global net named by the part's value.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub power: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_pin_names: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_pin_numbers: bool,
+    #[serde(default)]
+    pub pins: Vec<Pin>,
+    #[serde(default)]
+    pub graphics: Vec<Graphic>,
+    /// Default properties copied to a part when it is placed. Well-known keys: `value`,
+    /// `footprint`, `datasheet`, `lcsc`, `mpn`, `manufacturer`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, String>,
+}
+
+fn default_prefix() -> String {
+    "U".to_string()
+}
+
+/// Direction from a pin's connection point toward the symbol body.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PinDir {
+    /// The pin line runs to the right of the connection point (pin on the left of the body).
+    #[default]
+    Right,
+    Left,
+    Up,
+    Down,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum PinType {
+    Input,
+    Output,
+    Bidirectional,
+    TriState,
+    #[default]
+    Passive,
+    PowerIn,
+    PowerOut,
+    OpenCollector,
+    OpenEmitter,
+    /// Not internally connected.
+    Nc,
+    Unspecified,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pin {
+    /// Pad number or name on the footprint, e.g. `1`, `A7`.
+    pub number: String,
+    #[serde(default)]
+    pub name: String,
+    /// Connection point (where wires attach), in symbol coordinates.
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "default_pin_length")]
+    pub length: f64,
+    #[serde(default)]
+    pub dir: PinDir,
+    #[serde(default, rename = "type")]
+    pub kind: PinType,
+    /// Unit the pin belongs to; 0 = every unit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unit: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// Draw an inversion bubble at the body end.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inverted: bool,
+    /// Draw a clock wedge at the body end.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clock: bool,
+}
+
+fn default_pin_length() -> f64 {
+    10.0
+}
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Fill {
+    #[default]
+    None,
+    /// Filled with the symbol body colour.
+    Body,
+    /// Filled with the outline colour (solid).
+    Solid,
+}
+
+fn fill_is_none(f: &Fill) -> bool {
+    *f == Fill::None
+}
+
+/// A drawing primitive of a symbol (schematic units) or footprint (millimetres).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum Graphic {
+    /// Polyline; `closed` makes it a polygon.
+    #[serde(rename_all = "camelCase")]
+    Line {
+        pts: Vec<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        closed: bool,
+        #[serde(default, skip_serializing_if = "fill_is_none")]
+        fill: Fill,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unit: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Rect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        #[serde(default, skip_serializing_if = "fill_is_none")]
+        fill: Fill,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unit: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Circle {
+        cx: f64,
+        cy: f64,
+        r: f64,
+        #[serde(default, skip_serializing_if = "fill_is_none")]
+        fill: Fill,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unit: u32,
+    },
+    /// Circular arc from angle `a1` to `a2` in degrees, drawn in the direction of increasing
+    /// angle. Angles are measured from the +x axis toward +y; because y points down that is
+    /// clockwise on screen (the HTML canvas `arc` convention).
+    #[serde(rename_all = "camelCase")]
+    Arc {
+        cx: f64,
+        cy: f64,
+        r: f64,
+        a1: f64,
+        a2: f64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unit: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Text {
+        x: f64,
+        y: f64,
+        text: String,
+        #[serde(default = "default_graphic_text_size")]
+        size: f64,
+        /// `start`, `middle` or `end`.
+        #[serde(default = "default_anchor")]
+        anchor: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unit: u32,
+    },
+}
+
+fn default_graphic_text_size() -> f64 {
+    5.0
+}
+fn default_anchor() -> String {
+    "middle".to_string()
+}
+
+impl Graphic {
+    pub fn unit(&self) -> u32 {
+        match self {
+            Graphic::Line { unit, .. }
+            | Graphic::Rect { unit, .. }
+            | Graphic::Circle { unit, .. }
+            | Graphic::Arc { unit, .. }
+            | Graphic::Text { unit, .. } => *unit,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Footprints and board (millimetres)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Footprint {
+    /// Globally unique id: `<library>:<name>`, e.g. `kicad:Resistor_SMD:R_0603_1608Metric`.
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default)]
+    pub pads: Vec<Pad>,
+    #[serde(default)]
+    pub graphics: Vec<FootprintGraphic>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PadShape {
+    #[default]
+    Rect,
+    Round,
+    Oval,
+    RoundRect,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PadKind {
+    /// Surface-mount pad on one copper layer.
+    #[default]
+    Smd,
+    /// Plated through hole.
+    Through,
+    /// Non-plated hole (mounting, alignment).
+    Npth,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BoardSide {
+    #[default]
+    Top,
+    Bottom,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pad {
+    pub number: String,
+    #[serde(default)]
+    pub shape: PadShape,
+    #[serde(default)]
+    pub kind: PadKind,
+    /// Centre, relative to the footprint origin.
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// Clockwise rotation in degrees.
+    #[serde(default)]
+    pub rot: f64,
+    /// Drill diameter for through and NPTH pads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill: Option<f64>,
+    /// Slot length for oval drills (the drill is `drill` wide and `slot` long).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<f64>,
+    /// Corner radius as a fraction of the shorter side, for `roundrect`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    /// Copper side of an SMD pad, as seen with the footprint placed on the top side.
+    #[serde(default)]
+    pub side: BoardSide,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FootprintGraphic {
+    /// `silk`, `fab`, `courtyard` or `edge`.
+    pub layer: String,
+    #[serde(flatten)]
+    pub shape: Graphic,
+}
+
+/// A printed circuit board. The schematic's netlist is the source of truth for connectivity;
+/// the board stores geometry only and refers to nets by name and to components by reference.
+///
+/// This is the shape the PCB editor, placement, routing, DRC and the electrical/thermal analysis
+/// of later milestones build on; it is deliberately complete enough to compute copper geometry
+/// and currents from.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    /// Closed board outline polygon.
+    #[serde(default)]
+    pub outline: Vec<[f64; 2]>,
+    #[serde(default)]
+    pub stackup: Stackup,
+    #[serde(default)]
+    pub rules: DesignRules,
+    #[serde(default)]
+    pub components: Vec<BoardComponent>,
+    #[serde(default)]
+    pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub vias: Vec<Via>,
+    #[serde(default)]
+    pub zones: Vec<Zone>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stackup {
+    /// Copper layers from top to bottom.
+    pub copper: Vec<CopperLayer>,
+    /// Total board thickness in mm.
+    pub thickness: f64,
+}
+
+impl Default for Stackup {
+    fn default() -> Self {
+        Stackup {
+            copper: vec![
+                CopperLayer { name: "Top".into(), thickness_um: 35.0 },
+                CopperLayer { name: "Bottom".into(), thickness_um: 35.0 },
+            ],
+            thickness: 1.6,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CopperLayer {
+    pub name: String,
+    /// Copper thickness in micrometres (35 um = 1 oz).
+    pub thickness_um: f64,
+}
+
+/// Design rules shared by the DRC, the interactive router, the autorouter and placement.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignRules {
+    pub clearance: f64,
+    pub track_width: f64,
+    pub min_track_width: f64,
+    pub via_diameter: f64,
+    pub via_drill: f64,
+    pub min_drill: f64,
+    pub min_annular_ring: f64,
+    pub edge_clearance: f64,
+    pub component_clearance: f64,
+    /// Per-net-class overrides, by class name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub classes: BTreeMap<String, NetClass>,
+}
+
+impl Default for DesignRules {
+    fn default() -> Self {
+        DesignRules {
+            clearance: 0.2,
+            track_width: 0.25,
+            min_track_width: 0.15,
+            via_diameter: 0.6,
+            via_drill: 0.3,
+            min_drill: 0.3,
+            min_annular_ring: 0.13,
+            edge_clearance: 0.3,
+            component_clearance: 0.25,
+            classes: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetClass {
+    /// Net name patterns (`*` wildcard) that belong to the class.
+    #[serde(default)]
+    pub nets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_width: Option<f64>,
+    /// Expected continuous current in amperes, used by the voltage-drop and thermal analysis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardComponent {
+    /// Reference designator of the schematic component.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub footprint: String,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub rot: f64,
+    #[serde(default)]
+    pub side: BoardSide,
+    /// Locked components are never moved by automatic placement or routing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    pub net: String,
+    /// Index into [`Stackup::copper`].
+    pub layer: usize,
+    pub width: f64,
+    pub pts: Vec<[f64; 2]>,
+    /// Locked tracks are kept as they are by the autorouter.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Via {
+    pub net: String,
+    pub x: f64,
+    pub y: f64,
+    pub diameter: f64,
+    pub drill: f64,
+    /// First and last copper layer the via connects.
+    pub from: usize,
+    pub to: usize,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+}
+
+/// A copper pour.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Zone {
+    pub net: String,
+    pub layer: usize,
+    pub outline: Vec<[f64; 2]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transform_rotates_clockwise_on_screen() {
+        let mut p = Part { x: 100.0, y: 50.0, ..Default::default() };
+        assert_eq!(p.transform(10.0, 0.0), (110.0, 50.0));
+        p.rot = 90;
+        assert_eq!(p.transform(10.0, 0.0), (100.0, 60.0));
+        p.rot = 180;
+        assert_eq!(p.transform(10.0, 0.0), (90.0, 50.0));
+        p.rot = 270;
+        assert_eq!(p.transform(10.0, 0.0), (100.0, 40.0));
+        p.rot = 0;
+        p.mirror = true;
+        assert_eq!(p.transform(10.0, 5.0), (90.0, 55.0));
+    }
+
+    #[test]
+    fn project_round_trips_through_json() {
+        let mut p = Project::new("Test");
+        p.sheets[0].parts.push(Part {
+            id: "p1".into(),
+            symbol: "builtin:R".into(),
+            reference: "R1".into(),
+            value: "10k".into(),
+            unit: 1,
+            ..Default::default()
+        });
+        let json = serde_json::to_string_pretty(&p).unwrap();
+        let back: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(p, back);
+        assert!(json.contains("\"ref\": \"R1\""));
+    }
+}

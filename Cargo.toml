@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+# The desktop app needs platform WebView libraries; build it explicitly (`npm run dev`).
+default-members = ["crates/electura-core", "crates/electura-library", "crates/electura-kicad", "crates/electura-easyeda", "crates/electura-api", "crates/electura-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+electura-core = { path = "crates/electura-core" }
+electura-library = { path = "crates/electura-library" }
+electura-kicad = { path = "crates/electura-kicad" }
+electura-easyeda = { path = "crates/electura-easyeda" }
+
+[profile.release]
+opt-level = "s"
+lto = true

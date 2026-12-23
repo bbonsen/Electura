@@ -1,0 +1,19 @@
+{
+  "name": "electura",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Electura: an open-source electronics CAD with a clean interface",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "wasm": "sh scripts/build-wasm.sh",
+    "web": "npm run wasm && node scripts/dev-server.mjs",
+    "dev": "npm run wasm && tauri dev",
+    "build": "npm run wasm && tauri build",
+    "tauri": "tauri",
+    "test": "cargo test --workspace --exclude electura-app"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

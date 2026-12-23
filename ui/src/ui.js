@@ -1,0 +1,129 @@
+// Small DOM helpers shared by the panels: element builder, icons, menus, toasts.
+
+/** h('div', { class: 'row', onclick }, child, 'text') */
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+const ICONS = {
+  select: 'M5 3l14 7-6 2-2 6z',
+  wire: 'M3 17h6V7h6M15 7h6',
+  bus: 'M3 16h7V8h11 M3 19h10V11h8',
+  label: 'M3 12l4-5h14v10H7z',
+  port: 'M3 7h11l5 5-5 5H3z',
+  power: 'M12 21v-9 M5 12h14 M8 8h8 M10.5 4h3',
+  part: 'M8 5h8v14H8z M4 9h4 M4 15h4 M16 9h4 M16 15h4',
+  block: 'M4 5h16v14H4z M4 10h3 M17 14h3',
+  flag: 'M6 6l12 12 M18 6L6 18',
+  text: 'M5 6h14 M12 6v13',
+  undo: 'M9 7L4 12l5 5 M4 12h10a5 5 0 0 1 0 10h-2',
+  redo: 'M15 7l5 5-5 5 M20 12H10a5 5 0 0 0 0 10h2',
+  plus: 'M12 5v14 M5 12h14',
+  file: 'M6 3h8l4 4v14H6z M14 3v4h4',
+  theme: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z',
+  fit: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
+  chevron: 'M6 15l6-6 6 6',
+  sheet: 'M5 4h14v16H5z M9 9h6 M9 13h6',
+  trash: 'M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13',
+  rotate: 'M20 12a8 8 0 1 1-3-6.2 M20 4v5h-5',
+  flip: 'M12 3v18 M8 7l-5 5 5 5z M16 7l5 5-5 5z',
+  up: 'M12 19V5 M6 11l6-6 6 6',
+  down: 'M12 5v14 M6 13l6 6 6-6',
+  enter: 'M9 6l6 6-6 6',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M16 16l5 5',
+};
+
+export function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name] || '');
+  svg.append(path);
+  return svg;
+}
+
+/** Fill every element that has data-icon with its icon. */
+export function hydrateIcons(root = document) {
+  for (const el of root.querySelectorAll('[data-icon]')) {
+    if (!el.firstChild || el.firstChild.nodeName !== 'svg') el.prepend(icon(el.dataset.icon));
+  }
+}
+
+let toastTimer = 0;
+export function toast(message, kind = '') {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = kind;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), kind === 'error' ? 6000 : 2600);
+}
+
+/** Report a failed action to the user instead of losing it in the console. */
+export function fail(err) {
+  console.error(err);
+  toast(String(err?.message || err), 'error');
+}
+
+/**
+ * Pop a menu next to an element. Items: { label, key, action, disabled } | { heading } |
+ * { divider: true }.
+ */
+export function showMenu(anchor, items, side = 'below') {
+  const menu = document.getElementById('menu');
+  menu.replaceChildren();
+  for (const item of items) {
+    if (item.divider) menu.append(h('div', { class: 'divider' }));
+    else if (item.heading) menu.append(h('div', { class: 'heading' }, item.heading));
+    else {
+      menu.append(h('button', {
+        disabled: !!item.disabled,
+        onclick: () => { hideMenu(); item.action(); },
+      }, item.label, item.key ? h('span', { class: 'key' }, keyLabel(item.key)) : null));
+    }
+  }
+  menu.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  let x = side === 'right' ? r.right + 6 : r.left;
+  let y = side === 'right' ? r.top : r.bottom + 4;
+  x = Math.max(6, Math.min(x, window.innerWidth - mw - 6));
+  y = Math.max(6, Math.min(y, window.innerHeight - mh - 6));
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+  setTimeout(() => window.addEventListener('pointerdown', outside, { capture: true, once: true }));
+}
+function outside(e) {
+  const menu = document.getElementById('menu');
+  if (menu.contains(e.target)) window.addEventListener('pointerdown', outside, { capture: true, once: true });
+  else hideMenu();
+}
+export function hideMenu() {
+  document.getElementById('menu').hidden = true;
+}
+
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+
+/** A shortcut written as 'Ctrl+Shift+S', shown the way this platform writes it. */
+export function keyLabel(key) {
+  if (!IS_MAC) return key;
+  return key.replace(/Ctrl\+/g, '\u2318').replace(/Shift\+/g, '\u21E7').replace(/Alt\+/g, '\u2325');
+}
