@@ -5,14 +5,26 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { installPage } from './dom.mjs';
 
 installPage();
+globalThis.ResizeObserver = class { observe() {} };
 // The desktop app: questions and files go to the shell, and the dialog plugin has replaced
 // window.confirm by a function that returns a promise.
 let answer = false;
 let asked = [];
 const files = { open_text_file: null, open_text_files: [] };
-window.__TAURI__ = { core: { invoke: async (cmd, args) => { asked.push(cmd); return cmd === 'confirm' ? (assert.ok(args.message), answer) : files[cmd]; } } };
+let leave = null;
+let question;
+const invoke = async (cmd, args) => {
+  asked.push(cmd);
+  if (cmd === 'ready_to_leave') question = args.question;
+  return cmd === 'confirm' ? (assert.ok(args.message), answer) : files[cmd];
+};
+window.__TAURI__ = { core: { invoke }, event: { listen: (name, fn) => { if (name === 'leave') leave = fn; } } };
 window.confirm = async () => { asked.push('window.confirm'); return false; };
 
+let stored = {};
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { if (!stored) throw new Error('full'); stored[k] = v; } } });
+const platform = await import('../src/platform.js');
+const { createFrame } = await import('../src/libedit/frame.js');
 const { initFiles } = await import('../src/files.js');
 const shell = await import('../src/shell.js');
 const { state, setProject, blankProject } = await import('../src/store.js');
@@ -52,6 +64,49 @@ test('without unsaved work there is no question', async () => {
   work(false);
   await choose('New project');
   assert.deepEqual([state.project.name, asked], ['Untitled', []]);
+});
+
+test('there is one question at a time', async () => {
+  asked = [];
+  answer = true;
+  assert.deepEqual(await Promise.all([platform.confirm('One?'), platform.confirm('Two?')]), [true, false]);
+  assert.deepEqual(asked, ['confirm']);
+  assert.equal(await platform.confirm('Three?'), true, 'and after the answer the next one is asked');
+});
+
+test('closing the app keeps an edit of a moment ago', async () => {
+  work(true);
+  stored = {};
+  await leave();
+  assert.equal(question, null, 'the project comes back next time, so nothing is asked');
+  const kept = JSON.parse(stored['electura.autosave']);
+  assert.deepEqual([kept.project.name, kept.dirty], ['My work', true]);
+  stored = null;
+  await leave();
+  assert.match(question, /not saved to a file/, 'no room to keep it');
+  stored = {};
+});
+
+test('a library editor asks once, and when the app closes too', async () => {
+  const adapter = { keys: () => [], emptyBox: [0, 0, 1, 1], fitZoom: 1, box: () => null, draw() {}, snap: () => 0 };
+  const frame = createFrame({ adapter, tools: [], hints: {}, grid: 1, grids: [[1, 'Grid']], drawLeft() {}, drawRight() {}, save() {} });
+  frame.dialog.open = true;
+  frame.surface.doc = { name: 'Relay' };
+  frame.surface.saved = JSON.stringify({ name: 'Relay' });
+  await leave();
+  assert.equal(question, null, 'nothing drawn yet');
+  frame.surface.doc.pads = [1];
+  await leave();
+  assert.match(question, /Relay is not saved/);
+  asked = [];
+  answer = false;
+  await Promise.all([frame.close(), frame.close()]);
+  assert.deepEqual([frame.dialog.open, asked], [true, ['confirm']]);
+  answer = true;
+  await frame.close();
+  assert.equal(frame.dialog.open, false);
+  await leave();
+  assert.equal(question, null, 'a closed editor has nothing to lose');
 });
 
 test('a browser asks with its own dialog', async () => {

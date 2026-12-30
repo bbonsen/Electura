@@ -82,6 +82,7 @@ export function createFrame(spec) {
     if (!force && surface.dirty && !await platform.confirm('Close without saving your changes?')) return;
     dialog.close();
   }
+  platform.onLeave(() => dialog.open && surface.dirty && `${surface.doc.name || 'Your drawing'} is not saved in your library. Quit without saving it?`);
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   dialog.addEventListener('keydown', (e) => {
     e.stopPropagation();

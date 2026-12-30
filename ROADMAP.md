@@ -40,6 +40,7 @@ Known limits, each with the package that removes it:
 | KiCad import drops alternate body styles; only single footprint files, not folders | `B2` |
 | A component or footprint of your own can be changed but not deleted from the library | `B2` |
 | One layout per project, and one choice of what is fitted | `A4` |
+| On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
 
 ---
 

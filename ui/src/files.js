@@ -95,11 +95,16 @@ async function exportKicadSchematic() {
 let saveTimer = 0;
 function autosave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(AUTOSAVE, JSON.stringify({ project: JSON.parse(serialize()), file: state.file, dirty: state.dirty }));
-    } catch { /* storage full or unavailable: the file on disk is what counts */ }
-  }, 600);
+  saveTimer = setTimeout(keep, 600);
+}
+
+/** Keep the project for next time, now. False when there is no room: the file on disk is what counts. */
+function keep() {
+  clearTimeout(saveTimer);
+  try {
+    localStorage.setItem(AUTOSAVE, JSON.stringify({ project: JSON.parse(serialize()), file: state.file, dirty: state.dirty }));
+    return true;
+  } catch { return false; }
 }
 
 /** Open what was being worked on last time, or an empty project. */
@@ -134,6 +139,7 @@ export function initFiles({ saved }) {
     ],
   });
   on('change', autosave);
+  platform.onLeave(() => !keep() && state.dirty && 'This project has changes that are not saved to a file. Quit without saving?');
   window.addEventListener('beforeunload', (e) => { if (state.dirty && !platform.isDesktop) e.preventDefault(); });
   return { save, open };
 }

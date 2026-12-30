@@ -6,10 +6,33 @@ export const isDesktop = !!tauri;
 /**
  * Ask a yes-or-no question; await the answer. Use this and never window.confirm: in the desktop app
  * that returns a promise, which counts as yes before the user has said anything.
+ * There is one question at a time: a second one is answered no, and until the first has its answer the
+ * page takes no input, so that what was asked about does not change.
  */
 export async function confirm(message) {
-  return tauri ? await tauri.invoke('confirm', { message }) : window.confirm(message);
+  if (asking) return false;
+  asking = true;
+  try {
+    return tauri ? await tauri.invoke('confirm', { message }) : window.confirm(message);
+  } finally {
+    asking = false;
+  }
 }
+let asking = false;
+const hold = (e) => { if (asking) { e.preventDefault(); e.stopImmediatePropagation(); } };
+if (tauri) for (const type of ['keydown', 'pointerdown', 'mousedown', 'click', 'dblclick', 'pointermove', 'wheel', 'contextmenu']) window.addEventListener(type, hold, { capture: true, passive: false });
+
+/**
+ * `fn()` runs when the user closes the desktop app: save what can be saved, and return a question when
+ * something would still be lost. A browser has beforeunload for this.
+ */
+export function onLeave(fn) { leaving.push(fn); }
+const leaving = [];
+window.__TAURI__?.event?.listen('leave', async () => {
+  document.activeElement?.blur?.(); // a field that is being typed in counts too
+  const questions = leaving.map((fn) => { try { return fn(); } catch { return 'Something could not be saved. Quit anyway?'; } });
+  await tauri.invoke('ready_to_leave', { question: questions.find(Boolean) || null });
+});
 
 /** Ask for a file and return { name, path, text } or null. `ext` is a list like ['electura']. */
 export async function openTextFile(description, ext) {

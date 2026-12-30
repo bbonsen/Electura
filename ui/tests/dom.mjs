@@ -23,6 +23,7 @@ export class El {
   dispatch(type, event = {}) { for (const fn of this.listeners[type] || []) fn({ target: this, preventDefault() {}, stopPropagation() {}, ...event }); this['on' + type]?.({ target: this, ...event }); }
   click() { this.dispatch('click'); }
   append(...nodes) { for (const n of nodes) { const x = n instanceof El ? n : { text: String(n) }; x.parentNode?.removeChild?.(x); x.parentNode = this; this.childNodes.push(x); } }
+  prepend(...nodes) { const rest = this.childNodes; this.childNodes = []; this.append(...nodes); this.childNodes.push(...rest); }
   removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; }
   remove() { this.parentNode?.removeChild(this); }
   replaceChildren(...nodes) { for (const n of [...this.childNodes]) this.removeChild(n); this.append(...nodes); }
