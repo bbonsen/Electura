@@ -247,9 +247,9 @@ fn connector_pads() {
     assert_eq!((p1.shape, p1.kind), (PadShape::Rect, PadKind::Smd));
     assert!(close(p1.x, -5.08) && close(p1.y, -5.08) && close(p1.w, 1.016) && close(p1.h, 2.032) && close(p1.rot, 315.0));
 
-    // Polygon -> bounding rectangle of its outline.
+    // A polygon keeps its outline, relative to the pad's position.
     let p2 = pad(fp, "2");
-    assert_eq!((p2.shape, p2.kind, p2.rot), (PadShape::Rect, PadKind::Smd, 0.0));
+    assert_eq!((p2.shape, p2.kind, p2.rot), (PadShape::Polygon, PadKind::Smd, 0.0));
     assert!(close(p2.x, -2.54) && close(p2.y, -5.08) && close(p2.w, 1.524) && close(p2.h, 2.54));
 
     // Round through-hole pad: 1.6 mm with a 1.0 mm drill.
@@ -308,14 +308,15 @@ fn connector_graphics_and_warnings() {
 
     let w = &imp.warnings;
     let has = |needle: &str| w.iter().any(|m| m.contains(needle));
-    assert!(has("pad 2 has a polygon shape"), "{w:?}");
+    let free = pad(fp, "2");
+    assert_eq!((free.shape, free.polygons.len(), free.polygons[0].len()), (PadShape::Polygon, 1, 5));
     assert!(has("ignored 1 via(s)"), "{w:?}");
     assert!(has("ignored 1 copper drawing(s) outside pads"), "{w:?}");
     assert!(has("ignored 1 bottom silkscreen drawing(s)"), "{w:?}");
     assert!(has("ignored 1 shape(s) of an unsupported kind"), "{w:?}");
     assert!(has("pin(s) 9 have no pad in footprint CONN-EX-6"), "{w:?}");
     assert!(has("pad(s) 7 of footprint CONN-EX-6 have no pin in the symbol"), "{w:?}");
-    assert_eq!(w.len(), 7, "{w:?}");
+    assert_eq!(w.len(), 6, "{w:?}");
 }
 
 // ---------------------------------------------------------------------------------------------

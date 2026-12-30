@@ -363,3 +363,64 @@ fn serializes_with_camel_case_names() {
         serde_json::json!({ "net": "MID", "from": [20.8, 20.0], "to": [29.2, 20.0], "fromItem": "R1 pad 2", "toItem": "R2 pad 1", "fromLayer": 0, "toLayer": 0 })
     );
 }
+
+/// A U-shaped pad, open to the top, with its position on the left leg.
+fn u_pad(number: &str) -> Pad {
+    let mut pad = Pad {
+        number: number.into(),
+        shape: PadShape::Polygon,
+        polygons: vec![vec![[-0.5, -2.0], [0.5, -2.0], [0.5, 1.0], [3.5, 1.0], [3.5, -2.0], [4.5, -2.0], [4.5, 2.0], [-0.5, 2.0]]],
+        ..Default::default()
+    };
+    pad.fit_polygons();
+    pad
+}
+
+#[test]
+fn a_free_form_pad_is_one_pad() {
+    let mut d = Design::new();
+    d.footprint("U", vec![u_pad("1")]);
+    d.footprint("DOT", vec![smd("1", 0.0, 0.0, 0.5, 0.5)]);
+    d.add("U1", "U", 40.0, 40.0, &[("1", "A")]);
+    d.add("TP1", "DOT", 60.0, 40.0, &[("1", "A")]);
+    let r = rats(&d);
+    assert_eq!(status(&r, "A"), (2, 2), "its pieces are not pads of their own");
+    // The airwire starts at the pad's position, not at the middle of one of its pieces.
+    assert!(at(r.airwires[0].from, 40.0, 40.0) || at(r.airwires[0].to, 40.0, 40.0), "{:?}", r.airwires);
+    // A track that reaches the other leg connects it.
+    d.track("A", 0, 0.25, &[[60.0, 40.0], [44.0, 40.0]]);
+    assert_eq!(status(&rats(&d), "A"), (2, 1));
+}
+
+#[test]
+fn the_notch_of_a_free_form_pad_is_free() {
+    let mut d = Design::new();
+    d.footprint("U", vec![u_pad("1")]);
+    d.footprint("DOT", vec![smd("1", 0.0, 0.0, 0.5, 0.5)]);
+    d.add("U1", "U", 40.0, 40.0, &[("1", "A")]);
+    d.add("TP1", "DOT", 60.0, 60.0, &[("1", "A")]);
+    d.add("TP2", "DOT", 42.0, 39.0, &[("1", "B")]);
+    d.board().rules.component_clearance = 0.0;
+    let shorts = |d: &Design| of(&d.drc(), "short").len() + of(&d.drc(), "clearance").len();
+    assert_eq!(shorts(&d), 0, "inside the U, clear of its legs: {:#?}", d.drc().issues);
+    // On the bottom the U is mirrored: the same place is now outside it, and its leg is elsewhere.
+    d.board().components.iter_mut().find(|c| c.reference == "TP2").unwrap().x = 43.9;
+    assert_eq!(shorts(&d), 1, "on the right leg");
+    for c in d.board().components.iter_mut().filter(|c| c.reference != "TP1") {
+        c.side = BoardSide::Bottom;
+    }
+    assert_eq!(shorts(&d), 0, "mirrored away from it");
+    d.board().components.iter_mut().find(|c| c.reference == "TP2").unwrap().x = 36.1;
+    assert_eq!(shorts(&d), 1, "the leg is on the left now");
+}
+
+#[test]
+fn paste_windows_share_out_the_coverage() {
+    let pad = Pad { paste: Some(Paste { coverage: 0.64, cols: 2, rows: 1 }), ..smd("1", 0.0, 0.0, 4.0, 1.0) };
+    let w = pad.paste_windows();
+    assert_eq!(w.len(), 2);
+    assert!(near(w[0][0], -1.0) && near(w[1][0], 1.0) && near(w[0][2], 1.6) && near(w[0][3], 0.8), "{w:?}");
+    assert_eq!(smd("1", 0.0, 0.0, 4.0, 1.0).paste_windows(), [[0.0, 0.0, 4.0, 1.0]]);
+    assert!(Pad { paste: Some(Paste::NONE), ..pad }.paste_windows().is_empty());
+    assert!(through("1", 0.0, 0.0, 1.6, 0.8).paste_windows().is_empty());
+}

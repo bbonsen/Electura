@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::board::{copper_items, CopperItem, Owner, Shape};
-use crate::geom::{box_gap, centroid, clearance, overlaps_polygon, points_box, segment_closest, Grid};
+use crate::geom::{box_gap, clearance, overlaps_polygon, points_box, segment_closest, Grid};
 use crate::model::*;
 use crate::netlist::{natural_cmp, Netlist};
 
@@ -95,10 +95,7 @@ impl Uf {
 fn anchor(item: &CopperItem) -> ([f64; 2], [f64; 2]) {
     match (&item.owner, item.shape.pts.as_slice()) {
         (Owner::Track { .. }, [a, b]) => (*a, *b),
-        (_, pts) => {
-            let c = centroid(pts);
-            (c, c)
-        }
+        _ => (item.at, item.at),
     }
 }
 
@@ -139,6 +136,12 @@ pub(crate) fn solve(board: &Board, items: &[CopperItem], pairs: &[(usize, usize)
             uf.union(i, j);
         }
     }
+    // The pieces of one pad are one conductor, whatever its outlines look like.
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 && item.piece > 0 {
+            uf.union(i - 1, i);
+        }
+    }
     let zone_boxes: Vec<[f64; 4]> = board.zones.iter().map(|z| points_box(&z.outline)).collect();
     for (k, zone) in board.zones.iter().enumerate() {
         if zone.outline.len() < 3 || zone.net.is_empty() {
@@ -167,7 +170,7 @@ pub(crate) fn solve(board: &Board, items: &[CopperItem], pairs: &[(usize, usize)
     let mut found: Vec<(Airwire, [String; 2])> = Vec::new();
     let mut nets = Vec::new();
     for (n, name) in names.iter().enumerate() {
-        let pads = by_net[n].iter().filter(|&&i| matches!(items[i].owner, Owner::Pad { .. })).count();
+        let pads = by_net[n].iter().filter(|&&i| items[i].piece == 0 && matches!(items[i].owner, Owner::Pad { .. })).count();
         if pads < 2 {
             continue;
         }

@@ -12,6 +12,7 @@ pub mod drc;
 pub mod erc;
 pub mod export;
 pub mod geom;
+pub mod libcheck;
 pub mod model;
 pub mod netlist;
 pub mod sexpr;

@@ -4,15 +4,21 @@
 //! over unchanged (rounded to 0.1 µm). KiCad measures angles counter-clockwise, Electura
 //! clockwise: pad rotations change sign.
 //!
-//! Imported: copper pads (SMD, through-hole, non-plated holes; round, rectangular, oval and
-//! rounded-rectangle shapes, round and slotted drills) and the silkscreen, fabrication,
-//! courtyard and board-edge drawings of the front side. Not imported: texts, 3D models, zones,
-//! solder mask/paste overrides, paste-only apertures, and drawings on other layers.
+//! Converted: copper pads (SMD, through-hole, non-plated holes; round, rectangular, oval,
+//! rounded-rectangle and custom shapes, round and slotted drills), their solder paste (as a
+//! coverage and a grid of windows) and solder mask margin, and the silkscreen, fabrication,
+//! courtyard and board-edge drawings of the front side with their line widths. Not converted:
+//! texts, 3D models, zones and drawings on other layers. Trapezoid pads and chamfered corners
+//! become plain rectangles.
 
 use crate::symbols::arc_through;
-use crate::util::norm_deg;
+use crate::board::export::{graphic_nodes, pad_nodes, text_property, Placement};
+use crate::util::{atom, node, norm_deg, nums, string, uuid_from};
+use electura_core::board::footprint_box;
+use electura_core::geom::{margin_inside, signed_area2};
+use electura_core::board::Shape;
 use electura_core::sexpr::{self, Sexpr};
-use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape};
+use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Paste};
 
 /// Round to 0.1 µm and normalise `-0.0`.
 fn r4(v: f64) -> f64 {
@@ -66,21 +72,117 @@ pub fn import_footprint(text: &str, lib_name: &str) -> Result<Footprint, String>
 /// id and name. See [`Frame`] for what is undone for a footprint taken from a board.
 pub(crate) fn convert(root: &Sexpr, id: String, name: String, frame: &Frame) -> Footprint {
     let mut fp = Footprint { id, name, description: root.child_text("descr").unwrap_or("").trim().to_string(), ..Default::default() };
+    // Paste openings that are pads of their own in KiCad: `[x, y, w, h]`, and the side.
+    let mut windows: Vec<([f64; 4], BoardSide)> = Vec::new();
     for item in root.args() {
         match item.tag() {
-            Some("pad") => fp.pads.extend(pad(item, frame)),
+            Some("pad") => match pad(item, frame) {
+                Some(p) => fp.pads.push(p),
+                None => windows.extend(paste_window(item, frame)),
+            },
             Some("fp_line") | Some("fp_rect") | Some("fp_circle") | Some("fp_arc") | Some("fp_poly") => {
                 if let Some(layer) = graphic_layer(item, frame.back) {
                     if let Some(shape) = graphic(item, frame.round) {
                         let shape = if frame.back { mirror_y(shape, frame.round) } else { shape };
-                        fp.graphics.push(FootprintGraphic { layer: layer.to_string(), shape });
+                        fp.graphics.push(FootprintGraphic { width: line_width(item, layer, frame.round), ..FootprintGraphic::new(layer, shape) });
                     }
                 }
             }
             _ => {}
         }
     }
+    for pad in fp.pads.iter_mut().filter(|p| p.kind == PadKind::Smd && p.paste == Some(Paste::NONE)) {
+        pad.paste = Some(paste_from_windows(pad, &windows));
+    }
     fp
+}
+
+/// The width of a drawing's line when it is not the usual one of its layer.
+fn line_width(item: &Sexpr, layer: &str, round: fn(f64) -> f64) -> Option<f64> {
+    let width = item.child("stroke").and_then(|s| s.child_f64("width")).or_else(|| item.child_f64("width"))?;
+    (width > 0.0 && (width - FootprintGraphic::default_width(layer)).abs() > 1e-6).then(|| round(width))
+}
+
+/// A pad without copper that only opens the paste stencil, in footprint coordinates.
+fn paste_window(item: &Sexpr, frame: &Frame) -> Option<([f64; 4], BoardSide)> {
+    let on = layers(item);
+    let (own, other) = if frame.back { ("B.Paste", "F.Paste") } else { ("F.Paste", "B.Paste") };
+    let side = if on.contains(&own) {
+        BoardSide::Top
+    } else if on.contains(&other) {
+        BoardSide::Bottom
+    } else {
+        return None;
+    };
+    let (at, size) = (item.child("at")?, item.child("size")?);
+    let y = at.arg_f64(1)?;
+    let (mut w, mut h) = (size.arg_f64(0)?, size.arg_f64(1)?);
+    if (((at.arg_f64(2).unwrap_or(0.0) - frame.angle) / 90.0).round() as i64).rem_euclid(2) == 1 {
+        std::mem::swap(&mut w, &mut h);
+    }
+    Some(([at.arg_f64(0)?, if frame.back { -y } else { y }, w, h], side))
+}
+
+/// Paste of a pad whose own paste is switched off, from the separate openings that lie on it.
+fn paste_from_windows(pad: &Pad, windows: &[([f64; 4], BoardSide)]) -> Paste {
+    let e = pad.extent();
+    let on: Vec<[f64; 4]> = windows.iter().filter(|(w, side)| *side == pad.side && w[0] > e[0] && w[0] < e[2] && w[1] > e[1] && w[1] < e[3]).map(|(w, _)| *w).collect();
+    let area = pad.w * pad.h;
+    if on.is_empty() || area <= 0.0 {
+        return Paste::NONE;
+    }
+    if pad.shape == PadShape::Polygon {
+        return Paste { coverage: 1.0, cols: 1, rows: 1 };
+    }
+    let distinct = |axis: usize| {
+        let mut v: Vec<f64> = on.iter().map(|w| w[axis]).collect();
+        v.sort_by(f64::total_cmp);
+        v.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        v.len() as u32
+    };
+    let (mut cols, mut rows) = (distinct(0), distinct(1));
+    if (cols * rows) as usize != on.len() {
+        // Not a plain grid: as many windows in a square one.
+        cols = (on.len() as f64).sqrt().round().max(1.0) as u32;
+        rows = (on.len() as u32).div_ceil(cols);
+    }
+    if ((pad.rot / 90.0).round() as i64).rem_euclid(2) == 1 {
+        std::mem::swap(&mut cols, &mut rows);
+    }
+    let coverage = on.iter().map(|w| w[2] * w[3]).sum::<f64>() / area;
+    Paste { coverage: ((coverage * 1000.0).round() / 1000.0).clamp(0.0, 1.0), cols, rows }
+}
+
+/// Write a footprint as a `.kicad_mod` file (KiCad 8 and later).
+pub fn export_footprint(fp: &Footprint) -> String {
+    let name = fp.id.strip_prefix("kicad:").unwrap_or(&fp.id).rsplit(':').next().filter(|n| !n.is_empty()).unwrap_or(&fp.name);
+    let place = Placement { back: false, angle: 0.0 };
+    let uuid = |what: String| node("uuid", vec![string(&uuid_from(&format!("{}|{what}", fp.id)))]);
+    let mut items = vec![
+        string(name),
+        nums("version", &[20_240_108.0]),
+        node("generator", vec![string("electura")]),
+        node("generator_version", vec![string("8.0")]),
+        node("layer", vec![string("F.Cu")]),
+    ];
+    if !fp.description.is_empty() {
+        items.push(node("descr", vec![string(&fp.description)]));
+    }
+    let extent = footprint_box(fp).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
+    items.push(text_property("Reference", "REF**", &place, extent[1] - 1.2, "F.SilkS", uuid("Reference".into())));
+    items.push(text_property("Value", name, &place, extent[3] + 1.2, "F.Fab", uuid("Value".into())));
+    if fp.pads.iter().any(|p| p.kind == PadKind::Through) {
+        items.push(node("attr", vec![atom("through_hole")]));
+    } else if fp.pads.iter().any(|p| p.kind == PadKind::Smd) {
+        items.push(node("attr", vec![atom("smd")]));
+    }
+    for (i, g) in fp.graphics.iter().enumerate() {
+        items.extend(graphic_nodes(g, &place, |part: usize| uuid(format!("g{i}|{part}"))));
+    }
+    for (i, pad) in fp.pads.iter().enumerate() {
+        items.extend(pad_nodes(pad, &place, None, |part: usize| uuid(format!("pad{i}|{part}"))));
+    }
+    sexpr::to_string(&node("footprint", items))
 }
 
 /// A drawing mirrored top to bottom (y negated), which is how KiCad stores a flipped footprint.
@@ -208,13 +310,14 @@ fn pad(item: &Sexpr, frame: &Frame) -> Option<Pad> {
         return None;
     }
     let at = item.child("at")?;
-    let (mut x, mut y) = (at.arg_f64(0)?, at.arg_f64(1)?);
+    let (x, y) = (at.arg_f64(0)?, at.arg_f64(1)?);
     // The pad's angle within the footprint.
     let angle = at.arg_f64(2).unwrap_or(0.0) - frame.angle;
     let size = item.child("size")?;
-    let (mut w, mut h) = (size.arg_f64(0)?, size.arg_f64(1).unwrap_or(size.arg_f64(0)?));
+    let (w, h) = (size.arg_f64(0)?, size.arg_f64(1).unwrap_or(size.arg_f64(0)?));
 
     let mut radius = None;
+    let mut polygons = Vec::new();
     let shape = match item.arg_text(2).unwrap_or("rect") {
         "circle" => PadShape::Round,
         "oval" => PadShape::Oval,
@@ -223,15 +326,15 @@ fn pad(item: &Sexpr, frame: &Frame) -> Option<Pad> {
             PadShape::RoundRect
         }
         "custom" => {
-            // A free-form pad: use the bounding rectangle of its copper.
-            if let Some((cx, cy, bw, bh)) = custom_extent(item, w, h) {
-                // The box centre is given in the pad's own (rotated) frame.
-                let rad = (-angle).to_radians();
-                x += cx * rad.cos() - cy * rad.sin();
-                y += cx * rad.sin() + cy * rad.cos();
-                (w, h) = (bw, bh);
+            polygons = custom_outlines(item, w, h);
+            for p in polygons.iter_mut().flatten() {
+                *p = [r4(p[0]), r4(if frame.back { -p[1] } else { p[1] })];
             }
-            PadShape::Rect
+            if polygons.is_empty() {
+                PadShape::Rect
+            } else {
+                PadShape::Polygon
+            }
         }
         // `rect`, `trapezoid` and anything newer: the bounding rectangle.
         _ => PadShape::Rect,
@@ -252,7 +355,8 @@ fn pad(item: &Sexpr, frame: &Frame) -> Option<Pad> {
     }
     // A flipped footprint: y and the pad angle are negated, and its own side is the back.
     let (y, rot, own_side) = if frame.back { (-y, angle, back) } else { (y, -angle, front) };
-    Some(Pad {
+    let side = if own_side || kind != PadKind::Smd { BoardSide::Top } else { BoardSide::Bottom };
+    let mut pad = Pad {
         number: item.arg_text(0).unwrap_or("").to_string(),
         shape,
         kind,
@@ -264,42 +368,119 @@ fn pad(item: &Sexpr, frame: &Frame) -> Option<Pad> {
         drill,
         slot,
         radius,
-        side: if own_side || kind != PadKind::Smd { BoardSide::Top } else { BoardSide::Bottom },
-    })
+        side,
+        polygons,
+        paste: None,
+        mask_margin: item.child_f64("solder_mask_margin").filter(|m| *m != 0.0).map(r4),
+    };
+    if shape == PadShape::Polygon {
+        pad.fit_polygons();
+        (pad.w, pad.h) = (r4(pad.w), r4(pad.h));
+    }
+    if kind == PadKind::Smd {
+        let paste = if (side == BoardSide::Bottom) != frame.back { "B.Paste" } else { "F.Paste" };
+        if !on(paste) && !on("*.Paste") && !on("F&B.Paste") {
+            pad.paste = Some(Paste::NONE);
+        } else if shape != PadShape::Polygon {
+            // KiCad moves each edge of the opening by the margin plus the ratio times the size.
+            let (margin, ratio) = (item.child_f64("solder_paste_margin").unwrap_or(0.0), item.child_f64("solder_paste_margin_ratio").unwrap_or(0.0));
+            if (margin != 0.0 || ratio != 0.0) && w > 0.0 && h > 0.0 {
+                let open = |v: f64| (v + 2.0 * (margin + ratio * v)).max(0.0);
+                let coverage = (open(w) * open(h) / (w * h)).min(1.0);
+                pad.paste = Some(Paste { coverage: (coverage * 1000.0).round() / 1000.0, cols: 1, rows: 1 });
+            }
+        }
+    }
+    Some(pad)
 }
 
-/// Bounding box of a custom pad's copper in the pad's own frame: `(centre x, centre y, w, h)`.
-/// It covers the anchor pad (`w` × `h` around the origin) and all primitives.
-fn custom_extent(item: &Sexpr, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
-    let prims = item.child("primitives")?;
-    let mut b = (-w / 2.0, -h / 2.0, w / 2.0, h / 2.0);
-    let mut add = |x: f64, y: f64, grow: f64| {
-        b = (b.0.min(x - grow), b.1.min(y - grow), b.2.max(x + grow), b.3.max(y + grow));
-    };
-    for p in prims.args() {
-        let half_width = p.child_f64("width").unwrap_or(0.0) / 2.0;
+/// The outlines of a custom pad in the pad's own frame: its primitives, and its anchor pad
+/// (`w` x `h` around the origin) unless that lies inside one of them.
+fn custom_outlines(item: &Sexpr, w: f64, h: f64) -> Vec<Vec<[f64; 2]>> {
+    let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
+    for p in item.child("primitives").map(|p| p.args()).unwrap_or_default() {
+        let half = p.child_f64("width").unwrap_or(0.0) / 2.0;
         match p.tag() {
             Some("gr_poly") => {
-                for pt in p.child("pts").map(|pts| pts.children("xy").collect::<Vec<_>>()).unwrap_or_default() {
-                    if let (Some(x), Some(y)) = (pt.arg_f64(0), pt.arg_f64(1)) {
-                        add(x, y, half_width);
-                    }
+                let pts: Vec<[f64; 2]> =
+                    p.child("pts").map(|pts| pts.children("xy").filter_map(|q| Some([q.arg_f64(0)?, q.arg_f64(1)?])).collect()).unwrap_or_default();
+                if pts.len() >= 3 {
+                    out.push(grown(pts, half));
+                }
+            }
+            Some("gr_rect") => {
+                if let (Some(a), Some(b)) = (xy(p, "start"), xy(p, "end")) {
+                    let (x0, x1, y0, y1) = (a.0.min(b.0) - half, a.0.max(b.0) + half, a.1.min(b.1) - half, a.1.max(b.1) + half);
+                    out.push(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
                 }
             }
             Some("gr_circle") => {
                 if let (Some(c), Some(e)) = (xy(p, "center"), xy(p, "end")) {
-                    add(c.0, c.1, (e.0 - c.0).hypot(e.1 - c.1) + half_width);
+                    out.push(circle((c.0, c.1), (e.0 - c.0).hypot(e.1 - c.1) + half));
                 }
             }
-            Some("gr_line") | Some("gr_rect") | Some("gr_arc") => {
-                for tag in ["start", "mid", "end"] {
-                    if let Some(pt) = xy(p, tag) {
-                        add(pt.0, pt.1, half_width);
+            Some("gr_line") => {
+                if let (Some(a), Some(b)) = (xy(p, "start"), xy(p, "end")) {
+                    out.extend(stroke_outline(a, b, half));
+                }
+            }
+            Some("gr_arc") => {
+                if let (Some(a), Some(m), Some(b)) = (xy(p, "start"), xy(p, "mid"), xy(p, "end")) {
+                    if let Some(g) = arc_through(a, m, b) {
+                        let steps = (((g.a2 - g.a1).abs() / 15.0).ceil() as usize).max(1);
+                        let at = |i: usize| {
+                            let t = (g.a1 + (g.a2 - g.a1) * i as f64 / steps as f64).to_radians();
+                            (g.cx + g.r * t.cos(), g.cy + g.r * t.sin())
+                        };
+                        out.extend((0..steps).filter_map(|i| stroke_outline(at(i), at(i + 1), half)));
                     }
                 }
             }
             _ => {}
         }
     }
-    Some(((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0, b.2 - b.0, b.3 - b.1))
+    let round = item.child("options").and_then(|o| o.child_text("anchor")) == Some("circle");
+    let anchor = if round { Shape::circle(0.0, 0.0, w / 2.0) } else { Shape { pts: vec![[-w / 2.0, -h / 2.0], [w / 2.0, -h / 2.0], [w / 2.0, h / 2.0], [-w / 2.0, h / 2.0]], r: 0.0 } };
+    if w > 0.0 && !out.iter().any(|poly| margin_inside(&anchor, poly) >= -1e-3) {
+        out.push(if round { circle((0.0, 0.0), w / 2.0) } else { anchor.pts });
+    }
+    out
+}
+
+fn circle(c: (f64, f64), r: f64) -> Vec<[f64; 2]> {
+    (0..32).map(|i| (i as f64 * std::f64::consts::PI / 16.0).sin_cos()).map(|(s, k)| [c.0 + r * k, c.1 + r * s]).collect()
+}
+
+/// The outline of a line drawn with a round pen.
+fn stroke_outline(a: (f64, f64), b: (f64, f64), half: f64) -> Option<Vec<[f64; 2]>> {
+    if half <= 0.0 {
+        return None;
+    }
+    let dir = (b.1 - a.1).atan2(b.0 - a.0);
+    let cap = |c: (f64, f64), from: f64| (0..=8).map(move |i| from + i as f64 * std::f64::consts::PI / 8.0).map(move |t| [c.0 + half * t.cos(), c.1 + half * t.sin()]);
+    Some(cap(b, dir - std::f64::consts::FRAC_PI_2).chain(cap(a, dir + std::f64::consts::FRAC_PI_2)).collect())
+}
+
+/// A polygon with every edge moved outward by `by`, the width of the line it is drawn with.
+fn grown(pts: Vec<[f64; 2]>, by: f64) -> Vec<[f64; 2]> {
+    if by <= 0.0 {
+        return pts;
+    }
+    let sign = if signed_area2(&pts) >= 0.0 { 1.0 } else { -1.0 };
+    let n = pts.len();
+    // Outward normal of the edge that starts at point `i`.
+    let normal = |i: usize| {
+        let (a, b) = (pts[i % n], pts[(i + 1) % n]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = dx.hypot(dy).max(1e-12);
+        (sign * dy / len, -sign * dx / len)
+    };
+    (0..n)
+        .map(|i| {
+            let ((ax, ay), (bx, by_)) = (normal(i + n - 1), normal(i));
+            // Mitre, limited so that a needle point does not shoot out.
+            let k = by / (1.0 + ax * bx + ay * by_).max(0.25);
+            [pts[i][0] + (ax + bx) * k, pts[i][1] + (ay + by_) * k]
+        })
+        .collect()
 }

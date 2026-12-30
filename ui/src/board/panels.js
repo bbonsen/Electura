@@ -9,9 +9,11 @@ import {
   requestBoardDraw, centerOnBoard, setLayer, rotateBoardSelection, flipBoardSelection, lockBoardSelection, deleteBoardSelection,
 } from './editor.js';
 import {
-  updateFromSchematic, syncNotes, catalog, footprintByName, suggestions, alike, assignFootprint, pinCount, setRectOutline,
+  updateFromSchematic, syncNotes, catalog, footprintByName, suggestions, alike, assignFootprint, pinCount, pinNumbers, setRectOutline,
   setLayerCount,
 } from './board.js';
+import { call } from '../core.js';
+import { openFootprintEditor } from '../libedit/footprint.js';
 import * as lib from '../library.js';
 
 const pcb = () => state.pcb;
@@ -465,14 +467,24 @@ export function boardInspector() {
 
 const chooser = { ref: null, query: '', category: 'Suggested', pick: null, all: true };
 
+/** How the pads of a footprint and the pins of a component disagree. */
+function pinFindings(fp, ref) {
+  try {
+    return call('footprint.check', { footprint: { ...fp, id: fp.id || '', name: fp.name || '' }, pins: pinNumbers(ref) }).filter((i) => i.code === 'pin-without-pad' || i.code === 'pad-without-pin');
+  } catch (err) {
+    console.error(err);
+    return [];
+  }
+}
+
 function chooserEntries() {
   const entries = new Map();
   for (const e of catalog()) entries.set(e.id || e.name, { id: e.id || e.name, name: e.name || e.id, description: e.description || '', category: e.category || 'Standard', pads: e.pads });
   const add = (fp, category) => {
     if (fp?.id && !entries.has(fp.id)) entries.set(fp.id, { id: fp.id, name: short(fp.name || fp.id), description: fp.description || '', category, pads: new Set((fp.pads || []).map((p) => p.number).filter(Boolean)).size });
   };
-  for (const fp of Object.values(state.project.footprints || {})) add(fp, 'In this project');
-  for (const fp of lib.allFootprints()) add(fp, 'Imported parts');
+  for (const fp of Object.values(state.project.footprints || {})) add(fp, fp.id?.startsWith('user:') ? 'My footprints' : 'In this project');
+  for (const fp of lib.allFootprints()) add(fp, fp.id?.startsWith('user:') ? 'My footprints' : 'Imported parts');
   return [...entries.values()];
 }
 
@@ -520,8 +532,7 @@ function drawChooser() {
   const fp = pick ? footprintByName(pick) : null;
   const others = alike(ref);
   const canvas = h('canvas', { class: 'preview' });
-  const padCount = fp ? new Set((fp.pads || []).map((p) => p.number).filter(Boolean)).size : 0;
-  const mismatch = fp && pins && padCount !== pins;
+  const mismatch = fp ? pinFindings(fp, ref) : [];
   const search = h('input', {
     value: chooser.query, placeholder: 'Search footprints: 0603, SOIC-8, TO-220, 2.54 header…', spellcheck: false,
     oninput: (e) => { chooser.query = e.target.value; drawChooser(); $('footprints').querySelector('input').focus(); },
@@ -532,6 +543,10 @@ function drawChooser() {
     dlg.close();
     assignFootprint(chooser.all && others.length ? [ref, ...others] : [ref], chooser.pick);
   }
+  const draw = (footprint) => openFootprintEditor({
+    footprint, pins: pinNumbers(ref), name: short(sc?.value || '').replace(/[^\w.+-]+/g, '_'),
+    onSave: (made) => { chooser.pick = made.id; chooser.category = 'My footprints'; chooser.query = ''; drawChooser(); },
+  });
   dlg.replaceChildren(
     h('div', { class: 'dialog-head' }, h('span', { dataset: { icon: 'search' }, class: 'muted' }, icon('search')), search, h('button', { class: 'outline', onclick: () => dlg.close() }, 'Close')),
     h('div', { class: 'picker-body' },
@@ -544,20 +559,22 @@ function drawChooser() {
         onclick: () => { chooser.pick = e.id; drawChooser(); },
         ondblclick: () => { chooser.pick = e.id; drawChooser(); assignFootprint(chooser.all && others.length ? [ref, ...others] : [ref], e.id); dlg.close(); },
       }, h('span', { class: 'title' }, e.name), h('span', { class: 'meta' }, e.pads ? `${e.pads} pads` : ''), h('span', { class: 'desc' }, e.description || e.category)))
-        : h('div', { class: 'empty' }, q ? 'No footprint matches. Parts from LCSC bring their own footprint; custom footprints come with the footprint editor.' : 'Nothing here yet.'),
+        : h('div', { class: 'empty' }, q ? 'No footprint matches. Parts from LCSC bring their own footprint; or draw your own with the button below.' : 'Nothing here yet.'),
       more ? h('div', { class: 'empty' }, 'More than 300 matches: type a few more letters.') : null),
       h('div', { class: 'detail' },
         h('div', {}, h('h3', {}, `Footprint for ${ref}`), h('p', {}, [sc?.value, `${pins} ${pins === 1 ? 'pin' : 'pins'}`].filter(Boolean).join(' · '))),
         canvas,
         pick ? h('div', {}, h('h3', {}, short(pick)), h('p', {}, fp ? (fp.description || byId.get(pick)?.description || '') : 'This footprint could not be found.')) : h('p', {}, 'Pick a footprint from the list.'),
-        mismatch ? h('p', { style: 'color:var(--warn)' }, `This footprint has ${padCount} pads, the symbol has ${pins} pins. Pins without a pad of the same number stay unconnected.`) : null,
+        mismatch.map((i) => h('p', { style: 'color:var(--warn)' }, i.message)),
         others.length ? h('label', { class: 'inline', style: 'display:flex;gap:6px;align-items:center;font-size:12px' },
           h('input', { type: 'checkbox', checked: chooser.all, onchange: (e) => { chooser.all = e.target.checked; } }),
           `Also use it for ${others.length} other ${others.length === 1 ? 'part' : 'parts'} of the same kind without a footprint`) : null,
       ),
     ),
     h('div', { class: 'dialog-foot' },
-      h('span', { class: 'muted' }, 'Standard packages are generated from their published dimensions. Check the datasheet of your part before ordering boards.'),
+      h('button', { class: 'outline', onclick: () => draw(null) }, 'New footprint…'),
+      h('button', { class: 'outline', disabled: !fp, onclick: () => draw(fp) }, pick?.startsWith('user:') ? 'Edit…' : 'Edit a copy…'),
+      h('span', { class: 'muted' }, 'Check the datasheet of your part before ordering boards.'),
       h('span', { class: 'spacer' }),
       h('button', { class: 'primary', disabled: !fp, onclick: use }, 'Use this footprint')),
   );

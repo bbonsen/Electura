@@ -166,7 +166,9 @@ function renderDetail() {
     h('span', { class: 'spacer' }),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: placeCurrent }, 'Place'),
-      sym.id.startsWith('user:') ? h('button', { onclick: () => { dialog.close(); onNew(sym); } }, 'Edit…') : null),
+      st.mode === 'library' && !sym.power ? h('button', {
+        title: sym.id.startsWith('user:') ? '' : 'Make your own version of this component', onclick: () => { dialog.close(); onNew(sym); },
+      }, sym.id.startsWith('user:') ? 'Edit…' : 'Edit a copy…') : null),
   );
   requestAnimationFrame(() => renderPreview(canvas, sym));
 }

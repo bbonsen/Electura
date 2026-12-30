@@ -51,8 +51,6 @@ struct Accepted {
     size: f64,
     drill: f64,
     extra_pads: bool,
-    /// Pads of ours with the same number are compared as one pad, their bounding rectangle.
-    joined: bool,
     reason: &'static str,
 }
 
@@ -63,7 +61,6 @@ const ACCEPTED: &[Accepted] = &[
         size: SIZE,
         drill: DRILL,
         extra_pads: true,
-        joined: false,
         reason: "KiCad splits the module's ground pad into paste windows and adds thermal vias (same pad number); one solid ground pad here",
     },
     Accepted {
@@ -72,7 +69,6 @@ const ACCEPTED: &[Accepted] = &[
         size: SIZE,
         drill: DRILL,
         extra_pads: false,
-        joined: false,
         reason: "KiCad's pads are up to 0.07 mm off the datasheet grid (coil 2.0/±6.0 mm, contacts 14.2/±6.0 mm); the datasheet positions are used",
     },
     Accepted {
@@ -81,17 +77,7 @@ const ACCEPTED: &[Accepted] = &[
         size: 0.11,
         drill: DRILL,
         extra_pads: false,
-        joined: false,
         reason: "KiCad's 0.5 mm wide pads at 0.65 mm pitch leave a 0.15 mm gap; 0.4 mm wide pads here (the width KiCad uses for 0.65 mm pitch TSSOP)",
-    },
-    Accepted {
-        applies: |n| n == "SOT-89-3",
-        centre: CENTRE,
-        size: SIZE,
-        drill: DRILL,
-        extra_pads: false,
-        joined: true,
-        reason: "KiCad's pad 2 is a custom shape (lead and tab land), which the importer reads as its bounding rectangle; here it is two rectangular pads numbered 2, compared by their bounding rectangle",
     },
 ];
 
@@ -109,23 +95,7 @@ fn compare(ours: &Footprint, theirs: &Footprint, accepted: Option<&Accepted>) ->
     }
     let (centre, size, drill) = accepted.map(|a| (a.centre, a.size, a.drill)).unwrap_or((CENTRE, SIZE, DRILL));
     let mut used = vec![false; theirs.pads.len()];
-    let mut our_pads = ours.pads.clone();
-    if accepted.is_some_and(|a| a.joined) {
-        let mut merged: Vec<Pad> = Vec::new();
-        for p in our_pads {
-            match merged.iter_mut().find(|m| m.number == p.number) {
-                Some(m) => {
-                    let (x0, x1) = ((m.x - m.w / 2.0).min(p.x - p.w / 2.0), (m.x + m.w / 2.0).max(p.x + p.w / 2.0));
-                    let (y0, y1) = ((m.y - m.h / 2.0).min(p.y - p.h / 2.0), (m.y + m.h / 2.0).max(p.y + p.h / 2.0));
-                    (m.x, m.y, m.w, m.h) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, x1 - x0, y1 - y0);
-                    all.push(format!("pad {} is two joined pads here", p.number));
-                }
-                None => merged.push(p),
-            }
-        }
-        our_pads = merged;
-    }
-    for p in &our_pads {
+    for p in &ours.pads {
         // The nearest unused KiCad pad of the same number and kind; of several at one place
         // (a ground pad and its paste windows) the one closest in size.
         let key = |t: &Pad| {

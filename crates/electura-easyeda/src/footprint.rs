@@ -5,6 +5,7 @@
 
 use crate::svgpath::{self, Piece};
 use crate::util::{num, r4, split_points, value_f64, value_text};
+use electura_core::geom::point_in_polygon;
 use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, MM_PER_UNIT};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -118,6 +119,7 @@ fn parse_pad(f: &[&str], xf: Xf, warnings: &mut Vec<String>) -> Result<Pad, Stri
     // EasyEDA rotates pads counter-clockwise on screen; Electura stores clockwise degrees.
     let mut rot = (360.0 - ee_rot.rem_euclid(360.0)).rem_euclid(360.0);
 
+    let mut polygons = Vec::new();
     let shape = match f[1].trim() {
         "RECT" => PadShape::Rect,
         "OVAL" | "ELLIPSE" => {
@@ -128,21 +130,24 @@ fn parse_pad(f: &[&str], xf: Xf, warnings: &mut Vec<String>) -> Result<Pad, Stri
             }
         }
         "POLYGON" => {
-            // The outline is given in canvas coordinates (rotation already applied): use its
-            // bounding box.
+            // The outline is given in canvas coordinates, rotation already applied.
             let pts = split_points(f.get(10).copied().unwrap_or(""));
             if pts.len() >= 3 {
                 let mut bb = Bbox::new();
                 pts.iter().for_each(|p| bb.add(p[0], p[1]));
                 w = bb.0[2] - bb.0[0];
                 h = bb.0[3] - bb.0[1];
-                if hole_r <= 0.0 {
+                // Tracks start at the pad's position, so it has to be on the copper.
+                if hole_r <= 0.0 && !point_in_polygon([cx, cy], &pts) {
                     centre = xf.pt((bb.0[0] + bb.0[2]) / 2.0, (bb.0[1] + bb.0[3]) / 2.0);
                 }
                 rot = 0.0;
+                polygons.push(pts.iter().map(|p| xf.pt(p[0], p[1])).map(|p| [r4(p[0] - centre[0]), r4(p[1] - centre[1])]).collect::<Vec<_>>());
+                PadShape::Polygon
+            } else {
+                warnings.push(format!("footprint: {label} has a polygon shape without an outline; imported as a rectangle"));
+                PadShape::Rect
             }
-            warnings.push(format!("footprint: {label} has a polygon shape; imported as its bounding rectangle"));
-            PadShape::Rect
         }
         other => {
             warnings.push(format!("footprint: {label} has unknown shape `{other}`; imported as a rectangle"));
@@ -150,7 +155,7 @@ fn parse_pad(f: &[&str], xf: Xf, warnings: &mut Vec<String>) -> Result<Pad, Stri
         }
     };
 
-    // All pad shapes are symmetric, so quarter turns are folded into the size.
+    // The simple pad shapes are symmetric, so quarter turns are folded into the size.
     let quarter = (rot / 90.0).round();
     if (rot - quarter * 90.0).abs() < 1e-6 {
         if (quarter as i64).rem_euclid(2) == 1 {
@@ -211,6 +216,8 @@ fn parse_pad(f: &[&str], xf: Xf, warnings: &mut Vec<String>) -> Result<Pad, Stri
         slot,
         radius: None,
         side,
+        polygons,
+        ..Default::default()
     })
 }
 
@@ -285,7 +292,7 @@ pub(crate) fn convert_footprint(pkg: &Value, warnings: &mut Vec<String>) -> Resu
                         if layer_field.trim() == "99" {
                             body.add_graphic(&shape);
                         }
-                        fp.graphics.push(FootprintGraphic { layer: layer.to_string(), shape });
+                        fp.graphics.push(FootprintGraphic::new(layer, shape));
                     }
                 }
                 None => {
@@ -321,6 +328,7 @@ pub(crate) fn convert_footprint(pkg: &Value, warnings: &mut Vec<String>) -> Resu
                     slot: None,
                     radius: None,
                     side: BoardSide::Top,
+                    ..Default::default()
                 });
             }
             // TRACK~stroke width~layer~net~points~id~locked
@@ -377,7 +385,7 @@ pub(crate) fn convert_footprint(pkg: &Value, warnings: &mut Vec<String>) -> Resu
                     // A board cut-out (non-plated slot of arbitrary shape).
                     for (pts, _) in svgpath::flatten(&subs) {
                         let pts = pts.iter().map(|p| xf.pt(p[0], p[1])).collect();
-                        fp.graphics.push(FootprintGraphic { layer: "edge".into(), shape: Graphic::Line { pts, closed: true, fill: Fill::None, unit: 0 } });
+                        fp.graphics.push(FootprintGraphic::new("edge", Graphic::Line { pts, closed: true, fill: Fill::None, unit: 0 }));
                     }
                     continue;
                 }
@@ -450,10 +458,10 @@ pub(crate) fn convert_footprint(pkg: &Value, warnings: &mut Vec<String>) -> Resu
             (if up { (v - 1e-6).ceil() } else { (v + 1e-6).floor() }) / 100.0
         };
         let (x0, y0, x1, y1) = (grow(bb.0[0], false), grow(bb.0[1], false), grow(bb.0[2], true), grow(bb.0[3], true));
-        fp.graphics.push(FootprintGraphic {
-            layer: "courtyard".into(),
-            shape: Graphic::Rect { x: x0, y: y0, w: r4(x1 - x0), h: r4(y1 - y0), fill: Fill::None, unit: 0 },
-        });
+        fp.graphics.push(FootprintGraphic::new(
+            "courtyard",
+            Graphic::Rect { x: x0, y: y0, w: r4(x1 - x0), h: r4(y1 - y0), fill: Fill::None, unit: 0 },
+        ));
     }
     Ok(fp)
 }

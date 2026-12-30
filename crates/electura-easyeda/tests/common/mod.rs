@@ -231,7 +231,7 @@ pub fn footprint_svg(fp: &Footprint) -> String {
         };
         let _ = writeln!(body, r#"<g transform="translate({} {}) rotate({})">"#, p.x, p.y, p.rot);
         let rx = match p.shape {
-            PadShape::Rect => 0.0,
+            PadShape::Rect | PadShape::Polygon => 0.0,
             PadShape::Round | PadShape::Oval => p.w.min(p.h) / 2.0,
             PadShape::RoundRect => p.radius.unwrap_or(0.25) * p.w.min(p.h),
         };

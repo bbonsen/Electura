@@ -221,6 +221,142 @@ fn penetration(a: &[P], b: &[P]) -> f64 {
     }
 }
 
+/// Twice the signed area of a closed polygon; positive when its points run clockwise on screen.
+pub fn signed_area2(pts: &[[f64; 2]]) -> f64 {
+    edges(pts).map(|(p, q)| cross(p, q)).sum()
+}
+
+/// True when two edges of the closed polygon cross or touch other than at their shared corners.
+pub fn self_intersects(pts: &[[f64; 2]]) -> bool {
+    let n = pts.len();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue;
+            }
+            if segment_distance(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]) < 1e-9 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Cut a simple polygon into convex pieces: triangles by ear clipping, then joined again wherever
+/// the result stays convex. A polygon that cannot be cut (its edges cross) gives its convex hull,
+/// which never understates the copper.
+pub fn convex_pieces(poly: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
+    const EPS: f64 = 1e-12;
+    // Drop repeated points, go round in one direction.
+    let mut pts: Vec<P> = Vec::with_capacity(poly.len());
+    for &p in poly {
+        if pts.last().is_none_or(|&q| dist(p, q) > 1e-9) {
+            pts.push(p);
+        }
+    }
+    while pts.len() > 1 && dist(pts[0], pts[pts.len() - 1]) <= 1e-9 {
+        pts.pop();
+    }
+    if pts.len() < 3 {
+        return Vec::new();
+    }
+    if signed_area2(&pts) < 0.0 {
+        pts.reverse();
+    }
+    let turn = |a: P, b: P, c: P| cross(sub(b, a), sub(c, b));
+    let convex = |ring: &[P]| (0..ring.len()).all(|i| turn(ring[i], ring[(i + 1) % ring.len()], ring[(i + 2) % ring.len()]) >= -EPS);
+    if self_intersects(&pts) {
+        return vec![convex_hull(&pts)];
+    }
+    if convex(&pts) {
+        return vec![pts];
+    }
+
+    let mut rest = pts.clone();
+    let mut pieces: Vec<Vec<P>> = Vec::new();
+    while rest.len() > 3 {
+        let n = rest.len();
+        let ear = (0..n).find(|&i| {
+            let (a, b, c) = (rest[(i + n - 1) % n], rest[i], rest[(i + 1) % n]);
+            turn(a, b, c) > EPS
+                && (0..n).all(|k| {
+                    let p = rest[k];
+                    p == a || p == b || p == c || !(turn(a, b, p) >= -EPS && turn(b, c, p) >= -EPS && turn(c, a, p) >= -EPS)
+                })
+        });
+        match ear {
+            Some(i) => {
+                pieces.push(vec![rest[(i + n - 1) % n], rest[i], rest[(i + 1) % n]]);
+                rest.remove(i);
+            }
+            // Only corners without area are left over.
+            None => match (0..n).find(|&i| turn(rest[(i + n - 1) % n], rest[i], rest[(i + 1) % n]).abs() <= EPS) {
+                Some(i) => {
+                    rest.remove(i);
+                }
+                None => return vec![convex_hull(&pts)],
+            },
+        }
+    }
+    if signed_area2(&rest) > EPS {
+        pieces.push(rest);
+    }
+
+    // Join two pieces across a shared edge while the result is convex.
+    let mut i = 0;
+    while i < pieces.len() {
+        let mut joined = None;
+        'search: for j in (i + 1)..pieces.len() {
+            let (a, b) = (&pieces[i], &pieces[j]);
+            for ka in 0..a.len() {
+                for kb in 0..b.len() {
+                    // The shared edge runs the other way round in the other piece.
+                    if a[ka] == b[(kb + 1) % b.len()] && a[(ka + 1) % a.len()] == b[kb] {
+                        let mut ring: Vec<P> = (0..a.len()).map(|k| a[(ka + 1 + k) % a.len()]).collect();
+                        ring.extend((0..b.len() - 2).map(|k| b[(kb + 2 + k) % b.len()]));
+                        if convex(&ring) {
+                            joined = Some((j, ring));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+        }
+        match joined {
+            Some((j, ring)) => {
+                pieces[i] = ring;
+                pieces.remove(j);
+            }
+            None => i += 1,
+        }
+    }
+    pieces
+}
+
+/// The convex hull of a point list, clockwise on screen.
+pub fn convex_hull(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut p = pts.to_vec();
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    p.dedup();
+    if p.len() < 3 {
+        return p;
+    }
+    let half = |points: &mut dyn Iterator<Item = P>| {
+        let mut out: Vec<P> = Vec::new();
+        for q in points {
+            while out.len() >= 2 && cross(sub(out[out.len() - 1], out[out.len() - 2]), sub(q, out[out.len() - 1])) <= 0.0 {
+                out.pop();
+            }
+            out.push(q);
+        }
+        out.pop();
+        out
+    };
+    let mut hull = half(&mut p.iter().copied());
+    hull.extend(half(&mut p.iter().rev().copied()));
+    hull
+}
+
 // ---------------------------------------------------------------------------------------------
 // Shapes
 

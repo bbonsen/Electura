@@ -53,6 +53,7 @@ fn castellated(m: &Castellated) -> B {
     }
     if let Some((x, y, size)) = m.ground {
         b.smd_rect(n + 1, x, y, size, size);
+        b.paste_windows();
     }
     b.body(m.body.0, m.body.1, m.body.2, m.body.3);
     b.done(0.25)

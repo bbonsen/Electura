@@ -336,8 +336,7 @@ const FIXED: &[Fixed] = &[
         "SOT-89-3",
         "SOT-89, 3 pins, centre pin joined to the tab, body 2.5 x 4.5 mm",
         (-1.25, -2.25, 1.25, 2.25),
-        // Pad 2 is the centre lead and, joined to it, the land under the tab.
-        &[("1", -1.95, -1.5, 1.3, 0.9), ("2", -1.8625, 0.0, 1.475, 0.9), ("2", 0.4375, 0.0, 3.125, 1.733), ("3", -1.95, 1.5, 1.3, 0.9)],
+        &[("1", -1.95, -1.5, 1.3, 0.9), ("2", -1.8625, 0.0, 1.475, 0.9), ("3", -1.95, 1.5, 1.3, 0.9)],
     ),
     (
         "SOT-223",
@@ -449,9 +448,11 @@ pub(crate) fn fixed(name: &str) -> Option<B> {
     let &(_, text, body, pads) = FIXED.iter().find(|f| f.0 == name)?;
     let mut b = B::new(text);
     for &(number, x, y, w, h) in pads {
-        // The SOT-89 land under the tab is square-cornered, so that it joins the lead's pad.
-        if name.starts_with("SOT-89") && w > 3.0 {
-            b.smd_rect(number, x, y, w, h);
+        if name == "SOT-89-3" && number == "2" {
+            // The centre lead widens into the land under the tab, 3.125 x 1.733 mm.
+            let (lead, tab, end) = (h / 2.0, 0.8665, w / 2.0 + 3.125);
+            let outline = [(-w / 2.0, -lead), (w / 2.0, -lead), (w / 2.0, -tab), (end, -tab), (end, tab), (w / 2.0, tab), (w / 2.0, lead), (-w / 2.0, lead)];
+            b.smd_polygon(number, x, y, &outline);
         } else {
             b.smd(number, x, y, w, h);
         }

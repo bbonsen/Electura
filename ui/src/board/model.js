@@ -2,6 +2,7 @@
 // Mirrors crates/electura-core/src/board.rs: millimetres, y down, rotations clockwise on screen,
 // bottom-side components mirrored left to right before rotation, copper layer 0 = top.
 
+import { padExtent, onPad } from './pads.js';
 import { state } from '../store.js';
 
 export const board = () => state.project.board || null;
@@ -45,9 +46,9 @@ export function footprintBox(fp) {
   for (const g of fp.graphics || []) if (g.layer === 'courtyard') graphicBox(g, b);
   if (!isFinite(b[0])) {
     for (const p of fp.pads || []) {
-      const half = Math.max(p.w, p.h) / 2;
-      grow(b, p.x - half, p.y - half);
-      grow(b, p.x + half, p.y + half);
+      const e = padExtent(p);
+      grow(b, e[0], e[1]);
+      grow(b, e[2], e[3]);
     }
     for (const g of fp.graphics || []) if (g.layer === 'fab' || g.layer === 'silk') graphicBox(g, b);
   }
@@ -111,6 +112,7 @@ export function placedPads() {
         pads.push({
           ref: comp.ref, number: pad.number, net: padNet(comp.ref, pad.number), x, y, rot: compRot(comp, pad.rot || 0),
           w: pad.w, h: pad.h, shape: pad.shape || 'rect', kind: pad.kind || 'smd', drill: pad.drill, slot: pad.slot, radius: pad.radius,
+          polygons: flipped ? pad.polygons?.map((o) => o.map((p) => [-p[0], p[1]])) : pad.polygons,
           first: smd ? (onBottom ? bottom : 0) : 0, last: smd ? (onBottom ? bottom : 0) : bottom, comp,
         });
       }
@@ -121,14 +123,7 @@ export function placedPads() {
 }
 
 /** Is the board point inside the pad's copper? */
-export function hitPad(pad, x, y, slack = 0) {
-  const a = (-pad.rot * Math.PI) / 180;
-  const dx = x - pad.x, dy = y - pad.y;
-  const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
-  const hw = pad.w / 2 + slack, hh = pad.h / 2 + slack;
-  if (pad.shape === 'round' && Math.abs(pad.w - pad.h) < 1e-9) return lx * lx + ly * ly <= hw * hw;
-  return Math.abs(lx) <= hw && Math.abs(ly) <= hh;
-}
+export const hitPad = onPad;
 
 // ---- small geometry -----------------------------------------------------------------------------
 

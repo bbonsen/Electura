@@ -6,7 +6,7 @@
 //! commands, an assistant from any provider can do the same way. Nothing here touches the file
 //! system or the network; the host passes file contents and fetched data in.
 
-use electura_core::{annotate, board, bom, bus, drc, erc, export, netlist, Project, Symbol};
+use electura_core::{annotate, board, bom, bus, drc, erc, export, libcheck, netlist, Footprint, Project, Symbol};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -35,6 +35,9 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "footprint.generate", about: "{name} -> the standard footprint with this name, or null." },
     Command { name: "footprint.catalog", about: "The standard footprints on offer." },
     Command { name: "footprint.suggest", about: "{prefix, pads} -> likely footprint names for a component." },
+    Command { name: "footprint.wizard", about: "{spec: {kind: chip|dual|quad|grid|header|dip, pins, pitch, …}} -> footprint from the dimensions of a land pattern." },
+    Command { name: "footprint.check", about: "{footprint, pins?: [number]} -> findings about a footprint, also against the pins of its symbol." },
+    Command { name: "symbol.check", about: "{symbol} -> findings about a symbol." },
     Command { name: "bus.members", about: "{text} -> member net names of a bus name, or null." },
     Command { name: "export.bomCsv", about: "{project, style?: generic|jlcpcb} -> CSV text." },
     Command { name: "export.kicadNetlist", about: "{project} -> KiCad netlist (.net) text." },
@@ -43,6 +46,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "import.kicadSymbols", about: "{text, name} -> symbols of a .kicad_sym library." },
     Command { name: "import.kicadSchematic", about: "{files: {name: text}, root?} -> {project, warnings}." },
     Command { name: "import.kicadFootprint", about: "{text, library} -> footprint of a .kicad_mod file." },
+    Command { name: "export.kicadFootprint", about: "{footprint} -> text of a .kicad_mod file." },
     Command { name: "import.easyeda", about: "{json} -> {symbol, footprint, warnings} from an EasyEDA/LCSC component." },
     Command { name: "lcsc.componentUrl", about: "{id} -> URL that returns the component data of an LCSC part." },
     Command { name: "lcsc.searchUrl", about: "{query, limit?} -> URL of the part search." },
@@ -120,6 +124,9 @@ pub fn call(cmd: &str, args: &Value) -> Result<Value, String> {
         "footprint.suggest" => {
             out(electura_footprints::suggest(&arg::<String>(args, "prefix")?, opt(args, "pads")?.unwrap_or(0)))
         }
+        "footprint.wizard" => out(electura_footprints::wizard::build(&arg(args, "spec")?)?),
+        "footprint.check" => out(libcheck::check_footprint(&arg::<Footprint>(args, "footprint")?, opt::<Vec<String>>(args, "pins")?.as_deref())),
+        "symbol.check" => out(libcheck::check_symbol(&arg::<Symbol>(args, "symbol")?)),
         "bus.members" => out(bus::members(&arg::<String>(args, "text")?)),
         "export.bomCsv" => {
             let rows = bom::bom(&netlist::netlist(&arg::<Project>(args, "project")?));
@@ -153,6 +160,7 @@ pub fn call(cmd: &str, args: &Value) -> Result<Value, String> {
         "import.kicadFootprint" => {
             out(electura_kicad::import_footprint(&arg::<String>(args, "text")?, &arg::<String>(args, "library")?)?)
         }
+        "export.kicadFootprint" => out(electura_kicad::export_footprint(&arg::<Footprint>(args, "footprint")?)),
         "import.easyeda" => out(electura_easyeda::convert_component(args.get("json").ok_or("missing argument 'json'")?)?),
         "lcsc.componentUrl" => out(electura_easyeda::component_url(&arg::<String>(args, "id")?)?),
         "lcsc.searchUrl" => out(electura_easyeda::search_url(&arg::<String>(args, "query")?, opt(args, "limit")?.unwrap_or(40))),

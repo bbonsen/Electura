@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use electura_core::board::{component_pads, pad_nets, placed_pads, rotate, PlacedPad};
 use electura_core::netlist::netlist;
 use electura_core::{
-    Board, BoardComponent, BoardSide, CopperLayer, Fill, Footprint, FootprintGraphic, Graphic, Label, Pad, PadKind, PadShape, Part, Pin, Project,
+    Board, BoardComponent, BoardSide, CopperLayer, Fill, Footprint, FootprintGraphic, Graphic, Label, Pad, PadKind, PadShape, Paste, Part, Pin, Project,
     Stackup, Symbol, Track, Via, Zone,
 };
 
@@ -19,7 +19,7 @@ fn smd(number: &str, shape: PadShape, x: f64, y: f64, w: f64, h: f64, rot: f64) 
 }
 
 fn line(layer: &str, pts: &[[f64; 2]]) -> FootprintGraphic {
-    FootprintGraphic { layer: layer.into(), shape: Graphic::Line { pts: pts.to_vec(), closed: false, fill: Fill::None, unit: 0 } }
+    FootprintGraphic::new(layer, Graphic::Line { pts: pts.to_vec(), closed: false, fill: Fill::None, unit: 0 })
 }
 
 /// A three-pad part with no symmetry at all: no rotation or mirror image of it fits itself.
@@ -36,14 +36,37 @@ pub fn asym3() -> Footprint {
         graphics: vec![
             line("silk", &[[-1.6, -0.3], [1.6, -0.3]]),
             line("silk", &[[-1.6, 0.25], [-1.6, -0.3]]),
-            FootprintGraphic { layer: "fab".into(), shape: Graphic::Rect { x: -1.5, y: -0.7, w: 3.0, h: 1.3, fill: Fill::None, unit: 0 } },
-            FootprintGraphic { layer: "courtyard".into(), shape: Graphic::Rect { x: -1.75, y: -1.75, w: 3.5, h: 3.75, fill: Fill::None, unit: 0 } },
-            FootprintGraphic { layer: "silk".into(), shape: Graphic::Circle { cx: -1.9, cy: 1.6, r: 0.15, fill: Fill::Solid, unit: 0 } },
-            FootprintGraphic { layer: "fab".into(), shape: Graphic::Arc { cx: 0.0, cy: 0.6, r: 0.4, a1: 200.0, a2: 340.0, unit: 0 } },
-            FootprintGraphic {
-                layer: "fab".into(),
-                shape: Graphic::Line { pts: vec![[-1.5, 0.0], [-0.9, 0.6], [-1.5, 0.6]], closed: true, fill: Fill::Solid, unit: 0 },
-            },
+            FootprintGraphic::new("fab", Graphic::Rect { x: -1.5, y: -0.7, w: 3.0, h: 1.3, fill: Fill::None, unit: 0 }),
+            FootprintGraphic::new("courtyard", Graphic::Rect { x: -1.75, y: -1.75, w: 3.5, h: 3.75, fill: Fill::None, unit: 0 }),
+            FootprintGraphic::new("silk", Graphic::Circle { cx: -1.9, cy: 1.6, r: 0.15, fill: Fill::Solid, unit: 0 }),
+            FootprintGraphic::new("fab", Graphic::Arc { cx: 0.0, cy: 0.6, r: 0.4, a1: 200.0, a2: 340.0, unit: 0 }),
+            FootprintGraphic::new("fab", Graphic::Line { pts: vec![[-1.5, 0.0], [-0.9, 0.6], [-1.5, 0.6]], closed: true, fill: Fill::Solid, unit: 0 }),
+        ],
+    }
+}
+
+/// Free-form pads (one turned, one on the far side), a thermal pad with its paste in windows, a
+/// pad with less paste and its own mask margin, one without paste, and lines of other widths.
+pub fn free_form() -> Footprint {
+    let free = |number: &str, x: f64, y: f64, rot: f64, polygon: &[[f64; 2]]| {
+        let mut pad = Pad { polygons: vec![polygon.to_vec()], ..smd(number, PadShape::Polygon, x, y, 0.0, 0.0, rot) };
+        pad.fit_polygons();
+        pad
+    };
+    Footprint {
+        id: "Demo:FREE-5".into(),
+        name: "FREE-5".into(),
+        description: "Fixture: free-form pads".into(),
+        pads: vec![
+            free("1", -2.4, -1.2, 25.0, &[[-0.4, -0.5], [0.9, -0.5], [0.9, 0.2], [0.3, 0.2], [0.3, 0.9], [-0.4, 0.9]]),
+            Pad { side: BoardSide::Bottom, ..free("2", -2.2, 1.7, 0.0, &[[-0.6, -0.4], [0.5, -0.4], [0.8, 0.4], [-0.6, 0.3]]) },
+            Pad { paste: Some(Paste { coverage: 0.64, cols: 2, rows: 3 }), ..smd("3", PadShape::Rect, 0.6, 0.0, 2.0, 3.0, 0.0) },
+            Pad { paste: Some(Paste { coverage: 0.81, cols: 1, rows: 1 }), mask_margin: Some(0.07), ..smd("4", PadShape::Rect, 2.7, -1.0, 0.9, 0.6, 0.0) },
+            Pad { paste: Some(Paste::NONE), ..smd("5", PadShape::Round, 2.7, 1.0, 0.8, 0.8, 0.0) },
+        ],
+        graphics: vec![
+            FootprintGraphic { width: Some(0.2), ..line("silk", &[[-3.0, -2.6], [3.0, -2.6]]) },
+            FootprintGraphic::new("courtyard", Graphic::Rect { x: -3.7, y: -2.9, w: 7.2, h: 5.8, fill: Fill::None, unit: 0 }),
         ],
     }
 }
@@ -71,7 +94,7 @@ pub fn odd() -> Footprint {
         graphics: vec![
             line("silk", &[[-2.8, -2.9], [2.8, -2.9]]),
             line("fab", &[[-2.8, -2.9], [-2.8, 2.9]]),
-            FootprintGraphic { layer: "courtyard".into(), shape: Graphic::Rect { x: -3.2, y: -3.2, w: 6.4, h: 6.4, fill: Fill::None, unit: 0 } },
+            FootprintGraphic::new("courtyard", Graphic::Rect { x: -3.2, y: -3.2, w: 6.4, h: 6.4, fill: Fill::None, unit: 0 }),
         ],
     }
 }
@@ -460,7 +483,9 @@ pub fn board_difference(a: &Project, b: &Project, tol: f64, same_tracks: bool) -
             && (x.kind == PadKind::Npth || (x.first_layer == y.first_layer && x.last_layer == y.last_layer))
             && opt(x.drill, y.drill)
             && opt(x.slot, y.slot)
-            && opt(x.radius, y.radius);
+            && opt(x.radius, y.radius)
+            && x.polygons.len() == y.polygons.len()
+            && x.polygons.iter().zip(&y.polygons).all(|(p, q)| same_points(p, q, tol));
         if !same {
             return Some(format!("pad: {x:?} vs {y:?}"));
         }

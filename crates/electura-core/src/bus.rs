@@ -18,7 +18,7 @@ pub fn members(text: &str) -> Option<Vec<String>> {
         let prefix = text[..open].trim();
         let inner = &text[open + 1..text.len() - 1];
         let mut out = Vec::new();
-        for raw in inner.split(|c| c == ',' || c == ' ') {
+        for raw in inner.split([',', ' ']) {
             let item = raw.trim();
             if item.is_empty() {
                 continue;

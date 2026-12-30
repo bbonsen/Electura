@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+use crate::geom::convex_pieces;
 use crate::model::*;
 use crate::netlist::{natural_cmp, Netlist, Severity};
 
@@ -82,13 +83,34 @@ pub struct PlacedPad {
     pub drill: Option<f64>,
     pub slot: Option<f64>,
     pub radius: Option<f64>,
+    /// Outlines of a polygon pad relative to `x`, `y`, before `rot` is applied; already mirrored
+    /// for a component on the bottom.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub polygons: Vec<Vec<[f64; 2]>>,
     /// Copper layers the pad is on, inclusive. Meaningless for [`PadKind::Npth`].
     pub first_layer: usize,
     pub last_layer: usize,
 }
 
 impl PlacedPad {
-    /// The copper outline of the pad.
+    /// The copper of the pad as convex shapes: one for the simple pad shapes, as many as it takes
+    /// for a polygon pad.
+    pub fn outlines(&self) -> Vec<Shape> {
+        if self.shape != PadShape::Polygon {
+            return vec![self.outline()];
+        }
+        let place = |p: [f64; 2]| {
+            let (rx, ry) = rotate(p[0], p[1], self.rot);
+            [self.x + rx, self.y + ry]
+        };
+        self.polygons
+            .iter()
+            .flat_map(|poly| convex_pieces(poly))
+            .map(|piece| Shape { pts: piece.into_iter().map(place).collect(), r: 0.0 })
+            .collect()
+    }
+
+    /// The copper outline of a pad with a simple shape; the box around it for a polygon pad.
     pub fn outline(&self) -> Shape {
         let (w, h) = (self.w.max(0.0), self.h.max(0.0));
         let at = |x: f64, y: f64| {
@@ -112,7 +134,7 @@ impl PlacedPad {
                     long_axis(r)
                 }
             }
-            PadShape::Rect | PadShape::RoundRect => {
+            PadShape::Rect | PadShape::RoundRect | PadShape::Polygon => {
                 let r = if self.shape == PadShape::RoundRect {
                     (self.radius.unwrap_or(0.25).clamp(0.0, 0.5)) * w.min(h)
                 } else {
@@ -169,6 +191,11 @@ pub struct CopperItem {
     /// Net name; empty for an unconnected pad.
     pub net: String,
     pub owner: Owner,
+    /// Which convex piece of its pad this is; 0 for everything that is in one piece.
+    pub piece: usize,
+    /// Where a connection to it would start: the position of a pad or via, the middle of a track
+    /// segment.
+    pub at: [f64; 2],
 }
 
 impl CopperItem {
@@ -236,11 +263,22 @@ pub fn component_pads(
                 drill: pad.drill,
                 slot: pad.slot,
                 radius: pad.radius,
+                polygons: if flipped {
+                    pad.polygons.iter().map(|poly| poly.iter().map(|p| [-p[0], p[1]]).collect()).collect()
+                } else {
+                    pad.polygons.clone()
+                },
                 first_layer,
                 last_layer,
             }
         })
         .collect()
+}
+
+/// The copper of a library footprint's pad, in footprint coordinates.
+pub fn pad_shapes(pad: &Pad) -> Vec<Shape> {
+    let fp = Footprint { pads: vec![pad.clone()], ..Default::default() };
+    component_pads(&Board::default(), &BoardComponent::default(), &fp, &BTreeMap::new()).iter().flat_map(PlacedPad::outlines).collect()
 }
 
 /// Every pad on the board. Components whose footprint is not in the project are skipped.
@@ -265,13 +303,17 @@ pub fn copper_items(project: &Project, netlist: &Netlist) -> Vec<CopperItem> {
         if pad.kind == PadKind::Npth {
             continue;
         }
-        items.push(CopperItem {
-            shape: pad.outline(),
-            first_layer: pad.first_layer,
-            last_layer: pad.last_layer,
-            net: pad.net.clone(),
-            owner: Owner::Pad { reference: pad.reference, number: pad.number },
-        });
+        for (piece, shape) in pad.outlines().into_iter().enumerate() {
+            items.push(CopperItem {
+                shape,
+                first_layer: pad.first_layer,
+                last_layer: pad.last_layer,
+                net: pad.net.clone(),
+                owner: Owner::Pad { reference: pad.reference.clone(), number: pad.number.clone() },
+                piece,
+                at: [pad.x, pad.y],
+            });
+        }
     }
     for track in &board.tracks {
         for (i, seg) in track.pts.windows(2).enumerate() {
@@ -281,6 +323,8 @@ pub fn copper_items(project: &Project, netlist: &Netlist) -> Vec<CopperItem> {
                 last_layer: track.layer,
                 net: track.net.clone(),
                 owner: Owner::Track { id: track.id.clone(), segment: i },
+                piece: 0,
+                at: [(seg[0][0] + seg[1][0]) / 2.0, (seg[0][1] + seg[1][1]) / 2.0],
             });
         }
     }
@@ -291,6 +335,8 @@ pub fn copper_items(project: &Project, netlist: &Netlist) -> Vec<CopperItem> {
             last_layer: via.from.max(via.to),
             net: via.net.clone(),
             owner: Owner::Via { id: via.id.clone() },
+            piece: 0,
+            at: [via.x, via.y],
         });
     }
     items
@@ -332,9 +378,9 @@ pub fn footprint_box(fp: &Footprint) -> Option<[f64; 4]> {
     }
     if !b[0].is_finite() {
         for pad in &fp.pads {
-            let half = pad.w.max(pad.h) / 2.0;
-            grow(&mut b, pad.x - half, pad.y - half);
-            grow(&mut b, pad.x + half, pad.y + half);
+            let e = pad.extent();
+            grow(&mut b, e[0], e[1]);
+            grow(&mut b, e[2], e[3]);
         }
         for g in fp.graphics.iter().filter(|g| g.layer == "fab" || g.layer == "silk") {
             graphic_box(&g.shape, &mut b);
@@ -619,6 +665,7 @@ mod tests {
             drill: None,
             slot: None,
             radius: None,
+            polygons: Vec::new(),
             first_layer: 0,
             last_layer: 0,
         };

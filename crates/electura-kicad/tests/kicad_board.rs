@@ -15,10 +15,10 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use common::board_fixture::{asym3, board_difference, odd, routed_project};
+use common::board_fixture::{asym3, board_difference, free_form, odd, routed_project};
 use electura_core::board::{placed_pads, PlacedPad};
 use electura_core::netlist::netlist;
-use electura_core::{BoardSide, Footprint, PadKind, Project};
+use electura_core::{BoardSide, Footprint, PadKind, PadShape, Project};
 use electura_kicad::{export_board, import_board, import_footprint};
 
 fn cli() -> PathBuf {
@@ -37,6 +37,7 @@ fn footprints() -> Vec<Footprint> {
     vec![
         asym3(),
         odd(),
+        free_form(),
         library_footprint("Package_TO_SOT_SMD", "SOT-23"),
         library_footprint("Package_SO", "SOIC-8_3.9x4.9mm_P1.27mm"),
         library_footprint("Resistor_SMD", "R_0603_1608Metric"),
@@ -181,10 +182,15 @@ struct CopperGerber {
     flashes: Vec<Flash>,
 }
 
-/// The outline an aperture definition `name,params` draws. Gerber's y points up.
-fn aperture(def: &str) -> Option<Outline> {
+/// The outline an aperture definition `name,params` draws. Gerber's y points up. `polygons` are
+/// the macros KiCad defines for free-form pads.
+fn aperture(def: &str, polygons: &BTreeMap<String, Vec<[f64; 2]>>) -> Option<Outline> {
     let (name, params) = def.split_once(',')?;
     let v: Vec<f64> = params.split('X').filter_map(|p| p.parse().ok()).collect();
+    if let (Some(pts), [angle]) = (polygons.get(name), v.as_slice()) {
+        let (s, c) = angle.to_radians().sin_cos();
+        return Some(Outline { pts: pts.iter().map(|p| [p[0] * c - p[1] * s, -(p[0] * s + p[1] * c)]).collect(), r: 0.0 }.tidy());
+    }
     let outline = match (name, v.as_slice()) {
         ("C", [d, ..]) => Outline { pts: vec![[0.0, 0.0]], r: d / 2.0 },
         ("R", [w, h, ..]) => Outline { pts: vec![[-w / 2.0, -h / 2.0], [w / 2.0, -h / 2.0], [w / 2.0, h / 2.0], [-w / 2.0, h / 2.0]], r: 0.0 },
@@ -218,10 +224,18 @@ fn read_gerber(text: &str) -> Option<CopperGerber> {
     let (mut pad, mut net) = (None::<(String, String)>, String::new());
     let mut flashes = Vec::new();
     let number = |s: &str| s.parse::<f64>().ok().map(|v| v / 1e6);
+    // `%AMFreePoly0*4,1,<n>,x0,y0,...,$1*%`, spread over lines.
+    let mut polygons: BTreeMap<String, Vec<[f64; 2]>> = BTreeMap::new();
+    for part in text.split("%AMFreePoly").skip(1) {
+        let (index, body) = part.split_once('*')?;
+        let body: String = body.split('%').next()?.chars().filter(|c| !c.is_whitespace()).collect();
+        let v: Vec<f64> = body.strip_prefix("4,1,")?.split(',').filter_map(|p| p.parse().ok()).collect();
+        polygons.insert(format!("FreePoly{index}"), v[1..].as_chunks::<2>().0.to_vec());
+    }
     for line in text.lines() {
         if let Some(def) = line.strip_prefix("%ADD").and_then(|l| l.strip_suffix("*%")) {
             let split = def.find(|c: char| !c.is_ascii_digit()).unwrap_or(def.len());
-            apertures.insert(format!("D{}", &def[..split]), aperture(&def[split..]));
+            apertures.insert(format!("D{}", &def[..split]), aperture(&def[split..], &polygons));
         } else if let Some(attr) = line.strip_prefix("%TO.P,").and_then(|l| l.strip_suffix("*%")) {
             let mut parts = attr.split(',');
             pad = Some((parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string()));
@@ -262,6 +276,11 @@ fn copper_gerbers(board: &Path, out: &Path) -> Vec<CopperGerber> {
 }
 
 fn pad_outline(pad: &PlacedPad) -> Outline {
+    if pad.shape == PadShape::Polygon {
+        assert_eq!(pad.polygons.len(), 1, "compared by the corners of one outline");
+        let turn = |p: &[f64; 2]| electura_core::board::rotate(p[0], p[1], pad.rot).into();
+        return Outline { pts: pad.polygons[0].iter().map(turn).collect(), r: 0.0 }.tidy();
+    }
     let shape = pad.outline();
     Outline { pts: shape.pts.iter().map(|p| [p[0] - pad.x, p[1] - pad.y]).collect(), r: shape.r }.tidy()
 }

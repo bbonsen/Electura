@@ -630,12 +630,12 @@ fn a_notch_in_the_outline_counts() {
 #[test]
 fn components_off_the_board() {
     let mut d = clean();
-    // Over the right edge: the box reaches to x = 100.75, pad 2 hangs over the edge.
+    // Over the right edge: the box reaches to x = 100.7, pad 2 hangs over the edge.
     d.add("R3", "R", 99.5, 40.0, &[("1", ""), ("2", "")]);
     let r = d.drc();
     assert_eq!(codes(&r), ["outside-board"], "the pad over the edge is part of the same finding: {:#?}", r.issues);
     let o = &r.issues[0];
-    assert_eq!(o.message, "R3 reaches 0.75 mm over the board edge. Move it fully onto the board.");
+    assert_eq!(o.message, "R3 reaches 0.70 mm over the board edge. Move it fully onto the board.");
     assert_eq!((o.severity, o.x, o.y, o.layer), (Severity::Error, Some(100.0), Some(40.0), Some(0)));
     assert_eq!(o.items, ["R3"]);
 
@@ -716,17 +716,17 @@ fn through_hole_parts_occupy_both_sides() {
 #[test]
 fn components_too_close_together() {
     let mut d = clean();
-    // R1's box starts at x = 18.75; R3's ends 0.1 mm before it.
-    d.add("R3", "R", 17.4, 20.0, &[("1", ""), ("2", "")]);
+    // R1's box starts at x = 18.8; R3's ends 0.22 mm before it.
+    d.add("R3", "R", 17.38, 20.0, &[("1", ""), ("2", "")]);
     let r = d.drc();
     assert_eq!(codes(&r), ["component-clearance"], "{:#?}", r.issues);
     let c = &r.issues[0];
-    assert_eq!(c.message, "R1 and R3 are 0.10 mm apart; the rule is 0.25 mm.");
+    assert_eq!(c.message, "R1 and R3 are 0.22 mm apart; the rule is 0.25 mm.");
     assert_eq!((c.severity, c.layer), (Severity::Warning, Some(0)));
-    assert!(near(c.x.unwrap(), 18.7) && near(c.y.unwrap(), 20.0), "the middle of the gap: {c:?}");
+    assert!(near(c.x.unwrap(), 18.69) && near(c.y.unwrap(), 20.0), "the middle of the gap: {c:?}");
     assert_eq!(c.items, ["R1", "R3"]);
     // At the rule, and with a smaller rule.
-    component(&mut d, "R3").x = 17.25;
+    component(&mut d, "R3").x = 17.35;
     assert!(d.drc().issues.is_empty());
     component(&mut d, "R3").x = 17.4;
     d.board().rules.component_clearance = 0.1;
@@ -738,7 +738,7 @@ fn components_too_close_together() {
     // Diagonally the gap is measured corner to corner: 0.3 and 0.4 mm make 0.5 mm.
     component(&mut d, "R3").side = BoardSide::Top;
     d.board().rules.component_clearance = 0.6;
-    (component(&mut d, "R3").x, component(&mut d, "R3").y) = (17.2, 21.3);
+    (component(&mut d, "R3").x, component(&mut d, "R3").y) = (17.3, 21.3);
     assert_eq!(one(&d.drc(), "component-clearance").message, "R1 and R3 are 0.50 mm apart; the rule is 0.60 mm.");
 }
 

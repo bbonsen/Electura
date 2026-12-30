@@ -3,6 +3,7 @@
 import { state } from '../store.js';
 import { FONT } from '../render.js';
 import * as M from './model.js';
+import { lineWidth, pasteWindows } from './pads.js';
 
 /** Colours from the CSS custom properties `--pcb-*`. */
 export const colors = {};
@@ -30,9 +31,18 @@ const copperHidden = (first, last) => {
 
 // ---- primitives ----------------------------------------------------------------------------------
 
-function padPath(ctx, pad, growBy = 0) {
+export function padPath(ctx, pad, growBy = 0) {
   const w = pad.w + growBy * 2, h = pad.h + growBy * 2;
   ctx.beginPath();
+  if (pad.shape === 'polygon' && pad.polygons?.length) {
+    for (const o of pad.polygons) {
+      // All outlines one way round, so that overlapping ones join instead of cancelling out.
+      const area = o.reduce((sum, p, i) => sum + p[0] * o[(i + 1) % o.length][1] - o[(i + 1) % o.length][0] * p[1], 0);
+      (area < 0 ? [...o].reverse() : o).forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.closePath();
+    }
+    return;
+  }
   if (pad.shape === 'round' || pad.shape === 'oval') {
     const r = Math.min(w, h) / 2;
     ctx.roundRect(-w / 2, -h / 2, w, h, r);
@@ -43,21 +53,21 @@ function padPath(ctx, pad, growBy = 0) {
   }
 }
 
-function drawPadShape(ctx, pad, fill, growBy = 0) {
+export function drawPadShape(ctx, pad, fill, growBy = 0) {
   ctx.save();
   ctx.translate(pad.x, pad.y);
-  ctx.rotate((pad.rot * Math.PI) / 180);
+  ctx.rotate(((pad.rot || 0) * Math.PI) / 180);
   padPath(ctx, pad, growBy);
   ctx.fillStyle = fill;
   ctx.fill();
   ctx.restore();
 }
 
-function drawHole(ctx, pad) {
+export function drawHole(ctx, pad) {
   if (!pad.drill) return;
   ctx.save();
   ctx.translate(pad.x, pad.y);
-  ctx.rotate((pad.rot * Math.PI) / 180);
+  ctx.rotate(((pad.rot || 0) * Math.PI) / 180);
   ctx.beginPath();
   // A slot runs along the pad's longer side.
   if (pad.slot && pad.slot > pad.drill) {
@@ -70,7 +80,7 @@ function drawHole(ctx, pad) {
   ctx.restore();
 }
 
-function strokeGraphic(ctx, g) {
+export function strokeGraphic(ctx, g) {
   ctx.beginPath();
   if (g.t === 'line') {
     (g.pts || []).forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
@@ -83,13 +93,19 @@ function strokeGraphic(ctx, g) {
   ctx.stroke();
 }
 
-/** Footprint drawings of one layer ('silk', 'fab', 'courtyard') in the footprint's own frame. */
-function drawGraphics(ctx, fp, layer, color, width) {
+/**
+ * Footprint drawings of one layer ('silk', 'fab', 'courtyard', 'edge') in the footprint's own
+ * frame, with their own line widths but never thinner than `min`.
+ */
+export function drawGraphics(ctx, fp, layer, color, min) {
   ctx.strokeStyle = color;
-  ctx.lineWidth = width;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  for (const g of fp.graphics || []) if (g.layer === layer) strokeGraphic(ctx, g);
+  for (const g of fp.graphics || []) {
+    if (g.layer !== layer) continue;
+    ctx.lineWidth = Math.max(lineWidth(g), min);
+    strokeGraphic(ctx, g);
+  }
 }
 
 function withComponent(ctx, c, fn) {
@@ -194,7 +210,7 @@ export function renderBoard(canvas, overlay = {}) {
     for (const c of b.components) {
       if ((c.side || 'top') !== side) continue;
       const fp = M.footprintOf(c);
-      if (fp) withComponent(ctx, c, () => drawGraphics(ctx, fp, 'silk', colors['silk-' + side], Math.max(0.12, px)));
+      if (fp) withComponent(ctx, c, () => drawGraphics(ctx, fp, 'silk', colors['silk-' + side], px));
     }
   };
   silk('bottom');
@@ -261,11 +277,11 @@ export function renderBoard(canvas, overlay = {}) {
 
   // Component drawings and names.
   silk('top');
-  for (const [layer, width] of [['fab', 0.08], ['courtyard', 0.05]]) {
+  for (const layer of ['fab', 'courtyard']) {
     if (hidden(layer)) continue;
     for (const c of b.components) {
       const fp = M.footprintOf(c);
-      if (fp) withComponent(ctx, c, () => drawGraphics(ctx, fp, layer, colors[layer], Math.max(width, px)));
+      if (fp) withComponent(ctx, c, () => drawGraphics(ctx, fp, layer, colors[layer], px));
     }
   }
   for (const c of b.components) {
@@ -455,24 +471,35 @@ export function renderFootprintPreview(canvas, fp) {
   ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!fp) return;
-  const box = [...M.footprintBox(fp)];
-  for (const g of fp.graphics || []) {
-    if (g.t === 'line') for (const p of g.pts || []) { box[0] = Math.min(box[0], p[0]); box[1] = Math.min(box[1], p[1]); box[2] = Math.max(box[2], p[0]); box[3] = Math.max(box[3], p[1]); }
-  }
+  const box = M.footprintBox(fp);
   const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
   const k = Math.min((w - 24) / bw, (h - 24) / bh, 60);
   ctx.setTransform(dpr * k, 0, 0, dpr * k, (w / 2 - ((box[0] + box[2]) / 2) * k) * dpr, (h / 2 - ((box[1] + box[3]) / 2) * k) * dpr);
   const px = 1 / k;
-  drawGraphics(ctx, fp, 'courtyard', colors.courtyard, Math.max(0.05, px));
-  drawGraphics(ctx, fp, 'fab', colors.fab, Math.max(0.08, px));
+  drawGraphics(ctx, fp, 'courtyard', colors.courtyard, px);
+  drawGraphics(ctx, fp, 'fab', colors.fab, px);
   for (const pad of fp.pads || []) {
     const p = { ...pad, rot: pad.rot || 0, shape: pad.shape || 'rect', kind: pad.kind || 'smd' };
     if (p.kind !== 'npth') drawPadShape(ctx, p, p.kind === 'through' ? colors.pad : (p.side === 'bottom' ? colors.bottom : colors.top));
     drawHole(ctx, p);
   }
-  drawGraphics(ctx, fp, 'silk', colors['silk-top'], Math.max(0.12, px));
+  drawGraphics(ctx, fp, 'silk', colors['silk-top'], px);
   for (const pad of fp.pads || []) {
     const size = Math.min(pad.w, pad.h) * 0.6;
     if (size * k >= 7 && pad.number) text(ctx, pad.number, pad.x, pad.y, Math.min(size, 0.9), colors.bg);
   }
+}
+
+/** The solder paste openings of a pad, for the footprint editor. */
+export function drawPaste(ctx, pad, color) {
+  const { coverage = 1, cols = 1, rows = 1 } = pad.paste || {};
+  if (coverage > 0 && (pad.shape === 'polygon' || (coverage >= 1 && cols * rows <= 1))) return drawPadShape(ctx, pad, color);
+  ctx.save();
+  ctx.translate(pad.x, pad.y);
+  ctx.rotate(((pad.rot || 0) * Math.PI) / 180);
+  ctx.beginPath();
+  for (const [x, y, w, h] of pasteWindows(pad)) ctx.rect(x - w / 2, y - h / 2, w, h);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
 }

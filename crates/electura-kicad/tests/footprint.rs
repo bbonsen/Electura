@@ -2,8 +2,8 @@
 
 mod common;
 
-use electura_core::{BoardSide, Fill, Graphic, PadKind, PadShape};
-use electura_kicad::import_footprint;
+use electura_core::{BoardSide, Fill, Graphic, PadKind, PadShape, Paste};
+use electura_kicad::{export_footprint, import_footprint};
 
 #[test]
 fn imports_pads() {
@@ -27,15 +27,51 @@ fn imports_pads() {
     let hole = &fp.pads[3];
     assert_eq!((hole.kind, hole.drill, hole.x, hole.y), (PadKind::Npth, Some(1.1), 0.0, 2.0));
 
-    // The custom pad becomes the bounding rectangle of its copper: 2 x 1 mm, whose centre
-    // (0.75, 0.25) in the pad's frame lands at (5 - 0.75, 0 - 0.25) because the pad is turned 180°.
+    // The custom pad keeps its outline, in its own frame; the anchor lies inside it. Turned by
+    // 180°, the 2 x 1 mm of copper reach from (3.25, -0.75) to (5.25, 0.25).
     let p4 = &fp.pads[4];
-    assert_eq!((p4.kind, p4.shape, p4.w, p4.h, p4.rot), (PadKind::Smd, PadShape::Rect, 2.0, 1.0, 180.0));
-    assert_eq!((p4.x, p4.y), (4.25, -0.25));
+    assert_eq!((p4.kind, p4.shape, p4.w, p4.h, p4.rot), (PadKind::Smd, PadShape::Polygon, 2.0, 1.0, 180.0));
+    assert_eq!((p4.x, p4.y), (5.0, 0.0));
+    assert_eq!(p4.polygons, [vec![[-0.25, -0.25], [1.75, -0.25], [1.75, 0.75], [-0.25, 0.75]]]);
+    let e = p4.extent();
+    assert!([3.25, -0.75, 5.25, 0.25].iter().zip(e).all(|(a, b)| (a - b).abs() < 1e-9), "{e:?}");
+    assert_eq!(p4.paste, None);
 
     let p5 = &fp.pads[5];
     assert_eq!((p5.shape, p5.radius, p5.side, p5.rot), (PadShape::RoundRect, Some(0.1), BoardSide::Bottom, 315.0));
     assert_eq!((fp.pads[6].shape, fp.pads[6].side), (PadShape::Rect, BoardSide::Top));
+    // Its layers do not include the paste.
+    assert_eq!(fp.pads[6].paste, Some(Paste::NONE));
+}
+
+#[test]
+fn exported_footprints_import_the_same() {
+    use common::board_fixture::{asym3, free_form, odd};
+    for fp in [asym3(), odd(), free_form()] {
+        let text = export_footprint(&fp);
+        let back = import_footprint(&text, "Demo").expect("import");
+        assert_eq!(back.id, format!("kicad:Demo:{}", fp.name));
+        assert_eq!((&back.name, &back.description), (&fp.name, &fp.description));
+        assert_eq!(back.graphics, fp.graphics, "{}", fp.name);
+        assert_eq!(back.pads.len(), fp.pads.len());
+        for (a, b) in fp.pads.iter().zip(&back.pads) {
+            // A round pad with two different sides is an oval in KiCad.
+            let mut b = b.clone();
+            (b.w, b.h) = (a.w, a.h);
+            assert_eq!(*a, b, "{}", fp.name);
+        }
+    }
+}
+
+#[test]
+fn a_custom_pad_without_copper_at_its_position_still_gets_an_anchor() {
+    use electura_core::{Footprint, Pad};
+    let mut pad = Pad { number: "1".into(), shape: PadShape::Polygon, polygons: vec![vec![[1.0, 0.0], [3.0, 0.0], [3.0, 1.0], [1.0, 1.0]]], ..Default::default() };
+    pad.fit_polygons();
+    let fp = Footprint { id: "x:Far".into(), name: "Far".into(), pads: vec![pad], ..Default::default() };
+    let back = import_footprint(&export_footprint(&fp), "x").expect("import");
+    assert_eq!((back.pads.len(), back.pads[0].x, back.pads[0].y), (1, 2.0, 0.5));
+    assert_eq!(back.pads[0].extent(), [1.0, 0.0, 3.0, 1.0]);
 }
 
 #[test]

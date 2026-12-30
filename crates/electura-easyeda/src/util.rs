@@ -33,7 +33,7 @@ pub(crate) fn value_text(v: &Value) -> Option<String> {
 /// `x1 y1 x2 y2 ...` (spaces and/or commas) -> points. A trailing odd number is dropped.
 pub(crate) fn split_points(s: &str) -> Vec<[f64; 2]> {
     let vals: Vec<f64> = s.split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()).filter_map(num).collect();
-    vals.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+    vals.as_chunks::<2>().0.to_vec()
 }
 
 /// Round to 3 decimals (schematic units).

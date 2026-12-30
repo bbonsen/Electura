@@ -555,6 +555,8 @@ pub enum PadShape {
     Round,
     Oval,
     RoundRect,
+    /// Free form: the copper is the union of [`Pad::polygons`].
+    Polygon,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -605,6 +607,84 @@ pub struct Pad {
     /// Copper side of an SMD pad, as seen with the footprint placed on the top side.
     #[serde(default)]
     pub side: BoardSide,
+    /// Outlines of a `polygon` pad, relative to the pad's position and turned with it. They may
+    /// overlap: the copper is everything that is inside at least one of them. `w` and `h` are
+    /// the size of the box around them (see [`Pad::fit_polygons`]), and the position, where
+    /// tracks snap to, should lie on the copper.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub polygons: Vec<Vec<[f64; 2]>>,
+    /// Solder paste of an SMD pad. Not given: the whole pad.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paste: Option<Paste>,
+    /// How far the solder mask opening reaches beyond the copper, in millimetres. Not given: what
+    /// the board house uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_margin: Option<f64>,
+}
+
+/// Solder paste on an SMD pad: `coverage` of its area, split into `cols` by `rows` windows. Large
+/// pads under a chip get several windows with less than full coverage, so that the part does not
+/// float on the solder. A coverage of 0 means no paste. A `polygon` pad has paste all over or none.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Paste {
+    /// Fraction of the pad area, 0 to 1.
+    pub coverage: f64,
+    #[serde(default = "one")]
+    pub cols: u32,
+    #[serde(default = "one")]
+    pub rows: u32,
+}
+
+impl Paste {
+    pub const NONE: Paste = Paste { coverage: 0.0, cols: 1, rows: 1 };
+}
+
+impl Pad {
+    /// Set `w` and `h` of a polygon pad to the size of its outlines.
+    pub fn fit_polygons(&mut self) {
+        let b = crate::geom::points_box(&self.polygons.concat());
+        if b[0].is_finite() {
+            self.w = b[2] - b[0];
+            self.h = b[3] - b[1];
+        }
+    }
+
+    /// Box around the copper in footprint coordinates, `[x1, y1, x2, y2]`.
+    pub fn extent(&self) -> [f64; 4] {
+        let (s, c) = self.rot.to_radians().sin_cos();
+        if self.shape == PadShape::Polygon && !self.polygons.is_empty() {
+            let pts: Vec<[f64; 2]> = self.polygons.iter().flatten().map(|p| [self.x + p[0] * c - p[1] * s, self.y + p[0] * s + p[1] * c]).collect();
+            return crate::geom::points_box(&pts);
+        }
+        let round = matches!(self.shape, PadShape::Round | PadShape::Oval) && (self.w - self.h).abs() < 1e-9;
+        let (hx, hy) = if round {
+            (self.w / 2.0, self.h / 2.0)
+        } else {
+            ((self.w / 2.0 * c).abs() + (self.h / 2.0 * s).abs(), (self.w / 2.0 * s).abs() + (self.h / 2.0 * c).abs())
+        };
+        [self.x - hx, self.y - hy, self.x + hx, self.y + hy]
+    }
+
+    /// The solder paste openings `[x, y, w, h]` (centre and size) in the pad's own frame. Empty for
+    /// pads without paste, and for polygon pads: their opening is the pad itself unless the
+    /// coverage is 0.
+    pub fn paste_windows(&self) -> Vec<[f64; 4]> {
+        let paste = self.paste.unwrap_or(Paste { coverage: 1.0, cols: 1, rows: 1 });
+        if self.kind != PadKind::Smd || self.shape == PadShape::Polygon || paste.coverage <= 0.0 {
+            return Vec::new();
+        }
+        let (cols, rows) = (paste.cols.max(1), paste.rows.max(1));
+        let (cw, ch) = (self.w / cols as f64, self.h / rows as f64);
+        let scale = paste.coverage.min(1.0).sqrt();
+        let mut out = Vec::new();
+        for row in 0..rows {
+            for col in 0..cols {
+                out.push([(col as f64 + 0.5) * cw - self.w / 2.0, (row as f64 + 0.5) * ch - self.h / 2.0, cw * scale, ch * scale]);
+            }
+        }
+        out
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -612,8 +692,31 @@ pub struct Pad {
 pub struct FootprintGraphic {
     /// `silk`, `fab`, `courtyard` or `edge`.
     pub layer: String,
+    /// Line width in millimetres; not given: [`FootprintGraphic::default_width`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
     #[serde(flatten)]
     pub shape: Graphic,
+}
+
+impl FootprintGraphic {
+    /// A drawing with the usual line width of its layer.
+    pub fn new(layer: &str, shape: Graphic) -> FootprintGraphic {
+        FootprintGraphic { layer: layer.to_string(), width: None, shape }
+    }
+
+    /// The line width a layer is drawn with unless a drawing says otherwise.
+    pub fn default_width(layer: &str) -> f64 {
+        match layer {
+            "silk" => 0.12,
+            "fab" => 0.1,
+            _ => 0.05,
+        }
+    }
+
+    pub fn line_width(&self) -> f64 {
+        self.width.unwrap_or_else(|| FootprintGraphic::default_width(&self.layer))
+    }
 }
 
 /// A printed circuit board. The schematic's netlist is the source of truth for connectivity;

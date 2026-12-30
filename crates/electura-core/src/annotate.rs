@@ -65,7 +65,7 @@ pub fn annotate(project: &mut Project, reset: bool) -> usize {
                 continue;
             }
             let shared = uses[&inst.sheet] > 1;
-            let has_override = project.instance_refs.get(&inst.key).map_or(false, |m| m.contains_key(&part.id));
+            let has_override = project.instance_refs.get(&inst.key).is_some_and(|m| m.contains_key(&part.id));
             // In a sheet used several times only the first instance may rely on the part's own
             // reference; the others need one of their own.
             let first_use = seen_plain.insert((inst.sheet, pi));
@@ -156,8 +156,8 @@ pub fn annotate(project: &mut Project, reset: bool) -> usize {
         let sheet = &project.sheets[inst.sheet];
         let mut add = Vec::new();
         for part in &sheet.parts {
-            let is_power = project.symbols.get(&part.symbol).map_or(true, |s| s.power);
-            let has = project.instance_refs.get(&inst.key).map_or(false, |m| m.contains_key(&part.id));
+            let is_power = project.symbols.get(&part.symbol).is_none_or(|s| s.power);
+            let has = project.instance_refs.get(&inst.key).is_some_and(|m| m.contains_key(&part.id));
             if !is_power && !has {
                 add.push((part.id.clone(), part.reference.clone()));
             }

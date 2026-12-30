@@ -51,6 +51,14 @@ const ICONS = {
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   eyeOff: 'M3 3l18 18 M10.6 5.1A10.6 10.6 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4 M6.5 6.6A16.800 16.800 0 0 0 2 12s4 7 10 7a9.700 9.700 0 0 0 4.200-1',
   lock: 'M6 11h12v9H6z M8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+  pad: 'M4 8h16v8H4z M8 12h0',
+  hole: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  polygon: 'M4 6l9-2 7 6-3 10-6-5-6 3z',
+  line: 'M5 19L19 5',
+  rect: 'M4 6h16v12H4z',
+  circle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
+  arc: 'M4 18A14 14 0 0 1 20 8',
+  pin: 'M3 12h11 M14 6v12 M3 12a1.500 1.500 0 1 0 0 .1',
   sync: 'M20 11a8 8 0 0 0-14.500-4.500L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.500 4.500L20 16 M20 20v-4h-4',
 };
 
@@ -75,9 +83,21 @@ export function hydrateIcons(root = document) {
   }
 }
 
+/**
+ * An open dialog covers everything outside it, so menus and messages move into the topmost one
+ * while they show. The elements are kept here: a dialog that redraws itself may drop them.
+ */
+const floating = {};
+function float(id) {
+  const el = (floating[id] ||= document.getElementById(id));
+  const open = document.activeElement?.closest?.('dialog[open]') || [...document.querySelectorAll('dialog[open]')].at(-1);
+  (open || document.body).append(el);
+  return el;
+}
+
 let toastTimer = 0;
 export function toast(message, kind = '') {
-  const el = document.getElementById('toast');
+  const el = float('toast');
   el.textContent = message;
   el.className = kind;
   el.hidden = false;
@@ -96,7 +116,7 @@ export function fail(err) {
  * { divider: true }.
  */
 export function showMenu(anchor, items, side = 'below') {
-  const menu = document.getElementById('menu');
+  const menu = float('menu');
   menu.replaceChildren();
   for (const item of items) {
     if (item.divider) menu.append(h('div', { class: 'divider' }));
@@ -120,12 +140,12 @@ export function showMenu(anchor, items, side = 'below') {
   setTimeout(() => window.addEventListener('pointerdown', outside, { capture: true, once: true }));
 }
 function outside(e) {
-  const menu = document.getElementById('menu');
+  const menu = floating.menu;
   if (menu.contains(e.target)) window.addEventListener('pointerdown', outside, { capture: true, once: true });
   else hideMenu();
 }
 export function hideMenu() {
-  document.getElementById('menu').hidden = true;
+  if (floating.menu) floating.menu.hidden = true;
 }
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');

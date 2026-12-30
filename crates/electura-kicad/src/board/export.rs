@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{copper_layer_name, default_layer_name, r6};
 use crate::util::{atom, node, norm_deg, num, nums, string, uuid_from, yes_no};
-use electura_core::board::{footprint_box, pad_nets, rules_for};
+use electura_core::board::{footprint_box, pad_nets, rotate, rules_for, Shape};
+use electura_core::geom::{centroid, convex_pieces, margin_inside, signed_area2};
 use electura_core::netlist::netlist;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{Board, BoardComponent, BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Project};
@@ -354,21 +355,9 @@ impl Ctx<'_> {
 
         // Reference above the footprint and value below it, as seen in the footprint's own frame.
         let extent = footprint_box(fp).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
-        let text = |name: &str, value: &str, y: f64, layer: &str, hide: bool| {
-            let mut effects = vec![node("font", vec![nums("size", &[1.0, 1.0]), nums("thickness", &[0.15])])];
-            if back {
-                effects.push(node("justify", vec![atom("mirror")]));
-            }
-            let mut items = vec![string(name), string(value), nums("at", &[0.0, r6(place.y(y))]), node("layer", vec![string(layer)])];
-            if hide {
-                items.push(yes_no("hide", true));
-            }
-            items.push(self.uuid(&format!("{seed}|{name}")));
-            items.push(node("effects", effects));
-            node("property", items)
-        };
-        items.push(text("Reference", &comp.reference, extent[1] - 1.2, side("F.SilkS", "B.SilkS"), false));
-        items.push(text("Value", part.map_or("", |p| p.value.as_str()), extent[3] + 1.2, side("F.Fab", "B.Fab"), false));
+        let text = |name: &str, value: &str, y: f64, layer: &str| text_property(name, value, &place, y, layer, self.uuid(&format!("{seed}|{name}")));
+        items.push(text("Reference", &comp.reference, extent[1] - 1.2, side("F.SilkS", "B.SilkS")));
+        items.push(text("Value", part.map_or("", |p| p.value.as_str()), extent[3] + 1.2, side("F.Fab", "B.Fab")));
         if let Some(path) = schematic_path(self.project, comp) {
             items.push(node("path", vec![string(&path)]));
         }
@@ -392,7 +381,9 @@ impl Ctx<'_> {
         for (pi, pad) in fp.pads.iter().enumerate() {
             let net = self.pad_net.get(&(comp.reference.clone(), pad.number.clone())).filter(|n| !n.is_empty());
             let net = net.and_then(|name| self.nets.get(name).map(|code| (*code, name.as_str())));
-            items.push(pad_node(pad, &place, net, self.uuid(&format!("{seed}|pad{pi}"))));
+            items.extend(pad_nodes(pad, &place, net, |part: usize| {
+                self.uuid(&if part == 0 { format!("{seed}|pad{pi}") } else { format!("{seed}|pad{pi}|{part}") })
+            }));
         }
         node("footprint", items)
     }
@@ -427,10 +418,10 @@ fn schematic_path(project: &Project, comp: &BoardComponent) -> Option<String> {
 }
 
 /// Where a footprint sits, as far as its contents are concerned.
-struct Placement {
-    back: bool,
+pub(crate) struct Placement {
+    pub back: bool,
     /// The footprint's angle in the file, degrees counter-clockwise.
-    angle: f64,
+    pub angle: f64,
 }
 
 impl Placement {
@@ -448,17 +439,30 @@ impl Placement {
     }
 }
 
-fn graphic_nodes(g: &FootprintGraphic, place: &Placement, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
-    let (layer, width) = match (g.layer.as_str(), place.back) {
-        ("silk", false) => ("F.SilkS", 0.12),
-        ("silk", true) => ("B.SilkS", 0.12),
-        ("fab", false) => ("F.Fab", 0.1),
-        ("fab", true) => ("B.Fab", 0.1),
-        ("courtyard", false) => ("F.CrtYd", 0.05),
-        ("courtyard", true) => ("B.CrtYd", 0.05),
-        ("edge", _) => ("Edge.Cuts", 0.05),
+/// The reference or value of a footprint, centred at height `y` of its own frame.
+pub(crate) fn text_property(name: &str, value: &str, place: &Placement, y: f64, layer: &str, uuid: Sexpr) -> Sexpr {
+    let mut effects = vec![node("font", vec![nums("size", &[1.0, 1.0]), nums("thickness", &[0.15])])];
+    if place.back {
+        effects.push(node("justify", vec![atom("mirror")]));
+    }
+    node(
+        "property",
+        vec![string(name), string(value), nums("at", &[0.0, r6(place.y(y))]), node("layer", vec![string(layer)]), uuid, node("effects", effects)],
+    )
+}
+
+pub(crate) fn graphic_nodes(g: &FootprintGraphic, place: &Placement, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
+    let layer = match (g.layer.as_str(), place.back) {
+        ("silk", false) => "F.SilkS",
+        ("silk", true) => "B.SilkS",
+        ("fab", false) => "F.Fab",
+        ("fab", true) => "B.Fab",
+        ("courtyard", false) => "F.CrtYd",
+        ("courtyard", true) => "B.CrtYd",
+        ("edge", _) => "Edge.Cuts",
         _ => return Vec::new(),
     };
+    let width = r6(g.line_width());
     let fill = |f: &Fill| node("fill", vec![atom(if *f == Fill::None { "none" } else { "solid" })]);
     let finish = |tag: &str, mut items: Vec<Sexpr>, fill_node: Option<Sexpr>, part: usize| {
         items.push(stroke(width));
@@ -497,6 +501,58 @@ fn graphic_nodes(g: &FootprintGraphic, place: &Placement, uuid: impl Fn(usize) -
     }
 }
 
+/// A pad, followed by the openings of its paste when that is split into windows (KiCad has these
+/// as pads without copper). `uuid` gives the id of each part.
+pub(crate) fn pad_nodes(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
+    let mut out = vec![pad_node(pad, place, net, uuid(0))];
+    let windows = pad.paste_windows();
+    if windows.len() > 1 {
+        let layer = if (pad.side == BoardSide::Bottom) != place.back { "B.Paste" } else { "F.Paste" };
+        for (i, w) in windows.iter().enumerate() {
+            let (dx, dy) = rotate(w[0], w[1], pad.rot);
+            out.push(node(
+                "pad",
+                vec![
+                    string(""),
+                    atom("smd"),
+                    atom("roundrect"),
+                    pad_at(pad, place, pad.x + dx, pad.y + dy),
+                    nums("size", &[r6(w[2]), r6(w[3])]),
+                    node("layers", vec![string(layer)]),
+                    nums("roundrect_rratio", &[r6((0.25 / w[2].min(w[3])).min(0.25))]),
+                    uuid(i + 1),
+                ],
+            ));
+        }
+    }
+    out
+}
+
+/// `(at x y angle)` for something at `x`, `y` of the footprint that is turned with the pad.
+fn pad_at(pad: &Pad, place: &Placement, x: f64, y: f64) -> Sexpr {
+    // The angle in the file includes the footprint's; on the back the pad's own angle is negated.
+    let angle = r6(norm_deg(if place.back { place.angle + pad.rot } else { place.angle - pad.rot }));
+    let mut at = vec![r6(x), r6(place.y(y))];
+    if angle != 0.0 {
+        at.push(angle);
+    }
+    nums("at", &at)
+}
+
+/// Where the anchor of a custom pad goes, in the pad's own frame, and its diameter: KiCad wants
+/// a piece of plain pad inside the copper. The pad's position when that is on the copper.
+fn anchor(pad: &Pad) -> ([f64; 2], f64) {
+    let room = |p: [f64; 2]| pad.polygons.iter().map(|poly| margin_inside(&Shape::circle(p[0], p[1], 0.0), poly)).fold(f64::NEG_INFINITY, f64::max);
+    let mut at = [0.0, 0.0];
+    if room(at) < 0.02 {
+        let pieces = pad.polygons.iter().flat_map(|poly| convex_pieces(poly));
+        if let Some(largest) = pieces.max_by(|a, b| signed_area2(a).abs().total_cmp(&signed_area2(b).abs())) {
+            at = centroid(&largest);
+        }
+    }
+    (at, (2.0 * room(at) * 0.98).max(0.01))
+}
+
 fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexpr) -> Sexpr {
     let kind = match pad.kind {
         PadKind::Smd => "smd",
@@ -509,17 +565,16 @@ fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexp
         PadShape::Round if (pad.w - pad.h).abs() < 1e-9 => "circle",
         PadShape::Round | PadShape::Oval => "oval",
         PadShape::RoundRect => "roundrect",
+        PadShape::Polygon if pad.polygons.is_empty() => "rect",
+        PadShape::Polygon => "custom",
     };
+    let custom = (shape == "custom").then(|| anchor(pad));
     let mut items = vec![string(&pad.number), atom(kind), atom(shape)];
 
-    // The angle in the file includes the footprint's; on the back the pad's own angle is negated.
-    let angle = r6(norm_deg(if place.back { place.angle + pad.rot } else { place.angle - pad.rot }));
-    let mut at = vec![r6(pad.x), r6(place.y(pad.y))];
-    if angle != 0.0 {
-        at.push(angle);
-    }
-    items.push(nums("at", &at));
-    items.push(nums("size", &[r6(pad.w), r6(pad.h)]));
+    let (dx, dy) = custom.map_or((0.0, 0.0), |(p, _)| rotate(p[0], p[1], pad.rot));
+    items.push(pad_at(pad, place, pad.x + dx, pad.y + dy));
+    let size = custom.map_or([r6(pad.w), r6(pad.h)], |(_, d)| [r6(d), r6(d)]);
+    items.push(nums("size", &size));
     if let Some(drill) = pad.drill.filter(|d| *d > 0.0) {
         match pad.slot.filter(|s| *s > drill) {
             // The slot runs along the longer side of the pad.
@@ -528,14 +583,15 @@ fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexp
             None => items.push(nums("drill", &[r6(drill)])),
         }
     }
+    // Paste in several windows is written as openings of their own, see [`pad_nodes`].
+    let coverage = pad.paste.map_or(1.0, |p| if pad.shape != PadShape::Polygon && p.cols.max(1) * p.rows.max(1) > 1 { 0.0 } else { p.coverage });
     let layers: &[&str] = match pad.kind {
-        PadKind::Smd => {
-            if (pad.side == BoardSide::Bottom) != place.back {
-                &["B.Cu", "B.Paste", "B.Mask"]
-            } else {
-                &["F.Cu", "F.Paste", "F.Mask"]
-            }
-        }
+        PadKind::Smd => match ((pad.side == BoardSide::Bottom) != place.back, coverage > 0.0) {
+            (true, true) => &["B.Cu", "B.Paste", "B.Mask"],
+            (true, false) => &["B.Cu", "B.Mask"],
+            (false, true) => &["F.Cu", "F.Paste", "F.Mask"],
+            (false, false) => &["F.Cu", "F.Mask"],
+        },
         PadKind::Through | PadKind::Npth => &["*.Cu", "*.Mask"],
     };
     items.push(node("layers", layers.iter().map(|l| string(l)).collect()));
@@ -546,6 +602,20 @@ fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexp
         if let Some((code, name)) = net {
             items.push(node("net", vec![num(code as f64), string(name)]));
         }
+    }
+    if let Some(margin) = pad.mask_margin {
+        items.push(nums("solder_mask_margin", &[r6(margin)]));
+    }
+    if pad.kind == PadKind::Smd && custom.is_none() && coverage > 0.0 && coverage < 1.0 {
+        items.push(nums("solder_paste_margin_ratio", &[r6((coverage.sqrt() - 1.0) / 2.0)]));
+    }
+    if let Some((p, _)) = custom {
+        items.push(node("options", vec![node("clearance", vec![atom("outline")]), node("anchor", vec![atom("circle")])]));
+        let outline = |poly: &Vec<[f64; 2]>| {
+            let pts: Vec<[f64; 2]> = poly.iter().map(|q| [q[0] - p[0], place.y(q[1] - p[1])]).collect();
+            node("gr_poly", vec![points(&pts), nums("width", &[0.0]), yes_no("fill", true)])
+        };
+        items.push(node("primitives", pad.polygons.iter().filter(|poly| poly.len() >= 3).map(outline).collect()));
     }
     items.push(uuid);
     node("pad", items)

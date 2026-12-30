@@ -1,0 +1,38 @@
+/* The symbol and footprint editors. */
+dialog.libedit { width: 96vw; height: 92vh; max-width: none; max-height: none; }
+dialog.libedit[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.libedit .dialog-head strong { white-space: nowrap; }
+.libedit .dialog-head input.le-name { width: 300px; flex: none; }
+.le-body { display: grid; grid-template-columns: 250px minmax(0, 1fr) 270px; min-height: 0; }
+.le-side { overflow-y: auto; min-height: 0; padding: 4px 10px 12px; }
+.le-side.left { border-right: 1px solid var(--border); }
+.le-side.right { border-left: 1px solid var(--border); }
+.le-section { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px; }
+.le-section + .le-section { border-top: 1px solid var(--border); }
+.le-section h2 { margin: 0 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.le-section p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.le-section p.error { color: var(--danger); }
+.le-section .field { grid-template-columns: 96px minmax(0, 1fr); }
+.le-section .field .inline > input:not([type="checkbox"]), .le-section .field .inline > select { flex: 1; min-width: 0; width: 0; }
+.le-section .actions { flex-wrap: wrap; }
+.le-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.le-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.le-tools { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.le-tools button { width: 34px; height: 34px; padding: 0; justify-content: center; }
+.le-tools button.active { background: var(--accent); color: var(--accent-text); }
+.le-options { position: absolute; left: 62px; top: 12px; display: flex; gap: 8px; align-items: center; }
+.le-options:empty { display: none; }
+.le-options .seg { display: flex; padding: 2px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); }
+.le-options .seg button { height: 26px; padding: 0 10px; border-radius: 6px; }
+.le-options .seg button.active { background: var(--accent); color: var(--accent-text); }
+.le-status { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 5px 10px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--panel) 88%, transparent); border-top: 1px solid var(--border); }
+.le-status select { width: auto; height: 22px; padding: 0 4px; font-size: 12px; }
+.le-list { max-height: 230px; overflow-y: auto; margin: 0 -4px; }
+.le-list .row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 6px; padding: 3px 6px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+.le-list .row:hover { background: var(--hover); }
+.le-list .row.active { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.le-list .row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.le-finding { display: flex; gap: 6px; width: 100%; height: auto; padding: 4px 6px; text-align: left; white-space: normal; align-items: flex-start; justify-content: flex-start; font-size: 12px; line-height: 1.4; }
+.le-finding::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--warn); }
+.le-finding.error::before { background: var(--danger); }
+.le-ok { color: var(--ok); font-size: 12px; }

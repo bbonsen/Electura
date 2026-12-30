@@ -1,7 +1,9 @@
 //! Checks that need no KiCad installation: coverage of the built-in symbol library, catalogue
 //! consistency and geometric sanity of every generated footprint.
 
-use electura_core::{Footprint, Graphic, Pad, PadKind, PadShape};
+use electura_core::board::pad_shapes;
+use electura_core::geom::clearance;
+use electura_core::{Footprint, Graphic, Pad, PadKind};
 use electura_footprints::{catalog, generate, suggest};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,18 +85,8 @@ fn catalog_entries_generate_and_are_unique() {
 /// Copper-to-copper distance of two pads (negative when they overlap). Round pads are taken as
 /// circles, all others as their bounding rectangle.
 fn pad_gap(a: &Pad, b: &Pad) -> f64 {
-    let round = |p: &Pad| p.shape == PadShape::Round;
-    let to_rect = |c: &Pad, r: &Pad| {
-        let dx = ((c.x - r.x).abs() - r.w / 2.0).max(0.0);
-        let dy = ((c.y - r.y).abs() - r.h / 2.0).max(0.0);
-        dx.hypot(dy) - c.w / 2.0
-    };
-    match (round(a), round(b)) {
-        (true, true) => (a.x - b.x).hypot(a.y - b.y) - (a.w + b.w) / 2.0,
-        (true, false) => to_rect(a, b),
-        (false, true) => to_rect(b, a),
-        (false, false) => ((a.x - b.x).abs() - (a.w + b.w) / 2.0).max((a.y - b.y).abs() - (a.h + b.h) / 2.0),
-    }
+    let (a, b) = (pad_shapes(a), pad_shapes(b));
+    a.iter().flat_map(|x| b.iter().map(move |y| clearance(x, y))).fold(f64::INFINITY, f64::min)
 }
 
 fn graphic_box(g: &Graphic) -> (f64, f64, f64, f64) {
@@ -152,7 +144,7 @@ fn generated_footprints_are_sane() {
             *count.entry(p.number.as_str()).or_default() += 1;
         }
         // ... and the shield pads of a USB receptacle.
-        let duplicates_allowed = id.contains("TabPin") || id.contains(":SW_") || id.contains(":USB_") || id.contains(":SOT-89");
+        let duplicates_allowed = id.contains("TabPin") || id.contains(":SW_") || id.contains(":USB_");
         if !duplicates_allowed {
             for (n, c) in &count {
                 if *c > 1 {
@@ -181,7 +173,8 @@ fn generated_footprints_are_sane() {
                     }
                 }
             }
-            copper = (copper.0.min(p.x - p.w / 2.0), copper.1.min(p.y - p.h / 2.0), copper.2.max(p.x + p.w / 2.0), copper.3.max(p.y + p.h / 2.0));
+            let e = p.extent();
+            copper = (copper.0.min(e[0]), copper.1.min(e[1]), copper.2.max(e[2]), copper.3.max(e[3]));
         }
         // Pads of different nets do not touch.
         for (i, a) in fp.pads.iter().enumerate() {
@@ -224,7 +217,8 @@ fn generated_footprints_are_sane() {
         for g in fp.graphics.iter().filter(|g| g.layer == "silk") {
             for p in &fp.pads {
                 let m = 0.05;
-                if silk_hits(&g.shape, (p.x - p.w / 2.0 - m, p.y - p.h / 2.0 - m, p.x + p.w / 2.0 + m, p.y + p.h / 2.0 + m)) {
+                let e = p.extent();
+                if silk_hits(&g.shape, (e[0] - m, e[1] - m, e[2] + m, e[3] + m)) {
                     bad(format!("silkscreen over pad {}", p.number));
                 }
             }

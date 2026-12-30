@@ -374,6 +374,7 @@ function setTheme(name) {
   requestDraw();
   requestBoardDraw();
   emit('layers');
+  emit('selection'); // the inspector has small drawings in it
 }
 
 // ---- schematic <-> board ---------------------------------------------------------------------------

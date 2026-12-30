@@ -1,7 +1,7 @@
 //! The footprint builder the package generators draw with: pads, the fabrication outline, a
 //! silkscreen outline that keeps clear of the pads, the pin-1 mark and the courtyard.
 
-use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape};
+use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Paste};
 
 /// Distance of the silkscreen outline from the body outline.
 const SILK_OFFSET: f64 = 0.11;
@@ -68,6 +68,7 @@ impl B {
             slot: None,
             radius,
             side: BoardSide::Top,
+            ..Default::default()
         });
     }
 
@@ -79,6 +80,25 @@ impl B {
     /// Surface-mount pad with square corners.
     pub fn smd_rect(&mut self, number: impl ToString, x: f64, y: f64, w: f64, h: f64) {
         self.push(number, PadShape::Rect, PadKind::Smd, (x, y), (w, h), None);
+    }
+
+    /// Split the paste of the last pad, the thermal pad under a chip, into windows of about 1.5 mm
+    /// that together cover 65 % of it, so that the part does not float on the solder.
+    pub fn paste_windows(&mut self) {
+        if let Some(p) = self.pads.last_mut() {
+            let count = |v: f64| (v / 1.5).ceil().max(1.0) as u32;
+            p.paste = Some(Paste { coverage: 0.65, cols: count(p.w), rows: count(p.h) });
+        }
+    }
+
+    /// Free-form surface-mount pad at `(x, y)`; the outline is relative to that point.
+    pub fn smd_polygon(&mut self, number: impl ToString, x: f64, y: f64, outline: &[(f64, f64)]) {
+        self.push(number, PadShape::Polygon, PadKind::Smd, (x, y), (0.0, 0.0), None);
+        if let Some(p) = self.pads.last_mut() {
+            p.polygons.push(outline.iter().map(|q| [r4(q.0), r4(q.1)]).collect());
+            p.fit_polygons();
+            (p.w, p.h) = (r4(p.w), r4(p.h));
+        }
     }
 
     /// Round surface-mount pad.
@@ -128,7 +148,7 @@ impl B {
     // ---- drawing ----------------------------------------------------------------------------
 
     fn add(&mut self, layer: &str, shape: Graphic) {
-        self.graphics.push(FootprintGraphic { layer: layer.to_string(), shape });
+        self.graphics.push(FootprintGraphic::new(layer, shape));
     }
 
     pub fn line(&mut self, layer: &str, pts: &[(f64, f64)], closed: bool) {
@@ -184,7 +204,7 @@ impl B {
 
     /// Copper boxes of all pads, grown by `margin`.
     fn pad_boxes(&self, margin: f64) -> Vec<Bx> {
-        self.pads.iter().map(|p| (p.x - p.w / 2.0 - margin, p.y - p.h / 2.0 - margin, p.x + p.w / 2.0 + margin, p.y + p.h / 2.0 + margin)).collect()
+        self.pads.iter().map(Pad::extent).map(|e| (e[0] - margin, e[1] - margin, e[2] + margin, e[3] + margin)).collect()
     }
 
     /// Silkscreen segment from `a` to `b` (axis-aligned), cut where it would run over a pad.
@@ -276,8 +296,13 @@ impl B {
         let boxes = self.pad_boxes(SILK_CLEARANCE + DOT_R - 0.01);
         let spot = candidates.iter().find(|c| boxes.iter().all(|b| c.0 <= b.0 || c.0 >= b.2 || c.1 <= b.1 || c.1 >= b.3)).copied();
         if let Some((x, y)) = spot {
-            self.add("silk", Graphic::Circle { cx: r4(x), cy: r4(y), r: DOT_R, fill: Fill::Solid, unit: 0 });
+            self.silk_dot(x, y);
         }
+    }
+
+    /// A solid silkscreen dot.
+    pub fn silk_dot(&mut self, x: f64, y: f64) {
+        self.add("silk", Graphic::Circle { cx: r4(x), cy: r4(y), r: DOT_R, fill: Fill::Solid, unit: 0 });
     }
 
     /// Courtyard rectangle `margin` outside the body outline and all pads, on a 0.01 mm grid.

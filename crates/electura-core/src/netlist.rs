@@ -917,8 +917,8 @@ pub fn analyze(project: &Project) -> Analysis {
     // --- resolve groups into nets ----------------------------------------------------------------
     let node_count = uf.0.len();
     let mut physical: HashMap<usize, usize> = HashMap::new();
-    for n in 0..node_count {
-        if matches!(items[n], Item::Wire | Item::Pin(_) | Item::Label | Item::BlockPin) {
+    for (n, item) in items.iter().enumerate().take(node_count) {
+        if matches!(item, Item::Wire | Item::Pin(_) | Item::Label | Item::BlockPin) {
             *physical.entry(uf.find(n)).or_default() += 1;
         }
     }

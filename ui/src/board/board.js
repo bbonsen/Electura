@@ -126,12 +126,13 @@ export function footprintByName(name) {
   return generated.get(name);
 }
 
-/** Number of distinct pins of the schematic component: what its footprint has to offer. */
-export function pinCount(ref) {
+/** The distinct pin numbers of the schematic component: what its footprint has to offer. */
+export function pinNumbers(ref) {
   const comp = M.schematicComponent(ref);
   const sym = comp && state.project.symbols[comp.symbol];
-  return sym ? new Set((sym.pins || []).map((p) => p.number)).size : 0;
+  return sym ? [...new Set((sym.pins || []).map((p) => p.number))].filter(Boolean) : [];
 }
+export const pinCount = (ref) => pinNumbers(ref).length;
 
 export function suggestions(ref) {
   try {

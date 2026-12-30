@@ -500,3 +500,36 @@ fn grid_copes_with_odd_input() {
     assert_eq!(Grid::new(&same, 0.0).pairs().len(), 6);
     assert!(Grid::new(&[], 1.0).pairs().is_empty());
 }
+
+/// Area of a polygon by the shoelace rule.
+fn area(p: &[[f64; 2]]) -> f64 {
+    signed_area2(p).abs() / 2.0
+}
+
+#[test]
+fn polygons_are_cut_into_convex_pieces() {
+    let ell = vec![[0.0, 0.0], [3.0, 0.0], [3.0, 1.0], [1.0, 1.0], [1.0, 4.0], [0.0, 4.0]];
+    let comb = vec![[0.0, 0.0], [7.0, 0.0], [7.0, 3.0], [6.0, 3.0], [6.0, 1.0], [4.0, 1.0], [4.0, 3.0], [3.0, 3.0], [3.0, 1.0], [1.0, 1.0], [1.0, 3.0], [0.0, 3.0]];
+    let star: Vec<[f64; 2]> = (0..10)
+        .map(|i| (if i % 2 == 0 { 2.0 } else { 0.8 }, i as f64 * std::f64::consts::PI / 5.0))
+        .map(|(r, a): (f64, f64)| [r * a.cos(), r * a.sin()])
+        .collect();
+    // Points in the middle of an edge and a repeated first point do no harm.
+    let extra = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 2.0], [1.0, 1.0], [0.0, 2.0], [0.0, 1.0], [0.0, 0.0]];
+    for (poly, most) in [(ell, 2), (comb, 5), (star, 8), (extra, 4)] {
+        for mirrored in [false, true] {
+            let poly: Vec<[f64; 2]> = if mirrored { poly.iter().map(|p| [-p[0], p[1]]).collect() } else { poly.clone() };
+            let pieces = convex_pieces(&poly);
+            assert!(pieces.len() <= most, "{} pieces of {poly:?}", pieces.len());
+            assert!((pieces.iter().map(|p| area(p)).sum::<f64>() - area(&poly)).abs() < 1e-9, "the pieces cover the polygon once");
+            for piece in &pieces {
+                assert!((area(&convex_hull(piece)) - area(piece)).abs() < 1e-9, "not convex: {piece:?}");
+            }
+        }
+    }
+    // Edges that cross: the hull, and nothing at all for less than three points.
+    let bow = [[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]];
+    assert!(self_intersects(&bow));
+    assert_eq!(convex_pieces(&bow).iter().map(|p| area(p)).sum::<f64>(), 4.0);
+    assert!(convex_pieces(&[[0.0, 0.0], [1.0, 0.0]]).is_empty());
+}

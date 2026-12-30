@@ -23,7 +23,7 @@
 //! to KiCad's design rule check and its Gerber output, and footprints that KiCad flips and turns
 //! come back at the side and rotation the table gives.
 
-mod export;
+pub(crate) mod export;
 mod import;
 
 pub use export::export_board;

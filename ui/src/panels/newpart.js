@@ -4,6 +4,9 @@ import { h, fail } from '../ui.js';
 import { call } from '../core.js';
 import * as lib from '../library.js';
 import { renderPreview } from '../render.js';
+import { footprintByName } from '../board/board.js';
+import { openSymbolEditor, saveComponent, footprintNames } from '../libedit/symbol.js';
+import { openFootprintEditor } from '../libedit/footprint.js';
 
 const TYPES = ['passive', 'input', 'output', 'bidirectional', 'tri_state', 'power_in', 'power_out', 'open_collector', 'open_emitter', 'nc', 'unspecified'];
 const TYPE_LABEL = { passive: 'Passive', input: 'Input', output: 'Output', bidirectional: 'Bidirectional', tri_state: 'Tri-state', power_in: 'Power in', power_out: 'Power out', open_collector: 'Open collector', open_emitter: 'Open emitter', nc: 'Not connected', unspecified: 'Unspecified' };
@@ -33,7 +36,38 @@ function fromSymbol(sym) {
   };
 }
 
+/** Whether a symbol is exactly what its pin table gives, so that the table can edit it. */
+function isBoxSymbol(sym) {
+  try {
+    const was = form;
+    form = fromSymbol(sym);
+    const box = call('symbol.box', { spec: spec() });
+    form = was;
+    const shape = (s) => JSON.stringify([(s.units || 1), s.graphics, [...s.pins].sort((a, b) => a.number.localeCompare(b.number)).map((p) => [p.number, p.name, p.x, p.y, p.dir || 'right', p.length ?? 10, p.type || 'passive', !!p.hidden, !!p.inverted, !!p.clock])]);
+    return shape(box) === shape(sym);
+  } catch {
+    return false;
+  }
+}
+
+/** Continue in the symbol editor with what the table gives so far. */
+function drawFreely() {
+  const sym = preview();
+  dialog.close();
+  if (sym && !form.value.trim()) delete sym.props.value;
+  openSymbolEditor({ symbol: sym ? { ...sym, name: form.name.trim(), _draft: !form.editing } : null, onSave: onDone });
+}
+
+function editFootprint() {
+  openFootprintEditor({
+    footprint: footprintByName(form.footprint.trim()), pins: form.pins.map((p) => p.number.trim()).filter(Boolean), name: slug(form.name),
+    onSave: (fp) => { form.footprint = fp.id; build(form.editing); },
+  });
+}
+
+/** Change a component, or make a new one. Symbols that were drawn freely open in the symbol editor. */
 export function openNewPart(existing = null) {
+  if (existing && !isBoxSymbol(existing)) return openSymbolEditor({ symbol: existing, onSave: existing.id.startsWith('user:') ? null : onDone });
   form = existing ? fromSymbol(existing) : {
     name: '', prefix: 'U', description: '', value: '', footprint: '', datasheet: '',
     pins: [
@@ -43,7 +77,8 @@ export function openNewPart(existing = null) {
       { number: '4', name: 'GND', type: 'power_in', side: 'left' },
     ],
   };
-  build(!!existing);
+  form.editing = !!existing;
+  build(form.editing);
   dialog.showModal();
   els.name.focus();
 }
@@ -144,7 +179,10 @@ function build(editing) {
         h('div', { class: 'field' }, h('label', {}, 'Reference'), text('prefix', 'U')),
         h('div', { class: 'field' }, h('label', {}, 'Description'), text('description')),
         h('div', { class: 'field' }, h('label', {}, 'Value'), text('value', 'Shown next to the part; defaults to the name')),
-        h('div', { class: 'field' }, h('label', {}, 'Footprint'), text('footprint', 'e.g. Package_SO:SOIC-8_3.9x4.9mm_P1.27mm')),
+        h('div', { class: 'field' }, h('label', {}, 'Footprint'), h('div', { class: 'inline' },
+          (() => { const f = text('footprint', 'e.g. Package_SO:SOIC-8_3.9x4.9mm_P1.27mm'); f.setAttribute('list', 'footprint-names'); return f; })(),
+          h('datalist', { id: 'footprint-names' }, footprintNames().map((n) => h('option', { value: n }))),
+          h('button', { class: 'outline', title: 'Draw a footprint for this part, or change a copy of the one chosen', onclick: editFootprint }, 'Draw…'))),
         h('div', { class: 'field' }, h('label', {}, 'Datasheet'), text('datasheet', 'https://…')),
         h('hr'),
         h('div', { class: 'section-title' }, 'Pins',
@@ -160,6 +198,7 @@ function build(editing) {
             h('span', { class: 'muted', style: 'align-self:center' }, 'One pin per line: number, name, optional type and side.')))),
       h('div', { class: 'fields' }, els.canvas, els.error)),
     h('div', { class: 'dialog-foot' },
+      h('button', { class: 'outline', title: 'Move pins, draw your own shape, add units', onclick: drawFreely }, 'Draw the symbol freely…'),
       h('span', { class: 'muted' }, 'Saved to "My components".'),
       h('span', { class: 'spacer' }),
       h('button', { onclick: () => dialog.close() }, 'Cancel'),
@@ -176,7 +215,7 @@ async function save() {
   const sym = preview();
   if (!sym) return;
   try {
-    await lib.addToLibrary(lib.LIB_MINE, [sym]);
+    await saveComponent(sym);
     dialog.close();
     onDone(sym);
   } catch (err) {

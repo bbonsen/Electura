@@ -24,6 +24,7 @@ mod module;
 mod name;
 mod smd;
 mod tht;
+pub mod wizard;
 
 use electura_core::Footprint;
 use serde::Serialize;

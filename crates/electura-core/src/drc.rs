@@ -405,6 +405,10 @@ fn sizes(board: &Board, pads: &[PlacedPad], out: &mut Vec<BoardIssue>) {
             if let Some(slot) = pad.slot.filter(|s| *s > drill) {
                 ring = ring.min((pad.w.max(pad.h) - slot) / 2.0);
             }
+            if pad.shape == PadShape::Polygon {
+                // The hole is at the pad's position; the ring ends where the nearest outline does.
+                ring = pad.polygons.iter().map(|poly| margin_inside(&Shape::circle(0.0, 0.0, drill / 2.0), poly)).fold(f64::NEG_INFINITY, f64::max);
+            }
             if ring < rules.min_annular_ring - TOUCH {
                 note(&mut rings, pad, ring);
             }
@@ -489,7 +493,8 @@ fn copper_gaps(
     // found, so that the finding does not hop between equally bad places.
     let mut worst: HashMap<(usize, usize), Gap> = HashMap::new();
     // Per component: its closest pair of pads, and how many pairs are too close.
-    let mut in_footprint: BTreeMap<&str, (Gap, usize)> = BTreeMap::new();
+    type PadGaps = (Gap, BTreeSet<(usize, usize)>);
+    let mut in_footprint: BTreeMap<&str, PadGaps> = BTreeMap::new();
     for &(i, j) in pairs {
         let (a, b) = (&items[i], &items[j]);
         if entities[i] == entities[j] || (net[i] != 0 && net[i] == net[j]) || !a.shares_layer(b) {
@@ -508,8 +513,8 @@ fn copper_gaps(
         // Pads of one footprint cannot be moved apart; only a real short between two nets is
         // an error there.
         if same_component && (gap > TOUCH || net[i] == 0 || net[j] == 0) {
-            let entry = in_footprint.entry(pad_reference(a).unwrap_or_default()).or_insert((found, 0));
-            entry.1 += 1;
+            let entry = in_footprint.entry(pad_reference(a).unwrap_or_default()).or_insert_with(|| (found, BTreeSet::new()));
+            entry.1.insert((entities[i].min(entities[j]), entities[i].max(entities[j])));
             if gap < entry.0.gap - TOUCH {
                 entry.0 = found;
             }
@@ -572,10 +577,10 @@ fn copper_gaps(
         }
     }
 
-    for (reference, (g, count)) in &in_footprint {
+    for (reference, (g, pairs)) in &in_footprint {
         let (a, b) = (&items[g.a], &items[g.b]);
         let (pa, pb) = closest_points(&a.shape, &b.shape);
-        let more = match count {
+        let more = match pairs.len() {
             1 => String::new(),
             2 => " (so is 1 more pair of its pads)".to_string(),
             n => format!(" (so are {} more pairs of its pads)", n - 1),

@@ -50,6 +50,7 @@ fn parse(name: &str) -> Option<IcName> {
 fn exposed_pad(b: &mut B, n: usize, ep: Option<(f64, f64)>) {
     if let Some((w, h)) = ep {
         b.smd_rect(n + 1, 0.0, 0.0, w, h);
+        b.paste_windows();
     }
 }
 
