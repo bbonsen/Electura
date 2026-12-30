@@ -1,0 +1,400 @@
+# Electura — roadmap and work packages
+
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product. This document describes the way
+there: what works today, the stages, and the work cut into packages that separate sessions can
+build at the same time.
+
+**Contents:** [1 Today](#1-today) · [2 Stages](#2-stages) · [3 What runs side by side](#3-what-runs-side-by-side) ·
+[4 Working in parallel](#4-working-in-parallel) · [5 Packages](#5-packages) · [6 Open decisions](#6-open-decisions) · [7 Status](#7-status)
+
+---
+
+## 1. Today
+
+* **Schematic capture** — hierarchy, ports, buses, live electrical check, numbering, 487 built-in
+  symbols, LCSC search and import, KiCad schematics and symbols, bill of materials, command line.
+* **Board** — made from the schematic; placement with locking; 45° routing with vias; 2, 4 or 6
+  layers; net classes; ratsnest; design rule check with 21 rules; 401 generated footprints; KiCad
+  board import and export.
+* **Library editors** — draw symbols and footprints, or have a package drawn from its numbers;
+  free-form pads, solder paste and mask margin, carried through the checks and KiCad files; a check
+  of the footprint against the symbol.
+
+Checked by automated tests and, where KiCad is installed, against KiCad itself. Used by hand in the
+browser build only: **the desktop build's file dialogs have not been tried yet** (`P0`).
+
+Known limits, each with the package that removes it:
+
+| Limit today | Package |
+|---|---|
+| A zone counts as solid copper of its net and is not poured around others | `A1` |
+| No cut-outs, keep-outs, or parts without a schematic symbol; *Update from schematic* removes an imported board's mounting holes and logos | `A1` |
+| Distances between holes, and between unplated holes and copper, are not checked | `A1` |
+| Component boxes are axis-aligned: a part at 45° can raise a false spacing warning | `A1` |
+| Renumbering on the board does not go back to the schematic | `A1` |
+| No symbol that marks a net as supplied | `B1` |
+| KiCad import drops alternate body styles; only single footprint files, not folders | `B2` |
+| A component or footprint of your own can be changed but not deleted from the library | `B2` |
+
+---
+
+## 2. Stages
+
+Each stage ends with something a user can do from start to finish.
+
+| Stage | A user can … | Packages |
+|---|---|---|
+| **0 Foundation** | (nothing new; opens the way for parallel work) | `P0` |
+| **1 Order a board** | draw their own parts, pour ground planes, and send files to JLCPCB, PCBWay or Eurocircuits | `L1` `A1` `B1` `B2` `F1` |
+| **2 Let Electura do the work** | have the board placed and routed, keep what they lock, and ask the assistant | `A2` `C1` `C2` `D1` `D2` |
+| **3 Know that it works** | see voltage drop and heat, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `C3` `D3` |
+| **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
+| **5 Release 1.0** | install a signed app that updates itself | `R1` |
+
+Stages set the priority, not the order of work: packages of later stages can start as soon as what
+they need is there.
+
+---
+
+## 3. What runs side by side
+
+```
+        ┌── L1 library editors ───────────────────────────────┐
+        │                                                     │
+ model ─┤                                                     ├── D3 datasheets
+ commit │         ┌── D1 assistant ── D2 MCP server ──────────┘
+        │         ├── A1 zones, holes, rules ──┬── A2 push-aside routing
+        │         │                            └── A3 3D view
+        └── P0 ───┼── C1 placement ────────────┐
+        founda-   ├── C2 autorouter ───────────┴── C3 both together
+        tion      ├── S1 voltage drop ── S2 heat
+                  ├── F1 fabrication
+                  ├── B1 schematic finishing
+                  ├── B2 KiCad, complete
+                  ├── B3 part sources
+                  ├── E1 GitHub
+                  └── G1 Eagle · G2 Altium                     all ──► R1 release
+```
+
+| Wave | Can run at the same time | Starts when |
+|---|---|---|
+| **0** | `P0`, `L1` | the footprint model is committed on `main` |
+| **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` | `P0` is merged |
+| **2** | `A2` `A3` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
+| **3** | `R1` | stage 1 at least is merged |
+
+**How many at once.** Twelve packages can run in wave 1; every result has to be reviewed and merged,
+so three or four at a time is a sensible number. Suggested order:
+
+1. `P0` and `L1`
+2. `A1`, `F1`, `C1`, `D1` — the shortest way to stages 1 and 2
+3. `B1`, `B2`, `C2`, `S1`
+4. `A2`, `A3`, `D2`, `E1`, `C3`
+5. the rest
+
+---
+
+## 4. Working in parallel
+
+### One session, one package, one branch, one worktree
+
+```bash
+git worktree add ../Electura-F1 -b f1-fabrication main
+```
+
+In a new worktree:
+
+* build the core for the interface once (`sh scripts/build-wasm.sh`); the module is not in git;
+* use a port of its own for the browser build, so sessions do not get each other's page:
+  `node scripts/dev-server.mjs 5181`. Browser storage is separate per port, too;
+* leave the build folder per worktree (3 to 4 GB each). A shared one makes builds wait for each
+  other.
+
+### Who may edit what
+
+Every package lists the files it **owns**. Two packages of the same wave never own the same file.
+For everything else:
+
+| File | Rule |
+|---|---|
+| `electura-core/src/model.rs` | `P0` adds all fields agreed in ARCHITECTURE §4. After that: only new optional fields, in a small commit of their own that is merged to `main` first |
+| `electura-core/src/{netlist,erc}.rs` | owned by `B1` |
+| `electura-core/src/{board,geom,connectivity,drc}.rs` | owned by `A1`; others add functions in files of their own |
+| `electura-api/src/lib.rs`, `electura-cli/src/main.rs` | one line that registers your module (`P0` makes this possible) |
+| `ui/src/main.js`, `ui/index.html`, `ui/style.css`, `ui/src/store.js`, `ui/src/ui.js` | not after `P0`; register with `shell.js` and keep styles in your own folder |
+| `Cargo.toml` (workspace), `Cargo.lock` | your crate's line only; on a conflict in the lock file take `main`'s and build again |
+| `ARCHITECTURE.md` | the state marks (✓ ◐ ○) of your package, and corrections where you built it differently |
+| `ROADMAP.md` | the row of your package in section 7 |
+| `README.md` | a line for your feature |
+
+If you need a change in a file another package owns, ask for it there or make it as a small commit
+of its own; do not work around it with a copy.
+
+### Contracts between packages
+
+So that a package does not wait for the one it depends on, `P0` puts these in place with a simple
+first implementation. Their shape stays; what is behind them gets better.
+
+| Contract | First version (`P0`) | Real one | Used by |
+|---|---|---|---|
+| `core::pour::pour(&Project) -> Vec<PouredZone>`; a zone's copper as outlines with holes | the zone outline as drawn | `A1` | `A2` `A3` `B2` `C2` `F1` `S1` |
+| Jobs: `trait Job { step(budget) -> Progress; cancel(keep) }` in `core::job`, commands `job.*` | complete, with a counting example job | – | `C1` `C2` `C3` `S1` `S2` |
+| Proposal `{title, summary, project, changes}` and the panel that shows it | complete | – | `A1` `C1` `C2` `C3` `D1` `D3` |
+| `shell.register({menu, tools, panels, dialogs, overlays, commands, shortcuts})` | complete; today's features use it | – | every package with an interface |
+| Overlay: `draw(ctx, view)` between the copper and the ratsnest | complete | – | `A3` `C1` `C2` `S1` `S2` |
+| `hosts.json`: hosts the app may reach, read by the desktop shell and the development server | today's two hosts | each adds its own | `B3` `D1` `E1` |
+
+### Before merging
+
+1. Rebase on `main`, then all of:
+
+   ```bash
+   npm test
+   ```
+
+   ```bash
+   cargo clippy --workspace --all-targets -- -D warnings
+   ```
+
+   and, where KiCad is installed, the tests that compare with it:
+
+   ```bash
+   cargo test -p electura-kicad -p electura-footprints -- --include-ignored
+   ```
+
+2. For anything visible: use it by hand in the browser build, in both themes, on the example
+   project, including undo.
+3. Update the documents as listed above.
+4. Merge one package at a time, smallest first. The next one rebases.
+
+### Text to start a session with
+
+> Work on package **F1** of Electura. Read `ARCHITECTURE.md`, then sections 4 and 5 of
+> `ROADMAP.md`. Make a worktree and a branch for the package from `main`. Edit only files the
+> package owns and what section 4 allows. Finish when everything under "Done when" is true, and
+> tell me what you could not check.
+
+---
+
+## 5. Packages
+
+Size: **S** a few files, **M** a crate or a feature folder, **L** several of these or hard
+algorithms.
+
+### P0 · Foundation — size M
+
+Opens the shared files, so that the other packages do not meet in them. Changes nothing a user sees.
+
+* **Owns** all shared files of section 4, `ui/src/shell.js`, `electura-core/src/{job,pour}.rs`,
+  `.github/`, `hosts.json`.
+* **Builds**
+  * `electura-api`: one module per area with its own list of commands; `lib.rs` only collects them.
+    The same for the CLI.
+  * `ui/src/shell.js` with the registry; menu, tools and panels of today moved onto it. Styles per
+    folder, loaded by the feature.
+  * All model fields of ARCHITECTURE §4 as optional fields, kept when a file is opened and saved.
+  * Jobs, a web worker that runs them, the proposal panel, the first `pour`, `hosts.json`.
+  * Tests in Node for interface logic (`npm test` runs both), and a CI file with tests and clippy on
+    three systems.
+* **Done when** the interface behaves as before; the table of contracts exists with a test each; a
+  sample feature in its own folder adds a menu item, a panel and a command without touching a shared
+  file; opening, saving and the KiCad dialogs have been tried in the desktop build.
+
+### L1 · Library editors — size L
+
+* **Owns** `ui/src/libedit/`, `ui/src/panels/newpart.js`, `ui/src/library.js`,
+  `electura-core/src/libcheck.rs`, `electura-footprints/src/wizard.rs`.
+* **Builds** a footprint editor (pads of every shape including free-form, holes and slots, paste,
+  mask, silkscreen, outline and courtyard; package wizard; start from a standard footprint; KiCad
+  files in and out); a symbol editor (pins, lines, shapes, text, several units); a check of the
+  footprint against the symbol.
+* **Commands** `footprint.check`, `footprint.wizard`, `symbol.check`, `export.kicadFootprint`.
+* **Done when** a user can draw a new part with a QFN footprint from its datasheet's numbers, save it
+  to their library, place it, and have it on the board with a clean check; a footprint exported to
+  KiCad and imported again is the same.
+
+### A1 · Zones, holes and the rest of the rules — size L
+
+* **Owns** `electura-core/src/{pour,board,geom,connectivity,drc}.rs`, `ui/src/board/` except
+  `route/`.
+* **Builds** poured zones with thermal bridges, priorities and removal of islands; cut-outs, slots
+  and keep-outs; mounting holes, logos and text on the board without a schematic part; turned
+  component boxes; renumbering on the board that goes back to the schematic as a proposal.
+* **Rules** hole to hole, hole to copper, silkscreen on pads, everything in keep-outs, zones against
+  other nets.
+* **Done when** a two-layer board with ground on both sides checks clean in Electura and in KiCad
+  after export; KiCad's fill of the same zone covers the same area within 2 %, thermal bridges
+  aside; pouring the speed board of ARCHITECTURE §10 stays within 200 ms per changed zone.
+
+### A2 · Interactive routing — size L · needs `A1`
+
+* **Owns** `electura-route`, `ui/src/board/route/`.
+* **Builds** routing that pushes tracks and vias aside, walks around what is locked, drags existing
+  tracks; differential pairs; length matching with meanders and a live length readout.
+* **Done when** no sequence of routing steps in a randomised test leaves a new clearance error or
+  moves something locked; a step takes less than 16 ms on the speed board.
+
+### A3 · 3D view — size M · needs `A1`
+
+* **Owns** `ui/src/features/view3d/`, `electura-core/src/solid.rs`.
+* **Builds** the board with copper, mask, silkscreen and holes in WebGL; simple bodies generated from
+  each package's dimensions; export as STEP or glTF. No KiCad models are included.
+* **Done when** the view matches the board on both sides, turns smoothly, and components that collide
+  in height can be seen.
+
+### B1 · Schematic finishing — size M
+
+* **Owns** `ui/src/{editor,render,geom}.js`, `ui/src/panels/{inspector,sidebar}.js`,
+  `electura-core/src/{netlist,erc}.rs`, `electura-library`, `electura-plot`.
+* **Builds** find across sheets; dragging block pins along the edge; a "supplied" flag symbol;
+  "do not fit" in the inspector; sheets as SVG and PDF with a title block.
+* **Done when** the example prints to a PDF that looks like the sheet; KiCad reads the new flag as its
+  own `PWR_FLAG`.
+
+### B2 · KiCad, complete — size M
+
+* **Owns** `electura-kicad`.
+* **Builds** all agreed model fields in both directions (zones, cut-outs, keep-outs, drawings, pairs);
+  whole footprint folders; project files with net classes and rules; alternate body styles.
+* **Done when** KiCad's template boards survive import and export with the same findings in KiCad's
+  own check.
+
+### B3 · Part sources — size M
+
+* **Owns** `electura-parts`, `ui/src/panels/picker.js`, `ui/src/features/parts/`.
+* **Builds** Digi-Key, Mouser and Octopart behind one interface next to LCSC: search, stock, price,
+  datasheet link; costs in the bill of materials.
+* **Done when** the same search shows results per source, a source without a key says how to get one,
+  and tests run on recorded replies.
+* **Needs from the user** a key per service, for the live test.
+
+### C1 · Automatic placement — size L
+
+* **Owns** `electura-place`, `ui/src/features/place/`.
+* **Builds** placement as described in ARCHITECTURE §7, for the whole board or for a selection; a
+  report of length and crossings before and after.
+* **Done when** on five boards of different kinds the result has no overlap, keeps every locked part in
+  place, puts decoupling capacitors within 3 mm of their pins where there is room, and has shorter
+  connections and fewer crossings than the parked arrangement; the same seed gives the same result.
+
+### C2 · Automatic routing — size L
+
+* **Owns** `electura-autoroute`, `ui/src/features/autoroute/`.
+* **Builds** routing of all open connections, of one net or of a selection; taking out and redoing its
+  own earlier tracks (`auto`); a list of what stayed open and what is in the way.
+* **Done when** the example and four test boards are routed completely with no new error in
+  `board.drc` and in KiCad's check; tracks drawn by hand or locked are the same before and after;
+  stopping halfway keeps what is finished.
+
+### C3 · Placement and routing together — size M · needs `C1` `C2`
+
+* **Owns** `electura-core/src/cooptimise.rs`, `ui/src/features/autoboard/`. The core defines what a
+  placer and a router offer; `electura-api` connects the two crates.
+* **Builds** small moves of unlocked components where a route fails; one action from a parked board to
+  a routed one.
+* **Done when** at least one test board that `C2` cannot complete is completed this way.
+
+### D1 · Assistant — size L
+
+* **Owns** `ui/src/features/assistant/`, `electura-app/src/keys.rs`.
+* **Builds** the panel; adapters for Anthropic, OpenAI-compatible services and local models; the
+  commands as tools; changes as proposals; keys in the system's key store; a statement of what is
+  sent where, before the first request.
+* **Done when** the same conversation works with a cloud model and a local one; a request such as "add a
+  power LED to the 5 V net" ends in a proposal that can be accepted and undone; tests run against a
+  recorded provider.
+* **Needs from the user** a key for one provider, entered by the user in the app.
+
+### D2 · MCP server — size S · needs `D1`'s list of tools
+
+* **Owns** `electura-mcp`.
+* **Builds** a server over standard input and output that opens a project file the user names, offers the
+  commands as tools and saves only when told to.
+* **Done when** an outside agent can open the example, find an error, fix it and save.
+
+### D3 · Parts from datasheets — size M · needs `L1` `D1`
+
+* **Owns** `ui/src/features/datasheet/`.
+* **Builds** reading a PDF's pin table and package drawing into a pin list and wizard values, shown next
+  to the page they came from; the user corrects and saves in the editors of `L1`.
+* **Done when** for ten datasheets of common parts the pin tables are right after review, every value
+  shows where it came from, and doubtful ones are marked.
+
+### E1 · GitHub and comparing versions — size L
+
+* **Owns** `electura-core/src/diff.rs`, `electura-app/src/git.rs`, `ui/src/features/github/`.
+* **Builds** linking a project to a repository; commit, push, pull, history, branches; comparing two
+  versions on the sheet and the board; choosing per change when both sides changed the project.
+* **Done when** two copies of a project can be changed, merged and compared without opening a text
+  editor; nothing is pushed without the user pressing the button.
+* **Needs from the user** a sign-in and a test repository.
+
+### F1 · Fabrication files — size L
+
+* **Owns** `electura-fab`, `electura-core/src/bom.rs`, `ui/src/features/fab/`.
+* **Builds** Gerber X2, Excellon, IPC-D-356, pick-and-place; presets for JLCPCB, PCBWay, Eurocircuits and
+  generic, each with its rules; one archive; a preview that reads the written files; a check before
+  export (open connections, errors, parts without an order number).
+* **Done when** the files of three boards, one with four layers, show the same copper as KiCad's plots
+  of the same boards, compared with a reader that shares no code with the writer, and the archives
+  pass the online viewers of the three manufacturers.
+* **Needs from the user** uploading the archives to the manufacturers' sites.
+
+### G1 · Eagle — size M
+
+* **Owns** `electura-eagle`.
+* **Builds** import, then export, of schematic, board and library (the XML format).
+* **Done when** freely licensed sample designs import with the net list Eagle's file states, and
+  export and import again give the same project.
+
+### G2 · Altium — size L
+
+* **Owns** `electura-altium`.
+* **Builds** import of schematic, board and libraries (binary files with records); then export.
+* **Done when** freely licensed sample designs import with the same nets and pad positions as KiCad's
+  importer finds; export opens in Altium.
+* **Needs from the user** someone with Altium to open the exported files.
+
+### S1 · Voltage drop and current — size L
+
+* **Owns** `electura-sim` (except `thermal.rs`), `ui/src/features/analysis/`.
+* **Builds** the copper mesh, the solver, sources and loads on a net, the colour map, findings in words.
+* **Done when** a straight track, a plane between two contacts and a via match their formulas within
+  2 %; the speed board solves in less than 5 s.
+
+### S2 · Heat — size M · needs `S1`
+
+* **Owns** `electura-sim/src/thermal.rs`, its panel in the analysis feature.
+* **Builds** temperature from copper losses and components; copper resistance that follows temperature.
+* **Done when** cases with a known answer match within 5 %, a published measurement within 20 %, and the
+  assumptions are shown with every result.
+
+### R1 · Release — size M · needs stage 1
+
+* **Owns** `.github/`, `electura-app/tauri.conf.json`, `docs/`.
+* **Builds** installers for three systems, updates, a guide for users, example projects, a contributor's
+  guide.
+* **Done when** someone who has never seen Electura installs it, follows the guide and gets
+  fabrication files.
+* **Needs from the user** the signing accounts of Apple and Microsoft.
+
+---
+
+## 6. Open decisions
+
+| Decision | Needed for |
+|---|---|
+| Where the repository lives (GitHub owner, name, public or private) | CI in `P0`, `R1` |
+| How to treat the licence notice on EasyEDA / LCSC part data | `B3`, `R1` |
+| Which part services besides LCSC come first | `B3` |
+| Signing accounts for macOS and Windows | `R1` |
+
+---
+
+## 7. Status
+
+| Package | State | Branch |
+|---|---|---|
+| `L1` Library editors, with the footprint model | done, on `main` | `footprint-editor` |
+| `P0` Foundation | next | – |
+| all others | open | – |

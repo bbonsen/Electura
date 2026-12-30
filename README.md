@@ -5,7 +5,8 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
 Automatic placement and routing, fabrication output, board analysis and the assistant are
-planned; see [ARCHITECTURE.md](ARCHITECTURE.md) for the roadmap.
+planned: [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and
+[ROADMAP.md](ROADMAP.md) the way there, in work packages.
 
 ## What works today
 
@@ -20,6 +21,8 @@ planned; see [ARCHITECTURE.md](ARCHITECTURE.md) for the roadmap.
 * **Library** — 487 built-in symbols (passives, discretes, connectors, logic, analog, power,
   MCUs, interface, sensors, modules), plus your own:
   * **New component** from a pin table, or paste a pin list.
+  * **Symbol editor** — draw pins, lines, shapes and text freely, with several units per part, or
+    start from a copy of a built-in symbol.
   * **LCSC / JLCPCB search** — find a part, get its symbol and footprint.
   * **KiCad** symbol libraries (`.kicad_sym`) and footprints (`.kicad_mod`).
 * **KiCad interchange** — import and export schematics (`.kicad_sch`, hierarchy included), export
@@ -32,6 +35,10 @@ planned; see [ARCHITECTURE.md](ARCHITECTURE.md) for the roadmap.
     QFP, QFN, DIP, headers, JST, terminal blocks, modules and more), or from parts imported from
     LCSC or KiCad, with suggestions that fit the part. They use KiCad's names and are checked
     against KiCad's own footprints; still check the datasheet of your part before ordering.
+  * **Footprint editor** — draw your own, change a copy of a standard one, or type the package's
+    numbers and have it drawn (two rows, four sides, chip part, ball grid, pin header, DIP). Pads
+    of any shape, holes, solder paste, silkscreen and courtyard, KiCad files in and out, and a
+    check against the pins of the symbol while you draw.
   * **Placement** — drag, rotate, flip to the other side; tracks that end on a part follow it.
     **Lock** a component, track or via to keep it where it is.
   * **Routing** — 45° tracks that snap to pads, vias with a layer change, 2, 4 or 6 copper
@@ -47,7 +54,7 @@ planned; see [ARCHITECTURE.md](ARCHITECTURE.md) for the roadmap.
 
 Not there yet on the board side: automatic placement and routing, pushing other tracks aside
 while routing, zones poured around other nets (a zone is treated as solid copper of its net),
-drawing your own footprints, Gerber output, a 3D view.
+Gerber output, a 3D view.
 
 ## Run it
 

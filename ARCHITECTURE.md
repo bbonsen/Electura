@@ -1,11 +1,15 @@
-# Electura — architecture and roadmap
+# Electura — architecture
 
-Electura is an open-source electronics CAD: schematic capture, board layout, checks, fabrication
-output and board-level analysis, with an interface that stays out of the way. It runs as a desktop
-app on macOS, Windows and Linux, in a browser, and headless from the command line.
+Electura is an open-source electronics CAD: from a first schematic to files a board house can
+build, with an interface that stays out of the way. It runs as a desktop app on macOS, Windows
+and Linux, in a browser, and headless from the command line.
 
-This document describes how it is built and where it is going. Section 7 is the roadmap; each
-milestone states what is done and what is not.
+This document describes the **finished product**: what it does (sections 1 and 2) and how it is
+built (sections 3 to 10). How we get there, what is done today and which parts can be built side
+by side is in [ROADMAP.md](ROADMAP.md).
+
+Every feature below carries its state: **✓** works today, **◐** works in part, **○** planned.
+The code after it (`A1`, `D2`, …) is the work package in the roadmap that builds or completes it.
 
 ---
 
@@ -22,29 +26,179 @@ milestone states what is done and what is not.
 
 ---
 
-## 2. Workspace layout
+## 2. What the finished Electura does
+
+### 2.1 Projects
+
+| Feature | State | Package |
+|---|---|---|
+| One plain-text file per project (`*.electura`), self-contained, readable in a diff | ✓ | |
+| Undo and redo across schematic and board, autosave, recovery after a crash | ✓ | |
+| The same project opens in the desktop app, the browser and the command line | ✓ | |
+| Visual comparison of two versions of a project, on the sheet and on the board | ○ | `E1` |
+
+### 2.2 Schematic
+
+| Feature | State | Package |
+|---|---|---|
+| Place, wire, label, move with wires following, rotate, mirror, copy and paste | ✓ | |
+| Hierarchical sheets: a block is a sub-sheet, its ports are inputs and outputs | ✓ | |
+| One sheet used several times, each use with its own references | ✓ | |
+| Buses (`D[0..7]`, `I2C{SDA,SCL}`) through ports and blocks | ✓ | |
+| Electrical check while you draw, in plain words, with a click to the place | ✓ | |
+| Automatic numbering, and renumbering that keeps the board's placement | ✓ | |
+| Find a part, net or value across all sheets; drag block pins along the edge | ○ | `B1` |
+| A symbol that marks a net as supplied; marking a part as "do not fit" | ◐ | `B1` |
+| Print and export sheets as PDF and SVG, with a title block | ○ | `B1` |
+
+### 2.3 Components and libraries
+
+| Feature | State | Package |
+|---|---|---|
+| Built-in library: 487 symbols and about 400 standard footprints | ✓ | |
+| LCSC / JLCPCB part search with symbol and footprint | ✓ | |
+| More sources with stock and price: Digi-Key, Mouser, Octopart | ○ | `B3` |
+| New component from a pin table | ✓ | |
+| Symbol editor: draw pins and body freely, several units per part | ✓ | `L1` |
+| Footprint editor: pads of any shape, holes, paste, silkscreen, courtyard | ✓ | `L1` |
+| Package wizard: rows, four-sided, ball grid, header, chip part | ✓ | `L1` |
+| Check of a footprint against its symbol: missing pads, overlaps, silkscreen on copper | ✓ | `L1` |
+| Whole KiCad libraries, symbols and footprint folders | ◐ | `B2` |
+| Components from a datasheet: the assistant drafts symbol and footprint, you review | ○ | `D3` |
+
+### 2.4 Board
+
+| Feature | State | Package |
+|---|---|---|
+| Board made from the schematic, and kept in step with it | ✓ | |
+| Placement by hand on both sides; **locking** of components, tracks and vias | ✓ | |
+| 45° routing with vias, 2, 4 or 6 copper layers, net classes | ✓ | |
+| Routing that pushes other tracks aside; differential pairs; length matching | ○ | `A2` |
+| Copper zones poured around other nets, with thermal reliefs and priorities | ◐ | `A1` |
+| Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ○ | `A1` |
+| Text and drawings on the silkscreen | ○ | `A1` |
+| 3D view of the board with its components | ○ | `A3` |
+
+### 2.5 Automatic placement and routing
+
+| Feature | State | Package |
+|---|---|---|
+| Places components for short connections and few crossings | ○ | `C1` |
+| Keeps decoupling capacitors at their supply pins | ○ | `C1` |
+| Leaves room around parts with many pads, from pad count and pitch | ○ | `C1` |
+| Routes everything still open, and says what it could not route and why | ○ | `C2` |
+| May redo its own earlier routing; never touches what is locked or drawn by hand | ○ | `C2` |
+| Moves unlocked components a little when that makes a route possible | ○ | `C3` |
+| Shows the result as a proposal: accept, accept in part, or reject; one undo step | ○ | `C1` `C2` |
+
+### 2.6 Checks
+
+| Feature | State | Package |
+|---|---|---|
+| Design rule check while you work: clearances, shorts, widths, vias, drills, rings, edge distance, component spacing, open connections | ✓ | |
+| The same for zones, cut-outs, keep-outs, holes, silkscreen over pads | ○ | `A1` |
+| Rule sets per board house and service level | ○ | `F1` |
+
+### 2.7 Fabrication
+
+| Feature | State | Package |
+|---|---|---|
+| Gerber X2, Excellon drill, IPC-D-356 netlist | ○ | `F1` |
+| Bill of materials, generic and in JLCPCB's format | ✓ | |
+| Pick-and-place file | ○ | `F1` |
+| One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic | ○ | `F1` |
+| Preview of the generated files, read back from the files themselves | ○ | `F1` |
+
+### 2.8 Analysis
+
+| Feature | State | Package |
+|---|---|---|
+| Voltage drop and current density in tracks, vias and planes, as a colour map | ○ | `S1` |
+| Heat from copper losses and from components; temperature across the board | ○ | `S2` |
+| Findings in words: "+5V loses 180 mV between J1 and U3; widen this track" | ○ | `S1` `S2` |
+
+### 2.9 Assistant
+
+| Feature | State | Package |
+|---|---|---|
+| Built in, with the model of your choice: Anthropic, any OpenAI-compatible service, or a model on your own computer | ○ | `D1` |
+| Your own key, stored on your computer; nothing passes through an Electura server | ○ | `D1` |
+| Explains a net, reviews the schematic, finds parts, makes changes as proposals you accept | ○ | `D1` |
+| The same tools for outside agents over the Model Context Protocol | ○ | `D2` |
+| Symbol and footprint from a datasheet | ○ | `D3` |
+
+### 2.10 Working with others and with other tools
+
+| Feature | State | Package |
+|---|---|---|
+| Project linked to a GitHub repository: commit, push, pull, history, compare | ○ | `E1` |
+| KiCad: schematic, board, symbols, footprints, in and out | ◐ | `B2` |
+| Eagle: schematic, board, library | ○ | `G1` |
+| Altium: schematic, board, library | ○ | `G2` |
+| Command line for every feature, for scripts and continuous integration | ◐ | all |
+
+### 2.11 Not planned
+
+Circuit simulation (SPICE), electromagnetic field simulation, real-time editing by several people
+at once, and an Electura cloud service. They are left out on purpose, so that the parts above get
+finished.
+
+---
+
+## 3. System overview
+
+```
+ ┌────────────── hosts ───────────────┐
+ │  desktop app   browser   CLI   MCP server   assistant            files · network · keys
+ └───────┬───────────┬───────┬────────┬────────────┬──────┘
+         │           │       │        │            │
+         ▼           ▼       ▼        ▼            ▼
+ ┌──────────────────────── electura-api ───────────────────────────┐
+ │   commands: JSON in, JSON out            jobs: start · step · cancel     │
+ └───┬─────────┬────────┬────────┬─────────┬─────────┬────────┬─────┘
+     ▼         ▼        ▼        ▼         ▼         ▼        ▼
+  library  footprints  formats  place   autoroute   fab      sim        feature crates
+     └─────────┴────────┴────────┼─────────┴─────────┴────────┘
+                                 ▼
+                          electura-core            data model · geometry · checks
+```
+
+Three rules keep the parts independent, and with that the work on them:
+
+1. **Feature crates depend on `electura-core` only**, never on each other. What two of them need
+   moves into the core. (`electura-library` and `electura-footprints` count as data.)
+2. **Everything below the hosts is pure**: no files, no network, no clock, no randomness without a
+   given seed. The same input gives the same output on every platform.
+3. **Hosts reach features through the command surface only.** The interface has no private path
+   to a feature, so whatever a person can do, a script and the assistant can do too.
+
+### Workspace in its final form
 
 ```
 Electura/
 ├── crates/
-│   ├── electura-core/      data model, connectivity, ERC, annotation, BOM, netlist export,
-│   │                       board geometry, ratsnest, design rule check
-│   ├── electura-library/   built-in component library, box-symbol generator
-│   ├── electura-footprints/ standard packages generated from their dimensions
-│   ├── electura-kicad/     KiCad symbol libraries, schematics, footprints, boards (import and export)
-│   ├── electura-easyeda/   LCSC / EasyEDA component import (symbol + footprint), part search
-│   ├── electura-api/       the JSON command surface that everything else calls
-│   ├── electura-wasm/      the command surface as a WebAssembly module for the UI
-│   ├── electura-cli/       `electura` command-line tool
-│   └── electura-app/       desktop shell (Tauri): file dialogs, file access, allow-listed HTTP
-├── ui/                     the interface: plain ES modules and one canvas, no build step
-├── scripts/                build-wasm.sh, dev-server.mjs
-└── examples/
+│   ├── electura-core/        model, netlist, ERC, board geometry, zones, DRC, project diff
+│   ├── electura-library/     built-in symbols, box-symbol generator
+│   ├── electura-footprints/  standard packages, package wizard
+│   ├── electura-kicad/       KiCad, all file types
+│   ├── electura-easyeda/     LCSC / EasyEDA components
+│   ├── electura-eagle/       Eagle                                            planned  G1
+│   ├── electura-altium/      Altium                                           planned  G2
+│   ├── electura-parts/       Digi-Key, Mouser, Octopart: requests and replies  planned  B3
+│   ├── electura-route/       interactive routing: push aside, pairs, lengths  planned  A2
+│   ├── electura-place/       automatic placement                              planned  C1
+│   ├── electura-autoroute/   automatic routing                                planned  C2
+│   ├── electura-fab/         Gerber, drill, pick-and-place, presets           planned  F1
+│   ├── electura-sim/         voltage drop, heat                               planned  S1 S2
+│   ├── electura-plot/        sheets as SVG and PDF                            planned  B1
+│   ├── electura-api/         commands and jobs, one module per area
+│   ├── electura-wasm/        the command surface for the interface
+│   ├── electura-cli/         `electura`
+│   ├── electura-mcp/         Model Context Protocol server                    planned  D2
+│   └── electura-app/         desktop shell: files, network, keys, git
+├── ui/                       the interface: plain ES modules and canvas, no build step
+└── scripts/
 ```
-
-Later milestones add `electura-route` (placement and routing automation), `electura-fab`
-(Gerber, drill, pick-and-place), `electura-sim` (electrical and thermal analysis),
-`electura-altium`, `electura-eagle` and `electura-mcp`.
 
 ### Why the core is WebAssembly inside the UI
 
@@ -57,25 +211,52 @@ what a web page cannot do.
 
 ---
 
-## 3. Data model
+## 4. Data model
 
 Defined in `crates/electura-core/src/model.rs`; the file format is that model as JSON
 (`*.electura`).
 
-* **Project** — sheets, the embedded symbols and footprints, per-instance references, and
-  (from milestone 2) the board.
+* **Project** — sheets, the embedded symbols and footprints, per-instance references, the board.
 * **Sheet** — parts, wires, labels, blocks, no-connect flags, notes.
 * **Part** — a placed symbol or one unit of a multi-unit symbol; reference, value and free-form
   properties (`footprint`, `lcsc`, `mpn`, …).
-* **Wire** — a straight wire or bus segment.
 * **Label** — a net label, a global label, or a **sheet port** with a direction.
-* **Block** — a sub-sheet drawn as a box on its parent. Its pins mirror the ports of the sheet it
-  shows: inputs appear on the left, outputs on the right. Several blocks can show the same sheet;
-  each instance then gets its own reference designators.
-* **Symbol / Footprint** — library items. Symbols are in schematic units (1 unit = 10 mil),
-  footprints in millimetres, both with y pointing down.
-* **Board** — outline, stackup, design rules, placed components (with a `locked` flag), tracks,
-  vias and zones. Tracks and vias carry `locked` too, so automatic tools know what they may touch.
+* **Block** — a sub-sheet drawn as a box on its parent; its pins mirror the ports of its sheet.
+* **Symbol** — pins and drawings in schematic units (1 unit = 10 mil), y down.
+* **Footprint** — pads and drawings in millimetres, y down. A pad has a shape (`rect`, `round`,
+  `oval`, `roundrect`, `polygon`), a kind (`smd`, `through`, `npth`), and optionally its solder
+  paste (coverage and windows) and solder mask margin. Drawings carry a layer and a line width.
+* **Board** — outline, stackup, design rules, placed components, tracks, vias, zones.
+  Components, tracks and vias carry `locked`, so automatic tools know what they may touch.
+
+### Compatibility
+
+New fields are optional and left out of the file when not used, so older files keep opening.
+`version` goes up only when an older Electura would misread a file; the core then converts older
+files on opening.
+
+### Fields agreed in advance
+
+Several packages add to the model. These names and meanings are settled here so that packages do
+not wait for each other. `P0` adds all of them; the package named here gives them their function.
+
+| Field | Meaning | Package |
+|---|---|---|
+| `Board.cutouts: [polygon]` | holes in the board outline | `A1` |
+| `Board.keepouts: [{id, layers, outline, tracks, vias, copper, components}]` | areas and what is not allowed in them | `A1` |
+| `Board.drawings: [{id, layer, width?, …shape}]` | text and lines on the silkscreen and other layers | `A1` |
+| `BoardComponent.free: true` | not from the schematic (mounting hole, logo); `board.sync` keeps it | `A1` |
+| `Zone.clearance?`, `Zone.priority`, `Zone.thermal: {gap, bridge}`, `Zone.locked` | how a zone is poured | `A1` |
+| `Track.auto`, `Via.auto: true` | made by the autorouter, which may replace it; cleared when a person edits it | `C2` |
+| `DesignRules.pairs: [{name, nets: [p, n], width, gap}]` | differential pairs | `A2` |
+| `DesignRules.lengths: [{nets, target?, tolerance}]` | nets to match in length | `A2` |
+| `DesignRules.holeClearance`, `DesignRules.silkClearance` | further minimum distances | `A1` |
+| `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
+| `Part.props.current` | current a part draws from its supply net, in amperes | `S1` |
+| `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
+
+The poured copper of a zone is **not** stored in the file: it follows from the rest of the board
+and is computed by `board.pour`.
 
 ### Board conventions
 
@@ -94,8 +275,10 @@ Defined in `crates/electura-core/src/model.rs`; the file format is that model as
   circle, a capsule, a rounded rectangle). `geom.rs` measures clearances between such shapes,
   `connectivity.rs` groups copper into islands per net and derives the ratsnest, `drc.rs` applies
   the rules.
+* A free-form pad (`shape: "polygon"`) is the union of its `polygons`, given in the pad's own frame.
+  `geom::convex_pieces` cuts it into convex pieces for the checks; the pieces are one conductor.
 * A zone is, for now, solid copper of its net over its whole outline: it connects what lies in
-  it. It is not yet poured around other nets; that comes with the router.
+  it. Package A1 pours it around other nets.
 
 ### Connectivity rules
 
@@ -120,177 +303,161 @@ sheets. Each issue has a stable code, a plain-language message and a location.
 
 ---
 
-## 4. Command surface
+## 5. Command surface
 
 `crates/electura-api` exposes every capability as a named command taking and returning JSON
-(`netlist`, `erc`, `annotate`, `bom`, `symbol.box`, `import.kicadSchematic`, `export.bomCsv`,
-`board.sync`, `board.drc`, `footprint.generate`, `export.kicadPcb`, …;
-`electura call --list` prints them). The UI calls them through WebAssembly, scripts through the
-CLI. They are also the assistant's tools: this is what makes the assistant open rather than a
+(`netlist`, `erc`, `board.sync`, `board.drc`, `footprint.generate`, `export.kicadPcb`, …;
+`electura call --list` prints them). The interface calls them through WebAssembly, scripts through
+the CLI, and they are the assistant's tools: this is what makes the assistant open rather than a
 feature welded to one vendor.
 
 Commands are pure: they do not read files or use the network. The host passes file contents and
-fetched data in, which keeps the core portable and easy to sandbox.
+fetched data in, which keeps the core portable and easy to sandbox. Commands that need data from
+the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads the reply
+(`lcsc.parseSearch`).
+
+### Names
+
+`<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
+`autoroute.*` `C2`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
+
+### Jobs (planned, `P0`)
+
+Placement, routing and analysis take seconds to minutes. They run as jobs, so that the caller can
+show progress and stop at any time:
+
+| Command | Does |
+|---|---|
+| `job.start {cmd, args}` | checks the arguments, returns `{job}` |
+| `job.step {job, budgetMs}` | works for about that long, returns `{done, progress, message, preview?, result?}` |
+| `job.cancel {job}` | drops the job; with `keep: true` returns the best result so far |
+
+The interface runs jobs in a web worker with its own copy of the core, the CLI in a loop. A job
+works on the project it was given; the result is a **proposal**.
+
+### Proposals (planned, `P0`)
+
+Whatever changes a design on its own account (placement, routing, the assistant, back annotation)
+returns a proposal instead of a changed project: `{title, summary, project, changes: [{id, kind,
+text, items}]}`. The interface shows it on the sheet or the board and applies all or some of the
+changes as one undo step. One component does this for every feature.
 
 ---
 
-## 5. Interface
+## 6. Interface
 
-`ui/` is plain ES modules, one canvas and CSS custom properties for theming; there is no bundler
+`ui/` is plain ES modules, canvas 2D and CSS custom properties for theming; there is no bundler
 and no framework.
+
+**One window.** Schematic and Board are two views of one project (`F1`, `F2`), 3D and Analysis are
+two ways of looking at the board. Left: what the design contains. Middle: the drawing and its
+tools. Right: the properties of what is selected, or the assistant. Bottom: findings of the
+checks. Library editors, the component picker and fabrication output open as full-size dialogs
+over it and never lose the place you were at.
+
+**Rules for every feature**
+
+* Nothing opens on its own, except what the user asked for.
+* Messages name the thing, say what is wrong and what helps: "R1 pad 2 is 0.12 mm from a track on
+  GND; the rule is 0.20 mm."
+* Every action has a keyboard shortcut or is one click from the selection, and every action can be
+  undone.
+* Long work shows progress and can be stopped. The window stays usable meanwhile.
+* Both themes, and text contrast of at least 4.5 : 1.
 
 | Module | Role |
 |---|---|
-| `store.js` | project state, navigation through the hierarchy, selection, undo/redo, references |
-| `geom.js` | placement transform, hit geometry, snapping helpers |
-| `render.js` | canvas renderer for sheets and symbol previews |
-| `editor.js` | view control, tools (select, wire, bus, label, port, place, block, flag, note), shortcuts |
+| `store.js` | project state, navigation, selection, undo and redo |
+| `geom.js`, `render.js`, `editor.js` | the schematic: geometry, drawing, tools |
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
-| `panels/` | component picker (library and LCSC search), new-component dialog, inspector, sheet tree, nets, check list |
-| `core.js`, `platform.js` | bridge to the core; file and HTTP access for desktop and browser |
-| `board/model.js` | board geometry on the UI side: pad positions and nets, boxes, rules per net |
-| `board/render.js` | canvas renderer for the board (layers, ratsnest, DRC markers) and footprint previews |
-| `board/editor.js` | board view, selection, moving with tracks following, routing, vias, outline and zones |
-| `board/board.js` | update from schematic, the running design rule check, footprint assignment |
-| `board/panels.js` | layers, components and nets lists, board inspector, footprint chooser, DRC list |
+| `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
+| `board/` | the board: model, drawing, editor, panels, footprint chooser |
+| `libedit/` | symbol and footprint editors on one shared drawing surface |
+| `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
+| `features/<name>/` | each later feature in a folder of its own, registered with the shell (planned, `P0`) |
 
-The schematic and the board are two modes of one window (F1 / F2). Each has its own canvas, tools
-and selection; they share the project, the undo history and the panels' frames.
-
----
-
-## 6. Libraries and interoperability
-
-* **Built-in library** — generated in Rust (`electura-library`): passives, discretes, power
-  symbols, connectors and common ICs and modules.
-* **LCSC / EasyEDA** — search the LCSC catalogue and bring in a part's symbol and footprint
-  (`electura-easyeda`). These are unofficial public endpoints and may change; the crate's README
-  documents the format.
-* **KiCad** — import `.kicad_sym` libraries (the whole official KiCad library can be used),
-  import and export `.kicad_sch` schematics, export a netlist that KiCad's PCB editor reads.
-* **Your own components** — a pin table becomes a box symbol; the symbol and footprint editors
-  of milestone 3 add free drawing.
+A feature registers its menu items, tools, side panels, layers to draw and command palette entries
+with the shell (`ui/src/shell.js`, package `P0`); it does not edit `main.js`, `index.html` or
+`style.css`.
 
 ---
 
-## 7. Roadmap
+## 7. How the larger parts work
 
-### Milestone 1 — schematic capture (done)
+**Zones** (`electura-core/src/pour.rs`, `A1`). The outline, minus the board edge and every other net's copper
+grown by its clearance, minus keep-outs and zones of higher priority; islands that reach no pad are
+removed; pads of the net connect by thermal bridges. The result feeds the DRC, the ratsnest,
+Gerber output and the analysis, so all four see the same copper.
 
-Schematic editor with hierarchy, sheet ports and buses; live electrical check; annotation;
-built-in library; LCSC search and import; KiCad symbol and schematic import, KiCad schematic and
-netlist export; BOM (generic and JLCPCB format); CLI; desktop shell.
+**Interactive routing** (`electura-route`, `A2`). Works on the shapes near the cursor only. A new
+segment pushes unlocked tracks and vias away by the clearance of their classes, and gives up
+visibly when something locked is in the way.
 
-Not in this milestone: dragging block pins along the block edge, free-form symbol drawing,
-PDF/SVG plot of sheets.
+**Placement** (`electura-place`, `C1`). First groups parts by how strongly they are connected and
+by sheet, then improves the arrangement step by step. Cost: connection length, crossings of the
+ratsnest, overlap, distance of decoupling capacitors to their pins, and room for tracks around
+parts with many pads. Locked components are fixed points.
 
-State on 2026-12-23: all of the above is implemented. The core, library, KiCad and EasyEDA crates
-have automated tests (`npm test`); KiCad export is checked against KiCad's own netlister. The
-editor was exercised by hand in the browser build. Still to be exercised by hand in the desktop
-build: the file dialogs (open, save, the KiCad imports and exports).
+**Automatic routing** (`electura-autoroute`, `C2`). Searches paths on a layered grid derived from
+the rules. Nets that compete for a place are taken out and routed again at rising cost until no
+conflict is left; then paths are pulled tight to 45° lines. The result counts only when
+`board.drc` finds no new error.
 
-Known gaps to close early in milestone 2: a `PWR_FLAG`-style built-in symbol to mark a net as
-supplied; KiCad needs a junction where Electura connects by touch, so an imported "touching but
-unconnected" wire is reported as a warning only; De Morgan body styles are dropped on import.
+**Fabrication** (`electura-fab`, `F1`). One plotter turns the board into layers of flashes, lines
+and areas; writers turn those into Gerber X2 and Excellon. A preset is data: file names, columns,
+rules, archive layout. The preview reads the files that were written.
 
-### Milestone 2 — PCB editor
+**Analysis** (`electura-sim`, `S1`, `S2`). Copper becomes a mesh per layer, linked by vias. Voltage
+follows from the sources and loads on a net and the resistance of the copper; heat from the losses
+and the dissipation of the components, spread through copper and board material and given off to
+the air. Results are estimates, and the interface says with which assumptions.
 
-* Board from schematic: footprints per component, ratsnest, forward and back annotation.
-* Interactive routing with push-aside, differential pairs, vias, copper zones.
-* **Design rule check**: clearances, track widths, via and drill sizes, annular rings, board-edge
-  distance, component spacing, unrouted nets; violations listed and marked on the board.
-* KiCad `.kicad_pcb` and footprint library import and export.
-* 3D view (later in the milestone).
+**Assistant** (`ui/features/assistant`, `D1`). A provider adapter per kind of service, a loop that
+offers the commands as tools, and proposals for every change. The user sees which data goes to
+which provider before the first request.
 
-State on 2026-12-23, first part of the milestone:
+**GitHub** (`E1`). The desktop app works on a local clone; the browser build uses GitHub's web
+interface for programs. `diff.projects` compares two versions by what changed in the design, not
+by lines of text.
 
-* **Done.** Board from schematic with update in both directions of the flow that matters now
-  (schematic to board; the board never changes the schematic except through the footprint
-  chooser). Generated standard footprints with a chooser and suggestions. Placement with
-  locking; tracks that end on a moved part follow it. Manual 45° routing with vias and 2, 4 or 6
-  copper layers; net classes. Board outline and zone outlines. Ratsnest. Design rule check with
-  21 rule codes, running as you work. KiCad `.kicad_pcb` export and import. CLI: `board`, `drc`,
-  `export-kicad-pcb`, `import-kicad-pcb`.
-* **Checked how.** Automated tests for geometry, connectivity, every DRC rule, board sync, the
-  footprint generator and the KiCad board files (`npm test`). The KiCad export is checked against
-  KiCad itself where KiCad is installed (ignored tests: its DRC finds every pad connected and
-  nothing shorted, its Gerbers have every pad where Electura puts it, a board re-saved by KiCad
-  imports the same). The editor was exercised by hand in the browser build with the Blinky
-  example; on that board Electura and KiCad's DRC count the same 20 unrouted connections.
-* **Not done yet in this milestone.** Push-aside routing and differential pairs; zones poured
-  around other nets (a zone counts as solid copper of its net, and is not checked against other
-  nets); outline cut-outs and keep-outs; back annotation of reference changes; the 3D view; an
-  importer for whole KiCad footprint libraries in the interface (single `.kicad_mod` files and
-  the footprints of an imported board work).
-* **Footprints.** `electura-footprints` generates packages from their name (KiCad's naming, so
-  libraries and files line up): 401 in the catalogue, among them all 59 the built-in symbols
-  refer to. Where KiCad is installed, an ignored test compares pad numbers, kinds, positions,
-  sizes and holes with KiCad's footprint of the same name: 395 of the 401 are identical, the six
-  others are deliberate (one solid ground pad under the ESP32 modules, and three small-package
-  cases). For the parametric IC families outside the catalogue, lands can differ from a
-  vendor's drawing by up to a few tenths of a millimetre; the chooser tells the user to check
-  the datasheet. Silkscreen and courtyards are checked for structure, not against KiCad. No
-  KiCad library content is in this repository.
-* **Model gaps found on the way,** for milestone 3: no polygon pad shape (tabs such as SOT-89
-  become rectangles), no paste or mask data per pad, no stroke width on footprint drawings, no
-  keep-outs, and one land that carries two pad numbers (USB type C) passes the DRC only while
-  both numbers are on the same net.
-* **Known limits.** Component boxes are axis-aligned, so a part turned 45° can raise a false
-  component-spacing finding. `board::sync` removes components that are not in the schematic,
-  which includes mounting holes and logos of an imported KiCad board. Hole-to-hole and
-  hole-to-copper distances are not checked. KiCad's parity check reports net-name differences
-  for local labels (`/NAME` there, `NAME` here). Not exercised by hand: the desktop build's file
-  dialogs, and KiCad's graphical editor (only `kicad-cli` and its Python module were used).
+**Other formats** (`G1`, `G2`). A reader and a writer per format, each returning the project plus
+notes on everything that could not be carried over. Nothing is dropped silently.
 
-### Milestone 3 — library editor
+---
 
-* Symbol editor (free drawing, multi-unit symbols) and footprint editor (pads, courtyards,
-  silkscreen, package wizards for SOIC, QFP, QFN, BGA, headers).
-* Link symbols, footprints and supplier part numbers into components.
+## 8. Safety and privacy
 
-### Milestone 4 — placement and routing automation
+* The page can reach only hosts on a fixed list, kept in one file (`hosts.json`, `P0`) and checked
+  by the desktop shell and the development server alike. A model service the user adds is confirmed
+  by the user.
+* The desktop app writes only to files the user picked, and to the folder of a linked repository.
+* Keys and tokens are kept in the system's key store by the desktop app. The browser build keeps
+  them for the session only. They are never written to a project file or a log.
+* Content from outside (datasheets, part data, imported files, a repository) is data. The
+  assistant never treats it as instructions, and never changes a design without a proposal.
+* No usage data is collected.
 
-* **Placement**: minimise total connection length and ratsnest crossings; keep decoupling
-  capacitors at their pins; leave fan-out room around parts with many pads, sized from pad count
-  and pitch; respect keep-outs and the board outline.
-* **Locking**: components, tracks and vias the user locks stay exactly where they are.
-* **Autorouter**: routes what is unrouted, and may rip up and re-route its own earlier work and
-  nudge unlocked components when that gives a better result; reports what it changed.
-* Both use the design rules of milestone 2, so results pass the DRC.
+---
 
-### Milestone 5 — fabrication output
+## 9. Licences and outside data
 
-* Gerber (RS-274X with X2 attributes) and Excellon drill files, IPC-D-356 netlist.
-* BOM and pick-and-place (centroid) files.
-* Presets that produce a ready-to-upload archive in each manufacturer's naming and column
-  conventions: **JLCPCB**, **PCBWay**, **Eurocircuits**, and a generic preset that others accept.
-* Design-rule presets per manufacturer and service level.
+* Electura is MIT or Apache-2.0. New dependencies need a compatible licence and a reason.
+* No content of the KiCad libraries is in this repository. Tests compare against an installed
+  KiCad where there is one.
+* EasyEDA / LCSC part data stays subject to its owner's terms; the app fetches it for the user on
+  request and does not ship it. How to treat its licence notice is an open decision (see the
+  roadmap).
 
-### Milestone 6 — analysis
+---
 
-Runs on the copper geometry, stackup and net currents the board model already carries.
+## 10. Quality
 
-* DC voltage drop and current density in tracks, vias and planes.
-* Heat generation from copper losses and from component dissipation; temperature-rise estimate
-  across the board.
-* Track-width and via current checks against the net classes.
-
-### Milestone 7 — assistant
-
-* Built into the app, **provider-agnostic**: the user chooses the model provider (Anthropic,
-  OpenAI-compatible endpoints, local models) and supplies their own key; nothing is routed through
-  an Electura service.
-* Works through the command surface of section 4. `electura-mcp` exposes the same tools over the
-  Model Context Protocol so external agents and editors can drive Electura too.
-* **Components from datasheets**: reads a datasheet's pin table and package drawing and drafts
-  the symbol and footprint, which the user reviews in the library editor before saving.
-* Circuit help: explain a net, review a schematic against the electrical check, propose changes
-  as edits the user accepts or rejects.
-
-### Milestone 8 — collaboration and more formats
-
-* **GitHub**: link a project to a repository; commit, push, pull and view history from the app;
-  visual diff of schematic and board between revisions. The plain-text format is built for this.
-* **Altium** import and export (schematic, board, libraries).
-* **Eagle** import and export.
-* More part sources (Digi-Key, Mouser, Octopart) for search, stock and pricing.
+* **Core:** every rule and every converter has tests. Numbers are checked against a closed-form
+  answer or an independent tool, not against the code's own earlier output.
+* **Independent judges:** KiCad for its own formats and for the DRC; a Gerber reader that shares no
+  code with the writer; textbook cases for the analysis.
+* **Interface:** each feature is used by hand in the browser build in both themes before it is
+  called done; its logic outside the canvas has tests that run in Node.
+* **Speed, on a board of 300 components and 2,000 track segments:** checks finish within 200 ms of
+  an edit, drawing stays at 60 frames per second, opening takes less than 2 seconds.
