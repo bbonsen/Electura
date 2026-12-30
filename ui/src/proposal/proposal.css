@@ -1,0 +1,9 @@
+/* The proposal panel. */
+#proposal { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+#proposal h3 { margin: 0; font-size: 14px; }
+#proposal .sub { color: var(--muted); font-size: 12px; margin-top: 2px; user-select: text; }
+.proposal-row { display: flex; align-items: center; gap: 6px; padding: 0 4px; border-radius: 6px; }
+.proposal-row:hover { background: var(--hover); }
+.proposal-row input { flex: none; }
+.proposal-row button { flex: 1; min-width: 0; height: auto; min-height: 26px; padding: 3px 4px; white-space: normal; text-align: left; }
+.proposal-row button:hover { background: transparent; }

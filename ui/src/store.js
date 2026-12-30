@@ -46,7 +46,7 @@ export const state = {
 // ---------------------------------------------------------------------------------------------
 // Events: 'project' (another project loaded), 'change' (project edited), 'draw' (repaint only),
 // 'nav' (moved to another sheet), 'selection', 'tool', 'analysis', 'mode' (schematic <-> board),
-// 'drc' (board check finished).
+// 'drc' (board check finished), 'layers' (visible or active layer), 'highlight', 'view', 'theme'.
 
 const handlers = new Map();
 export function on(evt, fn) {
@@ -72,6 +72,13 @@ function scanIds(node) {
   }
 }
 export const uid = (prefix) => prefix + ++idCounter;
+/** Keep new ids clear of those of items that came from elsewhere. */
+export function learnIds(project) {
+  scanIds(project.sheets);
+  scanIds(project.board);
+  scanIds(project.layouts);
+  scanIds(project.configurations);
+}
 
 // ---------------------------------------------------------------------------------------------
 // Project and navigation
@@ -106,8 +113,7 @@ export function setProject(project, file = null) {
   undoStack.length = 0;
   redoStack.length = 0;
   idCounter = 0;
-  scanIds(project.sheets);
-  scanIds(project.board);
+  learnIds(project);
   state.pcb.selection.clear();
   state.pcb.highlightNet = null;
   state.pcb.report = null;
@@ -228,6 +234,15 @@ export function mutate(fn) {
   fn(state.project, currentSheet());
   repairNavigation();
   committed(before);
+}
+
+/**
+ * Put a changed version of the project (from the core, or an accepted proposal) in the place of the
+ * one that is open, as one undo step.
+ */
+export function replaceProject(next) {
+  mutate(() => { state.project = normalize(next); });
+  learnIds(next);
 }
 
 /** Start a drag or other multi-step edit: change the project directly, calling touch(). */
@@ -429,8 +444,9 @@ export function serialize() {
   const used = new Set();
   for (const s of p.sheets) for (const part of s.parts) used.add(part.symbol);
   for (const id of Object.keys(p.symbols)) if (!used.has(id)) delete p.symbols[id];
-  // Footprints stay while a part names them or the board uses them.
-  const fps = new Set((p.board?.components || []).map((c) => c.footprint));
+  // Footprints stay while a part names them or a layout uses them.
+  const boards = [p.board, ...(p.layouts || []).map((l) => l.board)];
+  const fps = new Set(boards.flatMap((b) => b?.components || []).map((c) => c.footprint));
   for (const s of p.sheets) for (const part of s.parts) if (part.props?.footprint) fps.add(part.props.footprint);
   for (const sym of Object.values(p.symbols)) if (sym.props?.footprint) fps.add(sym.props.footprint);
   for (const id of Object.keys(p.footprints || {})) if (!fps.has(id)) delete p.footprints[id];

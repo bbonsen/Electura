@@ -1,0 +1,47 @@
+# Features
+
+Each folder here is one feature. The app loads `<name>/index.js` because the folder exists: no other
+file has to know about it. [`_sample/`](_sample/index.js) uses everything described below; see it at
+work with `node scripts/dev-server.mjs 5181` and `http://localhost:5181/?feature=_sample`.
+
+The development server lists the folders on every reload. The desktop app and a hosted build read
+`ui/core/features.json`, which `npm run wasm` writes.
+
+## register()
+
+```js
+import { register, style } from '../../shell.js';
+style(new URL('./name.css', import.meta.url));
+register({ id: 'name', menu, tools, panels, dialogs, overlays, commands, shortcuts });
+```
+
+Every part is a list and optional. All entries may have `mode` (`'schematic'` or `'board'`; both when
+left out), `when()` (shown while it returns true; call `refresh()` when the answer changes) and
+`order` (lower comes first, 0 by default). A wrong or taken id, or a taken key, throws.
+
+| Part | Entry |
+|---|---|
+| `menu` | `{ menu: 'file' \| 'tools', group, label, action, key? }`. Groups of *File*: `project`, `import`, `export`. In *Tools* the name of the group is its heading. |
+| `tools` | `{ id, mode, icon, tip, key?, group?, hint?, options?(bar), choose?(), active?(), pointer?(kind, at), press?(event) }`. `icon` is a name from `ui.js` or an SVG path on a 24 × 24 grid. `pointer` gets `'down'`, `'move'`, `'up'` and `{ x, y, gx, gy, event }`, `gx` and `gy` snapped to the grid. |
+| `panels` | `{ id, side: 'left' \| 'right' \| 'bottom', title, draw(el), on: [events], className?, grow?, head?() }`, or `mount(el)` for a panel that redraws itself. The element has the panel's id. At the bottom, `status()` gives `{ kind: 'ok' \| 'warn' \| 'error', badge, text }`. |
+| `dialogs` | `{ id, mount(dialog), open?(dialog, ...args), className? }`, opened with `openDialog(id, ...args)`. |
+| `overlays` | `{ id, mode, title?, color?, draw(ctx, view) }`. On the board it is drawn over the copper and under the names and the connections still to make, in millimetres; `view` is `{ x, y, k, px, width, height, layer, layerVisible(i), colors }`, with `px` one screen pixel. On a sheet it is drawn on top, in the sheet's units, and `view` is `{ x, y, k, px, width, height, colors }`. With a `title` it can be hidden in the list of layers, where `color` (CSS) marks it. |
+| `commands` | `{ id, title, run, key? }`, found with `Ctrl+Shift+P`. Menu entries and tools are found there without a command of their own. |
+| `shortcuts` | `{ key: 'Ctrl+Shift+K', run }`. `Ctrl` is `⌘` on a Mac. Keys the drawing uses itself (`README.md`) win. |
+
+Events for `on` are listed in `store.js`.
+
+Ask with `await confirm('…?')` from `platform.js`, never with `window.confirm`: in the desktop app that
+one counts as yes before the user has answered.
+
+## Long work and changes to the design
+
+```js
+const { result, stopped } = await runJob('place.run', { project }, { title: 'Placing components', keep: true });
+if (result) await showProposal(result, { base: project });   // 'accepted' or 'rejected'
+```
+
+`runJob` (`jobs.js`) runs a job of the core in a web worker, with a progress bar and a Stop button.
+`showProposal` (`proposal/index.js`) shows what would change and applies what the user accepts as one
+undo step. Take a copy of the project, or the project as it was, as `base`: what the user changes
+meanwhile is then kept.

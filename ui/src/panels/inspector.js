@@ -1,5 +1,6 @@
 // The inspector: properties of whatever is selected.
 
+import { register } from '../shell.js';
 import { h, icon } from '../ui.js';
 import {
   state, on, selected, mutate, find, currentSheet, symbolOf, refOf, setRef, sheetById, goTo, renamePort, usesOf,
@@ -13,9 +14,8 @@ import { centerOnBoard } from '../board/editor.js';
 let root;
 
 export function initInspector() {
-  root = document.getElementById('inspector');
-  for (const evt of ['selection', 'change', 'nav', 'analysis', 'highlight', 'mode', 'drc']) on(evt, schedule);
-  schedule();
+  register({ id: 'inspector', panels: [{ id: 'inspector', side: 'right', title: 'Properties', mount: (el) => { root = el; schedule(); } }] });
+  for (const evt of ['selection', 'change', 'nav', 'analysis', 'highlight', 'mode', 'drc', 'theme']) on(evt, schedule);
 }
 
 let pending = false;
@@ -24,6 +24,7 @@ function schedule() {
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
+    if (!root) return;
     // Never rebuild under the user's cursor while they type.
     if (root.contains(document.activeElement) && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
     draw();

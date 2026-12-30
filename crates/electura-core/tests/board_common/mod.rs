@@ -102,20 +102,20 @@ impl Design {
 
     pub fn track(&mut self, net: &str, layer: usize, width: f64, pts: &[[f64; 2]]) -> String {
         let id = self.id("t");
-        self.board().tracks.push(Track { id: id.clone(), net: net.into(), layer, width, pts: pts.to_vec(), locked: false });
+        self.board().tracks.push(Track { id: id.clone(), net: net.into(), layer, width, pts: pts.to_vec(), ..Default::default() });
         id
     }
 
     /// A 0.6 mm via with a 0.3 mm drill from the top to the bottom layer.
     pub fn via(&mut self, net: &str, x: f64, y: f64) -> String {
         let id = self.id("v");
-        self.board().vias.push(Via { id: id.clone(), net: net.into(), x, y, diameter: 0.6, drill: 0.3, from: 0, to: 1, locked: false });
+        self.board().vias.push(Via { id: id.clone(), net: net.into(), x, y, diameter: 0.6, drill: 0.3, from: 0, to: 1, ..Default::default() });
         id
     }
 
     pub fn zone(&mut self, net: &str, layer: usize, outline: &[[f64; 2]]) -> String {
         let id = self.id("z");
-        self.board().zones.push(Zone { id: id.clone(), net: net.into(), layer, outline: outline.to_vec() });
+        self.board().zones.push(Zone { id: id.clone(), net: net.into(), layer, outline: outline.to_vec(), ..Default::default() });
         id
     }
 

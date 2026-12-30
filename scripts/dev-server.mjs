@@ -4,15 +4,23 @@
 //   node scripts/dev-server.mjs [port]
 
 import { createServer } from 'node:http';
+import { readFileSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { features } from './features.mjs';
 
 const root = resolve(fileURLToPath(new URL('../ui', import.meta.url)));
-const port = Number(process.argv[2] || process.env.PORT || 5173);
 
-// Keep in step with ALLOWED_HOSTS in crates/electura-app/src/main.rs.
-const ALLOWED_HOSTS = new Set(['easyeda.com', 'jlcsearch.tscircuit.com']);
+/** The hosts the app may reach, shared with the desktop shell (crates/electura-app/src/net.rs). */
+const HOSTS = new Set(JSON.parse(readFileSync(new URL('../hosts.json', import.meta.url), 'utf8')).map((h) => h.host));
+
+/** The URL when the app may fetch it: https, on one of the hosts in hosts.json; else null. */
+export function allowed(target) {
+  let url;
+  try { url = new URL(target); } catch { return null; }
+  return url.protocol === 'https:' && !url.port && HOSTS.has(url.hostname) ? url : null;
+}
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -21,9 +29,8 @@ const TYPES = {
 };
 
 async function proxy(target, res) {
-  let url;
-  try { url = new URL(target); } catch { url = null; }
-  if (!url || url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname)) {
+  const url = allowed(target);
+  if (!url) {
     res.writeHead(403, { 'content-type': 'text/plain' }).end('Host not allowed');
     return;
   }
@@ -36,9 +43,13 @@ async function proxy(target, res) {
   }
 }
 
-createServer(async (req, res) => {
+export const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/proxy') return proxy(url.searchParams.get('url') || '', res);
+  // The folders as they are now, so that a new feature shows up on the next reload.
+  if (url.pathname === '/core/features.json') {
+    return res.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(features()));
+  }
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
   const file = join(root, rel || 'index.html');
   if (!file.startsWith(root)) return res.writeHead(403).end();
@@ -48,4 +59,9 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
   }
-}).listen(port, '127.0.0.1', () => console.log(`Electura web UI: http://localhost:${port}`));
+});
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const port = Number(process.argv[2] || process.env.PORT || 5173);
+  server.listen(port, '127.0.0.1', () => console.log(`Electura web UI: http://localhost:${port}`));
+}

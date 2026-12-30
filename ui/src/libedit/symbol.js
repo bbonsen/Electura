@@ -3,6 +3,7 @@
 
 import { h, toast, fail } from '../ui.js';
 import { call } from '../core.js';
+import * as platform from '../platform.js';
 import * as lib from '../library.js';
 import { state, mutate } from '../store.js';
 import { theme, drawSymbol, partColors, FONT } from '../render.js';
@@ -199,10 +200,10 @@ function drawRight(el) {
       text('Footprint', d.props?.footprint, prop('footprint'), { placeholder: 'e.g. SOIC-8_3.9x4.9mm_P1.27mm', extra: button(footprintByName(d.props?.footprint) ? 'Edit…' : 'Draw…', () => editFootprint(d), 'Open the footprint editor', 'outline small') }),
       text('Datasheet', d.props?.datasheet, prop('datasheet'), { placeholder: 'https://…' })),
     section('Units', h('p', {}, 'Parts with several gates or halves are placed one unit at a time.'),
-      num('Units', units, (v) => {
+      num('Units', units, async (v) => {
         const n = Math.min(26, Math.max(1, Math.round(v)));
         const lost = d.pins.some((p) => p.unit > n) || d.graphics.some((g) => g.unit > n);
-        if (lost && !window.confirm('This also removes the pins and drawings of the units that go. Continue?')) return frame.panels();
+        if (lost && !await platform.confirm('This also removes the pins and drawings of the units that go. Continue?')) return frame.panels();
         unit = Math.min(unit, n);
         s.edit((x) => {
           x.units = n;
@@ -277,7 +278,7 @@ async function save() {
   const sym = { ...clone(d), id: 'user:' + slug(d.name), category: lib.LIB_MINE, prefix: d.prefix || 'U' };
   sym.keywords ||= d.name.toLowerCase();
   sym.props = { ...(sym.props || {}), value: sym.props?.value || d.name };
-  if (sym.id !== ctxt.id && lib.findSymbol(sym.id) && !window.confirm(`You already have a component called ${d.name}. Replace it?`)) return;
+  if (sym.id !== ctxt.id && lib.findSymbol(sym.id) && !await platform.confirm(`You already have a component called ${d.name}. Replace it?`)) return;
   try {
     const used = await saveComponent(sym);
     const done = ctxt.onSave;

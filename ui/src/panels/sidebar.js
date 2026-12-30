@@ -1,15 +1,18 @@
 // Left side: the sheet hierarchy and the net list. Bottom: the electrical check.
 
+import { register, style } from '../shell.js';
 import { h, icon, showMenu } from '../ui.js';
-import { state, on, emit, sheetById, goTo, mutate, select, pathKey } from '../store.js';
+import { state, on, emit, sheetById, goTo, mutate, select, setTool, pathKey } from '../store.js';
 import { fitView, centerOn, requestDraw } from '../editor.js';
+import { countFindings } from './findings.js';
+
+style(new URL('./panels.css', import.meta.url));
 
 const pathOfKey = (key) => (key === '/' ? [] : key.slice(1).split('/'));
 
 // ---- sheets ----------------------------------------------------------------------------------
 
-function drawSheets() {
-  const tree = document.getElementById('sheet-tree');
+function drawSheets(tree) {
   const rows = [];
   const reached = new Set();
   const here = pathKey();
@@ -59,8 +62,7 @@ function drawBreadcrumb() {
 
 // ---- nets --------------------------------------------------------------------------------------
 
-function drawNets() {
-  const list = document.getElementById('net-list');
+function drawNets(list) {
   const nets = state.analysis?.netlist?.nets || [];
   const rows = [];
   nets.forEach((net, i) => {
@@ -81,18 +83,18 @@ function drawNets() {
 
 // ---- check -------------------------------------------------------------------------------------
 
-function drawIssues() {
-  if (state.mode === 'board') return;
+function status() {
   const a = state.analysis;
-  const badge = document.getElementById('check-badge');
-  const summary = document.getElementById('issues-summary');
-  const list = document.getElementById('issues-list');
+  return a && {
+    kind: a.errors ? 'error' : a.warnings ? 'warn' : 'ok',
+    badge: a.errors || a.warnings || '✓',
+    text: countFindings(a) || 'No problems found',
+  };
+}
+
+function drawIssues(list) {
+  const a = state.analysis;
   if (!a) return;
-  badge.className = 'badge ' + (a.errors ? 'error' : a.warnings ? 'warn' : 'ok');
-  badge.textContent = a.errors || a.warnings || '✓';
-  summary.textContent = a.errors || a.warnings
-    ? [a.errors ? `${a.errors} ${a.errors === 1 ? 'error' : 'errors'}` : null, a.warnings ? `${a.warnings} ${a.warnings === 1 ? 'warning' : 'warnings'}` : null].filter(Boolean).join(', ')
-    : 'No problems found';
   const names = new Map((a.netlist?.instances || []).map((i) => [i.key, i.name]));
   list.replaceChildren(...a.issues.map((issue) => h('div', {
     class: 'row',
@@ -105,16 +107,17 @@ function drawIssues() {
   if (!a.issues.length) list.replaceChildren(h('div', { class: 'muted', style: 'padding:6px 8px' }, 'The electrical check runs as you draw. Nothing to fix.'));
 }
 
-export function toggleIssues(open) {
-  const panel = document.getElementById('issues');
-  panel.classList.toggle('collapsed', open === undefined ? undefined : !open);
-  requestDraw();
-}
-
 export function initSidebar() {
-  for (const evt of ['change', 'nav', 'project']) on(evt, () => { drawSheets(); drawBreadcrumb(); });
-  on('mode', drawIssues);
-  for (const evt of ['analysis', 'highlight']) on(evt, drawNets);
-  on('analysis', drawIssues);
-  document.getElementById('issues-toggle').addEventListener('click', () => toggleIssues());
+  for (const evt of ['change', 'nav', 'project']) on(evt, drawBreadcrumb);
+  register({
+    id: 'schematic-panels',
+    panels: [
+      {
+        id: 'sheet-tree', side: 'left', mode: 'schematic', title: 'Sheets', on: ['change', 'nav'], draw: drawSheets,
+        head: () => h('button', { class: 'icon small', title: 'Draw a sub-sheet block (S)', onclick: () => setTool('block') }, icon('plus')),
+      },
+      { id: 'net-list', side: 'left', mode: 'schematic', title: 'Nets', grow: true, className: 'list', on: ['analysis', 'highlight'], draw: drawNets },
+      { id: 'erc', side: 'bottom', mode: 'schematic', title: 'Check', on: ['analysis'], status, draw: drawIssues },
+    ],
+  });
 }

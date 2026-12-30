@@ -102,7 +102,7 @@ components are fitted.
 | Routes everything still open, and says what it could not route and why | ○ | `C2` |
 | May redo its own earlier routing; never touches what is locked or drawn by hand | ○ | `C2` |
 | Moves unlocked components a little when that makes a route possible | ○ | `C3` |
-| Shows the result as a proposal: accept, accept in part, or reject; one undo step | ○ | `C1` `C2` |
+| Shows the result as a proposal: accept, accept in part, or reject; one undo step (the panel is there, nothing proposes yet) | ◐ | `C1` `C2` |
 
 ### 2.7 Checks
 
@@ -217,9 +217,10 @@ Electura/
 
 The UI needs the netlist and the electrical check after every edit. Compiling the core to
 WebAssembly gives one implementation that runs in the desktop app's web view and in a plain
-browser alike, with no round trip to a server. The module has no imports and no generated
+browser alike, with no round trip to a server. The module has no generated
 bindings: the page writes a JSON request into its memory and reads a JSON reply
-(`crates/electura-wasm`, `ui/src/core.js`). The desktop shell therefore stays small; it only adds
+(`crates/electura-wasm`, `ui/src/core.js`). Its one import, `env.el_now`, tells the time, so that a
+job can keep to its time slice; the core itself still has no clock. The desktop shell therefore stays small; it only adds
 what a web page cannot do.
 
 ---
@@ -251,7 +252,8 @@ files on opening.
 ### Fields agreed in advance
 
 Several packages add to the model. These names and meanings are settled here so that packages do
-not wait for each other. `P0` adds all of them; the package named here gives them their function.
+not wait for each other. They are all in the model and survive opening and saving; the package named
+here gives them their function.
 
 | Field | Meaning | Package |
 |---|---|---|
@@ -358,7 +360,7 @@ the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads t
 `autoroute.*` `C2`, `config.*` `A4`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
-### Jobs (planned, `P0`)
+### Jobs
 
 Placement, routing and analysis take seconds to minutes. They run as jobs, so that the caller can
 show progress and stop at any time:
@@ -369,15 +371,19 @@ show progress and stop at any time:
 | `job.step {job, budgetMs}` | works for about that long, returns `{done, progress, message, preview?, result?}` |
 | `job.cancel {job}` | drops the job; with `keep: true` returns the best result so far |
 
-The interface runs jobs in a web worker with its own copy of the core, the CLI in a loop. A job
+The interface runs jobs in a web worker with its own copy of the core (`ui/src/jobs.js`), the CLI in
+a loop. In the core a job is a `Job` (`electura-core/src/job.rs`); an area of the API lists the jobs
+it offers next to its commands. A job
 works on the project it was given; the result is a **proposal**.
 
-### Proposals (planned, `P0`)
+### Proposals
 
 Whatever changes a design on its own account (placement, routing, the assistant, back annotation)
 returns a proposal instead of a changed project: `{title, summary, project, changes: [{id, kind,
 text, items}]}`. The interface shows it on the sheet or the board and applies all or some of the
-changes as one undo step. One component does this for every feature.
+changes as one undo step. One component does this for every feature (`ui/src/proposal/`).
+`proposal.between` makes a proposal from two versions of a project; `proposal.apply` carries over the
+changes that were accepted.
 
 ---
 
@@ -412,17 +418,21 @@ over it and never lose the place you were at.
 | `features/configurations/` | configuration picker and table, layouts (planned, `A4`) |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
-| `features/<name>/` | each later feature in a folder of its own, registered with the shell (planned, `P0`) |
+| `features/<name>/` | each later feature in a folder of its own, registered with the shell |
+| `shell.js` | the registry: menus, tools, panels, dialogs, overlays, commands, shortcuts |
+| `schematic.js`, `board/index.js`, `files.js` | today's tools, panels and file menu, registered with the shell |
+| `jobs.js`, `worker.js`, `proposal/` | running jobs with progress and Stop; showing and applying proposals |
 
 A feature registers its menu items, tools, side panels, layers to draw and command palette entries
-with the shell (`ui/src/shell.js`, package `P0`); it does not edit `main.js`, `index.html` or
-`style.css`.
+with the shell (`ui/src/shell.js`); it does not edit `main.js`, `index.html` or `style.css`. Its
+styles are in its own folder. `ui/src/features/README.md` describes the registry, and
+`features/_sample/` uses all of it.
 
 ---
 
 ## 7. How the larger parts work
 
-**Zones** (`electura-core/src/pour.rs`, `A1`). The outline, minus the board edge and every other net's copper
+**Zones** (`electura-core/src/pour.rs`, `A1`; until then `pour` returns the outline as drawn). The outline, minus the board edge and every other net's copper
 grown by its clearance, minus keep-outs and zones of higher priority; islands that reach no pad are
 removed; pads of the net connect by thermal bridges. The result feeds the DRC, the ratsnest,
 Gerber output and the analysis, so all four see the same copper.
@@ -465,7 +475,7 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 
 ## 8. Safety and privacy
 
-* The page can reach only hosts on a fixed list, kept in one file (`hosts.json`, `P0`) and checked
+* The page can reach only hosts on a fixed list, kept in one file (`hosts.json`) and checked
   by the desktop shell and the development server alike. A model service the user adds is confirmed
   by the user.
 * The desktop app writes only to files the user picked, and to the folder of a linked repository.

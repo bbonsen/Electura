@@ -1,5 +1,6 @@
 // "New component": describe a part by its pin table and get a tidy box symbol for it.
 
+import { register } from '../shell.js';
 import { h, fail } from '../ui.js';
 import { call } from '../core.js';
 import * as lib from '../library.js';
@@ -17,9 +18,11 @@ let form = null;
 let els = {};
 
 export function initNewPart(done) {
-  dialog = document.getElementById('newpart');
   onDone = done;
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+  register({
+    id: 'newpart',
+    dialogs: [{ id: 'newpart', mount: (el) => { dialog = el; el.addEventListener('click', (e) => { if (e.target === el) el.close(); }); } }],
+  });
 }
 
 const slug = (name) => name.trim().replace(/[^\w.+-]+/g, '_');

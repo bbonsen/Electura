@@ -1,5 +1,6 @@
 // The component picker: search the library, or search LCSC parts online, preview, place.
 
+import { register } from '../shell.js';
 import { h, toast, fail } from '../ui.js';
 import { call } from '../core.js';
 import { fetchJson, openTextFiles } from '../platform.js';
@@ -13,9 +14,13 @@ let els = {};
 let searchSeq = 0;
 
 export function initPicker(place, newComponent) {
-  dialog = document.getElementById('picker');
   onPlace = place;
   onNew = newComponent;
+  register({ id: 'picker', dialogs: [{ id: 'picker', mount }] });
+}
+
+function mount(el) {
+  dialog = el;
   els.input = h('input', { placeholder: 'Search components…', spellcheck: false, oninput: onInput, onkeydown: onKey });
   els.modes = h('div', { class: 'seg' },
     h('button', { onclick: () => setMode('library') }, 'Library'),

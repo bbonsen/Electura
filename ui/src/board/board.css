@@ -1,0 +1,85 @@
+/* The board: its colours, which the canvas reads, and its panels. */
+
+:root {
+  --pcb-bg: #0b0d11;
+  --pcb-board: #12261d;
+  --pcb-edge: #e8d44d;
+  --pcb-grid: #323a47;
+  --pcb-top: #e5484d;
+  --pcb-bottom: #3b82f6;
+  --pcb-inner1: #2fb67c;
+  --pcb-inner2: #c77dff;
+  --pcb-pad: #d9a441;
+  --pcb-hole: #0b0d11;
+  --pcb-via: #c9ced8;
+  --pcb-silk-top: #eef1f6;
+  --pcb-silk-bottom: #7f8aa0;
+  --pcb-fab: #8c95a4;
+  --pcb-courtyard: #b061c9;
+  --pcb-ratsnest: #9fd6ff;
+  --pcb-select: #ffffff;
+  --pcb-highlight: #fde047;
+  --pcb-text: #f1f3f7;
+  --pcb-error: #f87171;
+  --pcb-warn: #f59e0b;
+  --pcb-locked: #fbbf24;
+}
+
+[data-theme="light"] {
+  --pcb-bg: #eef0f3;
+  --pcb-board: #dcebe1;
+  --pcb-edge: #a16207;
+  --pcb-grid: #b6bdc9;
+  --pcb-top: #dc2626;
+  --pcb-bottom: #2563eb;
+  --pcb-inner1: #059669;
+  --pcb-inner2: #9333ea;
+  --pcb-pad: #b7791f;
+  --pcb-hole: #fbfbfc;
+  --pcb-via: #4b5563;
+  --pcb-silk-top: #111827;
+  --pcb-silk-bottom: #6b7280;
+  --pcb-fab: #6b7280;
+  --pcb-courtyard: #a21caf;
+  --pcb-ratsnest: #0369a1;
+  --pcb-select: #2563eb;
+  --pcb-highlight: #ea580c;
+  --pcb-text: #111827;
+  --pcb-error: #dc2626;
+  --pcb-warn: #d97706;
+  --pcb-locked: #b45309;
+}
+
+body[data-mode="board"] #stage { background: var(--pcb-bg); }
+#btn-sync.pending { color: var(--warn); font-weight: 600; }
+.board-start {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); text-align: center; line-height: 1.8;
+  padding: 18px 26px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); max-width: 440px;
+}
+.board-start strong { display: block; font-size: 15px; }
+.board-note {
+  position: absolute; right: 12px; top: 12px; display: flex; align-items: center; gap: 10px;
+  padding: 5px 6px 5px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--warn); box-shadow: var(--shadow);
+  font-size: 12px; white-space: nowrap; z-index: 4;
+}
+.swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.swatch.line { height: 3px; border-radius: 2px; }
+.row .eye { margin-left: 6px; color: var(--muted); flex: none; }
+.row .count + .eye { margin-left: 6px; }
+.row .eye.off { opacity: 0.45; }
+.row > .name + .eye { margin-left: auto; }
+.row .tag.warn { border-color: var(--warn); color: var(--warn); margin-left: auto; }
+.row .count.todo { color: var(--warn); }
+.row .count.done { color: var(--ok); }
+.lock { display: inline-flex; color: var(--pcb-locked); margin-left: 6px; }
+.lock svg { width: 13px; height: 13px; }
+.padlist { max-height: 180px; overflow-y: auto; }
+.netclass { display: flex; flex-direction: column; gap: 5px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.netclass .inline { display: flex; gap: 4px; align-items: center; }
+.netclass .inline > input { font-weight: 600; }
+button.pick { width: 100%; justify-content: flex-start; overflow: hidden; }
+button.pick span { overflow: hidden; text-overflow: ellipsis; }
+#status-grid { height: 22px; width: auto; padding: 0 4px; font-size: 12px; }
+body[data-mode="board"] .preview { background: var(--pcb-bg); }
+#component-list .row .name { flex: none; max-width: 60%; }
+#component-list .row .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

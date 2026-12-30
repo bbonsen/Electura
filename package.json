@@ -11,7 +11,7 @@
     "dev": "npm run wasm && tauri dev",
     "build": "npm run wasm && tauri build",
     "tauri": "tauri",
-    "test": "node --test ui/tests/ && cargo test --workspace --exclude electura-app"
+    "test": "node --test \"ui/tests/*.test.mjs\" && cargo test --workspace --exclude electura-app"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -1,6 +1,7 @@
 // Board mode panels: layers, components and nets on the left, the inspector on the right, the
 // design rule check along the bottom, and the footprint chooser.
 
+import { register, entries, openDialog } from '../shell.js';
 import { h, icon, toast } from '../ui.js';
 import { state, on, emit, mutate, findBoard, selectBoard, setMode, goTo, select } from '../store.js';
 import * as M from './model.js';
@@ -14,6 +15,7 @@ import {
 } from './board.js';
 import { call } from '../core.js';
 import { openFootprintEditor } from '../libedit/footprint.js';
+import { countFindings } from '../panels/findings.js';
 import * as lib from '../library.js';
 
 const pcb = () => state.pcb;
@@ -28,7 +30,7 @@ function toggleHidden(key) {
   emit('layers');
 }
 
-function drawLayers() {
+function drawLayers(list) {
   const b = M.board();
   const rows = [];
   const eye = (key) => h('button', {
@@ -50,12 +52,18 @@ function drawLayers() {
     rows.push(h('div', { class: 'row', onclick: () => toggleHidden(key) },
       h('span', { class: 'swatch line', style: `background:${color}` }), h('span', { class: 'name' }, name), eye(key)));
   }
-  $('layer-list').replaceChildren(...rows);
+  // What features draw on the board can be hidden like a layer.
+  for (const o of entries('overlays', 'board')) {
+    if (!o.title) continue;
+    const key = 'overlay:' + o.id;
+    rows.push(h('div', { class: 'row', onclick: () => toggleHidden(key) }, h('span', { class: 'swatch line', style: `background:${o.color || 'var(--muted)'}` }), h('span', { class: 'name' }, o.title), eye(key)));
+  }
+  list.replaceChildren(...rows);
 }
 
 // ---- left: components --------------------------------------------------------------------------------
 
-function drawComponents() {
+function drawComponents(list) {
   const b = M.board();
   const comps = (state.analysis?.netlist?.components || []).filter((c) => !c.ref.startsWith('#'));
   const placed = new Map((b?.components || []).map((c) => [c.ref, c]));
@@ -79,13 +87,13 @@ function drawComponents() {
         : h('span', { class: 'count' }, short(c.footprint)),
     on?.locked ? h('span', { class: 'lock', title: 'Locked' }, icon('lock')) : null);
   });
-  $('component-list').replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted', style: 'padding:4px 8px;font-size:12px' }, 'Parts of the schematic appear here.')]));
+  list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted', style: 'padding:4px 8px;font-size:12px' }, 'Parts of the schematic appear here.')]));
   $('component-count').textContent = comps.length ? `${comps.filter((c) => placed.has(c.ref)).length}/${comps.length}` : '';
 }
 
 // ---- left: nets ----------------------------------------------------------------------------------------
 
-function drawBoardNets() {
+function drawBoardNets(list) {
   const status = new Map((pcb().report?.ratsnest?.nets || []).map((n) => [n.name, n]));
   const rows = [];
   for (const net of state.analysis?.netlist?.nets || []) {
@@ -107,7 +115,7 @@ function drawBoardNets() {
       : open ? h('span', { class: 'count todo', title: `${open} still to route` }, `${open} open`)
         : h('span', { class: 'count done', title: 'Fully routed' }, '✓')));
   }
-  $('board-net-list').replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted', style: 'padding:4px 8px;font-size:12px' }, 'Nets of the schematic appear here.')]));
+  list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted', style: 'padding:4px 8px;font-size:12px' }, 'Nets of the schematic appear here.')]));
 }
 
 // ---- stage: banner and empty state --------------------------------------------------------------------
@@ -167,24 +175,19 @@ function keysOf(items) {
   return keys;
 }
 
-export function drawBoardIssues() {
-  if (state.mode !== 'board') return;
+function status() {
   const r = pcb().report;
-  const badge = $('check-badge');
-  const summary = $('issues-summary');
-  const list = $('issues-list');
-  if (!r) {
-    badge.className = 'badge ok';
-    badge.textContent = '–';
-    summary.textContent = 'No board yet';
-    list.replaceChildren();
-    return;
-  }
-  badge.className = 'badge ' + (r.errors ? 'error' : r.warnings ? 'warn' : 'ok');
-  badge.textContent = r.errors || r.warnings || '✓';
-  summary.textContent = r.errors || r.warnings
-    ? [r.errors ? `${r.errors} ${r.errors === 1 ? 'error' : 'errors'}` : null, r.warnings ? `${r.warnings} ${r.warnings === 1 ? 'warning' : 'warnings'}` : null].filter(Boolean).join(', ')
-    : 'The board meets its design rules';
+  if (!r) return { kind: 'ok', badge: '–', text: 'No board yet' };
+  return {
+    kind: r.errors ? 'error' : r.warnings ? 'warn' : 'ok',
+    badge: r.errors || r.warnings || '✓',
+    text: countFindings(r) || 'The board meets its design rules',
+  };
+}
+
+function drawBoardIssues(list) {
+  const r = pcb().report;
+  if (!r) return void list.replaceChildren();
   const b = M.board();
   list.replaceChildren(...r.issues.slice(0, 500).map((issue) => h('div', {
     class: 'row',
@@ -499,9 +502,8 @@ export function openFootprintChooser(ref) {
   if (!chooser.pick && chooser.suggested.length) chooser.pick = chooser.suggested[0];
   chooser.all = true;
   drawChooser();
-  const dlg = $('footprints');
-  if (!dlg.open) dlg.showModal();
-  dlg.querySelector('input')?.focus();
+  openDialog('footprints');
+  $('footprints').querySelector('input')?.focus();
 }
 
 function drawChooser() {
@@ -584,11 +586,18 @@ function drawChooser() {
 // ---- set-up ----------------------------------------------------------------------------------------
 
 export function initBoardPanels() {
-  const left = () => { if (state.mode === 'board') { drawLayers(); drawComponents(); drawBoardNets(); } };
-  for (const evt of ['mode', 'drc', 'layers', 'project']) on(evt, left);
-  on('selection', () => { if (state.mode === 'board') drawComponents(); });
-  on('highlight', () => { if (state.mode === 'board') drawBoardNets(); });
-  on('analysis', () => { if (state.mode === 'board') { drawComponents(); drawBoardNets(); } });
+  register({
+    id: 'board-panels',
+    panels: [
+      { id: 'layer-list', side: 'left', mode: 'board', title: 'Layers', on: ['drc', 'layers'], draw: drawLayers },
+      {
+        id: 'component-list', side: 'left', mode: 'board', title: 'Components', grow: true, className: 'list',
+        head: () => h('span', { id: 'component-count', class: 'count' }), on: ['drc', 'layers', 'selection', 'analysis'], draw: drawComponents,
+      },
+      { id: 'board-net-list', side: 'left', mode: 'board', title: 'Nets', grow: true, className: 'list', on: ['drc', 'layers', 'highlight', 'analysis'], draw: drawBoardNets },
+      { id: 'drc', side: 'bottom', mode: 'board', title: 'Check', on: ['drc'], status, draw: drawBoardIssues },
+    ],
+    dialogs: [{ id: 'footprints' }],
+  });
   for (const evt of ['mode', 'drc', 'project']) on(evt, drawBanner);
-  for (const evt of ['mode', 'drc']) on(evt, drawBoardIssues);
 }

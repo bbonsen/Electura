@@ -370,7 +370,7 @@ async function save() {
   if (!d.name?.trim()) { frame.el.name.focus(); return toast('Give the footprint a name first.', 'error'); }
   if (!d.pads.length) return toast('A footprint needs at least one pad.', 'error');
   const fp = { ...clone(d), id: 'user:' + slug(d.name) };
-  if (fp.id !== ctxt.id && lib.findFootprint(fp.id) && !window.confirm(`You already have a footprint called ${fp.name}. Replace it?`)) return;
+  if (fp.id !== ctxt.id && lib.findFootprint(fp.id) && !await platform.confirm(`You already have a footprint called ${fp.name}. Replace it?`)) return;
   try {
     await lib.addFootprint(fp);
     // Boards keep their own copy; bring it along.

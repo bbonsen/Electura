@@ -56,6 +56,19 @@ pub struct Project {
     /// The board that belongs to this schematic (milestone 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<Board>,
+    /// Further layouts of the same schematic; `board` stays the first one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<Layout>,
+    /// The products made from this schematic, see [`crate::config`]. Without any there is one
+    /// layout, and `Part::dnp` says what is fitted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub configurations: Vec<Configuration>,
+    /// What the configuration fits that this project was resolved for, by [`BoardComponent::source`].
+    /// Set by [`crate::config::resolve`] only and never part of a file.
+    #[serde(skip)]
+    pub fitting: BTreeMap<String, bool>,
+    /// Facts about the project. Well-known keys: `repository` (the repository it is linked to) and
+    /// `fab` (the board house chosen for it).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, String>,
 }
@@ -79,6 +92,9 @@ impl Project {
             footprints: BTreeMap::new(),
             instance_refs: BTreeMap::new(),
             board: None,
+            layouts: Vec::new(),
+            configurations: Vec::new(),
+            fitting: BTreeMap::new(),
             meta: BTreeMap::new(),
         }
     }
@@ -90,6 +106,29 @@ impl Project {
     pub fn sheet_mut(&mut self, id: &str) -> Option<&mut Sheet> {
         self.sheets.iter_mut().find(|s| s.id == id)
     }
+}
+
+/// A further layout of the schematic: its own outline, layers, rules, placement and copper.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    pub id: Id,
+    pub board: Board,
+}
+
+/// One product made from the schematic: a layout, and what is fitted on it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Configuration {
+    pub id: Id,
+    pub name: String,
+    /// Id of one of `Project::layouts`; the first layout, `Project::board`, when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Id>,
+    /// By [`BoardComponent::source`], whether a component is fitted. Holds only what differs from
+    /// `Part::dnp`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fitted: BTreeMap<String, bool>,
 }
 
 /// Key of a sheet instance: `/` for the root sheet, `/b3/b9` for the sheet reached through block
@@ -161,7 +200,8 @@ pub struct Part {
     #[serde(default)]
     pub value: String,
     /// Free-form properties. Well-known keys: `footprint`, `lcsc`, `mpn`, `manufacturer`,
-    /// `datasheet`.
+    /// `datasheet`; for the analysis `power` (dissipation in watts), `rth` (thermal resistance in
+    /// K/W) and `current` (what the part draws from its supply net, in amperes).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub props: BTreeMap<String, String>,
     /// Do not populate: kept in the schematic and netlist, left out of the BOM.
@@ -731,6 +771,9 @@ impl FootprintGraphic {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Board {
+    /// Name of this layout, where a project has several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Closed board outline polygon.
     #[serde(default)]
     pub outline: Vec<[f64; 2]>,
@@ -746,6 +789,17 @@ pub struct Board {
     pub vias: Vec<Via>,
     #[serde(default)]
     pub zones: Vec<Zone>,
+    /// Holes in the board, as closed polygons inside the outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cutouts: Vec<Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keepouts: Vec<Keepout>,
+    /// Text and lines that belong to no component.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawings: Vec<Drawing>,
+    /// Schematic components this layout leaves out on purpose, by [`BoardComponent::source`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub omitted: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -793,6 +847,18 @@ pub struct DesignRules {
     /// Per-net-class overrides, by class name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub classes: BTreeMap<String, NetClass>,
+    /// Smallest distance between two holes, and between an unplated hole and copper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole_clearance: Option<f64>,
+    /// Smallest distance between silkscreen and the openings in the solder mask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silk_clearance: Option<f64>,
+    /// Differential pairs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pairs: Vec<DiffPair>,
+    /// Nets to match in length.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lengths: Vec<LengthRule>,
 }
 
 impl Default for DesignRules {
@@ -808,8 +874,35 @@ impl Default for DesignRules {
             edge_clearance: 0.3,
             component_clearance: 0.25,
             classes: BTreeMap::new(),
+            hole_clearance: None,
+            silk_clearance: None,
+            pairs: Vec::new(),
+            lengths: Vec::new(),
         }
     }
+}
+
+/// Two nets routed side by side.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffPair {
+    pub name: String,
+    /// The positive and the negative net.
+    pub nets: [String; 2],
+    pub width: f64,
+    /// Distance between the two tracks, copper to copper.
+    pub gap: f64,
+}
+
+/// Nets whose tracks are to have the same length.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LengthRule {
+    pub nets: Vec<String>,
+    /// The length to reach; not given: that of the longest net.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<f64>,
+    pub tolerance: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -847,6 +940,9 @@ pub struct BoardComponent {
     /// it keeps its place when the part is renumbered.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// Not from the schematic: a mounting hole, a logo.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub free: bool,
 }
 
 impl BoardComponent {
@@ -879,6 +975,9 @@ pub struct Track {
     /// Locked tracks are kept as they are by the autorouter.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// Made by the autorouter, which may replace it. Cleared when a person edits the track.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -896,6 +995,9 @@ pub struct Via {
     pub to: usize,
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// Made by the autorouter; see [`Track::auto`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto: bool,
 }
 
 /// A copper pour.
@@ -907,6 +1009,60 @@ pub struct Zone {
     pub net: String,
     pub layer: usize,
     pub outline: Vec<[f64; 2]>,
+    /// Distance to copper of other nets; not given: what the design rules say for the net.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<f64>,
+    /// Where zones of different nets overlap, the one with the higher number gets the copper.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub priority: u32,
+    /// How pads of the net are connected; not given: the usual thermal bridges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal: Option<Thermal>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+}
+
+/// Thermal bridges between a pad and the zone around it, so that the pad can be soldered: a gap
+/// `gap` wide, crossed by bridges `bridge` wide. Both 0: the pad sits in solid copper.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Thermal {
+    pub gap: f64,
+    pub bridge: f64,
+}
+
+/// An area of the board in which some things are not allowed: those that are `true`.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Keepout {
+    pub id: Id,
+    /// Indices into [`Stackup::copper`]; empty means every layer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<usize>,
+    pub outline: Vec<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tracks: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub vias: bool,
+    /// Copper of zones.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub copper: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub components: bool,
+}
+
+/// Text or a line on the board itself, in board coordinates (millimetres).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Drawing {
+    pub id: Id,
+    /// `silk-top`, `silk-bottom`, or another layer by the name the layer list uses for it.
+    pub layer: String,
+    /// Line width in millimetres; not given: the usual one of the layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(flatten)]
+    pub shape: Graphic,
 }
 
 #[cfg(test)]

@@ -20,8 +20,12 @@ build at the same time.
   free-form pads, solder paste and mask margin, carried through the checks and KiCad files; a check
   of the footprint against the symbol.
 
+* **Foundation for the packages below** — a registry for menus, tools and panels, jobs that run in
+  the background, proposals, all agreed model fields.
+
 Checked by automated tests and, where KiCad is installed, against KiCad itself. Used by hand in the
-browser build only: **the desktop build's file dialogs have not been tried yet** (`P0`).
+browser build and, for files and the KiCad dialogs, in the desktop build on macOS. Windows and Linux
+have not been tried.
 
 Known limits, each with the package that removes it:
 
@@ -122,8 +126,10 @@ For everything else:
 | `electura-core/src/model.rs` | `P0` adds all fields agreed in ARCHITECTURE §4. After that: only new optional fields, in a small commit of their own that is merged to `main` first |
 | `electura-core/src/{netlist,erc}.rs` | owned by `B1` |
 | `electura-core/src/{board,geom,connectivity,drc}.rs` | owned by `A1`; others add functions in files of their own |
-| `electura-api/src/lib.rs`, `electura-cli/src/main.rs` | one line that registers your module (`P0` makes this possible) |
-| `ui/src/main.js`, `ui/index.html`, `ui/style.css`, `ui/src/store.js`, `ui/src/ui.js` | not after `P0`; register with `shell.js` and keep styles in your own folder |
+| `electura-api/src/lib.rs`, `electura-cli/src/main.rs` | one line that registers your module |
+| `ui/src/{main,shell,store,ui,schematic,files,jobs,job-loop,worker,core}.js`, `ui/src/proposal/`, `ui/index.html`, `ui/style.css` | not after `P0`; register with `shell.js` and keep styles in your own folder (`ui/src/features/README.md`) |
+| `electura-core/src/{job,proposal}.rs`, `electura-api/src/{job,args}.rs`, `scripts/`, `.github/` | shared: a small commit of its own, merged to `main` first |
+| `hosts.json` | your hosts only |
 | `Cargo.toml` (workspace), `Cargo.lock` | your crate's line only; on a conflict in the lock file take `main`'s and build again |
 | `ARCHITECTURE.md` | the state marks (✓ ◐ ○) of your package, and corrections where you built it differently |
 | `ROADMAP.md` | the row of your package in section 7 |
@@ -418,5 +424,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | Package | State | Branch |
 |---|---|---|
 | `L1` Library editors, with the footprint model | done, on `main` | `footprint-editor` |
-| `P0` Foundation | next | – |
+| `P0` Foundation | committed, not merged; CI not run yet | `claude/p0-foundation-f37ee6` |
 | all others | open | – |

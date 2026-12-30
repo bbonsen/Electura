@@ -489,10 +489,6 @@ pub struct SyncReport {
     pub unannotated: usize,
 }
 
-fn source_keys(c: &crate::netlist::Component) -> Vec<String> {
-    c.units.iter().map(|u| format!("{}|{}", u.path, u.part)).collect()
-}
-
 /// Bring the board in step with the schematic: add the components that are new, drop the ones
 /// that are gone, follow footprint changes and renumbering. Placement, tracks and locks of
 /// components that stay are kept. A board is created when the project has none.
@@ -538,7 +534,7 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
     let mut matched: Vec<(usize, &crate::netlist::Component)> = Vec::new();
     let mut claimed = BTreeSet::new();
     for c in &wanted {
-        let keys = source_keys(c);
+        let keys = c.sources();
         let by_source = old.iter().position(|o| o.as_ref().is_some_and(|o| !o.source.is_empty() && keys.contains(&o.source)));
         if let Some(i) = by_source {
             claimed.insert(i);
@@ -568,7 +564,7 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
         }
         comp.reference = c.reference.clone();
         comp.footprint = name.to_string();
-        comp.source = source_keys(c).into_iter().next().unwrap_or_default();
+        comp.source = c.sources().into_iter().next().unwrap_or_default();
         kept.push(comp);
     }
     report.removed = old.into_iter().flatten().map(|o| o.reference).collect();
@@ -615,7 +611,7 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
             footprint: c.footprint.trim().to_string(),
             x: round(x - b[0]),
             y: round(y - b[1]),
-            source: source_keys(c).into_iter().next().unwrap_or_default(),
+            source: c.sources().into_iter().next().unwrap_or_default(),
             ..Default::default()
         });
         report.added.push(c.reference.clone());

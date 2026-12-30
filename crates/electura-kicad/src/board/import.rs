@@ -25,7 +25,7 @@ use electura_core::{Board, BoardComponent, BoardSide, CopperLayer, Footprint, Fo
 /// net its pads are on in the schematic, whatever it is called in KiCad. Footprints get the id
 /// KiCad gives them (`Library:Name`); a footprint the project already has under that id (or
 /// under `kicad:Library:Name`) is reused when it is the same, and added as `Library:Name#2`
-/// when it differs. Design rules and the link of each component to its schematic part are kept
+/// when it differs. Name, design rules, what the layout leaves out and the link of each component to its schematic part are kept
 /// from the board that is replaced.
 ///
 /// Returns notes about what could not be carried over.
@@ -40,7 +40,12 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     let schematic = netlist(project);
     let old = project.board.take();
 
-    let mut board = Board { stackup: layers.stackup(&root), rules: old.as_ref().map(|b| b.rules.clone()).unwrap_or_default(), ..Default::default() };
+    let mut board = Board { stackup: layers.stackup(&root), ..Default::default() };
+    if let Some(old) = &old {
+        board.rules = old.rules.clone();
+        board.name = old.name.clone();
+        board.omitted = old.omitted.clone();
+    }
 
     // --- Footprints -----------------------------------------------------------------------------
     let mut refs: BTreeSet<String> = BTreeSet::new();
@@ -89,6 +94,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             side: if back { BoardSide::Bottom } else { BoardSide::Top },
             locked: is_locked(item),
             source,
+            ..Default::default()
         });
     }
     if !renamed.is_empty() {
@@ -159,6 +165,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                     from,
                     to,
                     locked: is_locked(item),
+                    ..Default::default()
                 });
             }
             Some("zone") => {
@@ -187,7 +194,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                         continue;
                     }
                     for layer in &on {
-                        board.zones.push(Zone { id: format!("z{}", board.zones.len() + 1), net: net.clone(), layer: *layer, outline: outline.clone() });
+                        board.zones.push(Zone { id: format!("z{}", board.zones.len() + 1), net: net.clone(), layer: *layer, outline: outline.clone(), ..Default::default() });
                     }
                 }
             }
@@ -695,6 +702,7 @@ fn chain_tracks(segments: Vec<Segment>, nets: &mut NetMap) -> (Vec<Track>, usize
             width: s.width,
             pts: pts.into_iter().collect(),
             locked: s.locked,
+            ..Default::default()
         });
     }
     (tracks, dropped)

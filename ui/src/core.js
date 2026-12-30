@@ -4,10 +4,17 @@
 
 let wasm = null;
 
-export async function initCore() {
+async function fetchCore() {
   const res = await fetch(new URL('../core/electura.wasm', import.meta.url));
   if (!res.ok) throw new Error(`Could not load the Electura core (${res.status}). Run "npm run wasm".`);
-  const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
+  return res.arrayBuffer();
+}
+
+/** Load the core; `bytes` when the caller has the module already (tests). */
+export async function initCore(bytes = null) {
+  // Jobs measure their steps with this clock.
+  const env = { el_now: () => performance.now() };
+  const { instance } = await WebAssembly.instantiate(bytes || await fetchCore(), { env });
   wasm = instance.exports;
 }
 

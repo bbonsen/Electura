@@ -59,9 +59,11 @@ const ICONS = {
   circle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
   arc: 'M4 18A14 14 0 0 1 20 8',
   pin: 'M3 12h11 M14 6v12 M3 12a1.500 1.500 0 1 0 0 .1',
+  tools: 'M20 7a5 5 0 0 1-6.500 6.300L6.800 20 4 17.200l6.700-6.700A5 5 0 0 1 17 4l-3 3 3 3z',
   sync: 'M20 11a8 8 0 0 0-14.500-4.500L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.500 4.500L20 16 M20 20v-4h-4',
 };
 
+/** An icon by name, or drawn from an SVG path on a 24 x 24 grid. */
 export function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -71,7 +73,7 @@ export function icon(name) {
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name] || '');
+  path.setAttribute('d', ICONS[name] || (/^M[\d\s-]/.test(name) ? name : ''));
   svg.append(path);
   return svg;
 }
@@ -148,7 +150,7 @@ export function hideMenu() {
   if (floating.menu) floating.menu.hidden = true;
 }
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+const IS_MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
 
 /** A shortcut written as 'Ctrl+Shift+S', shown the way this platform writes it. */
 export function keyLabel(key) {

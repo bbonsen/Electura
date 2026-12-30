@@ -5,6 +5,7 @@ import {
   uid, setTool, symbolOf, ensureSymbol, refForNew, nextRef, removeIds, goTo, undo, redo, selected, blankSheet,
   KINDS, renamePort, pathKey,
 } from './store.js';
+import { toolKey, toolPointer, toolPress, drawOverlays } from './shell.js';
 import * as G from './geom.js';
 import { render, labelBox, drawLabel, drawPart, partColors, theme, textWidth } from './render.js';
 
@@ -549,6 +550,7 @@ async function editText(id) {
 // Overlay: tool previews
 
 function drawOverlay(ctx, px) {
+  drawOverlays('schematic', ctx, { ...view(), px, width: canvas.clientWidth, height: canvas.clientHeight, colors: theme });
   const tool = state.tool;
   if (draft) {
     const p = snapPoint(mouse.x, mouse.y);
@@ -620,6 +622,9 @@ function updateMouse(e) {
   mouse.inside = true;
 }
 
+/** The pointer as tools of features get it: sheet coordinates, also snapped to the grid. */
+const at = (event) => ({ x: mouse.x, y: mouse.y, gx: G.snap(mouse.x), gy: G.snap(mouse.y), event });
+
 function resizeGrip() {
   if (state.selection.size !== 1) return null;
   const hit = find([...state.selection][0]);
@@ -638,6 +643,7 @@ function onPointerDown(e) {
     return;
   }
   if (e.button !== 0) return;
+  if (toolPointer('down', at(e))) { canvas.setPointerCapture(e.pointerId); return requestDraw(); }
   const tool = state.tool;
   if (tool === 'wire' || tool === 'bus') { wireClick(e.detail >= 2); requestDraw(); return; }
   if (tool === 'place') return placeClick();
@@ -672,6 +678,7 @@ function onPointerMove(e) {
   updateMouse(e);
   emit('pointer', mouse);
   if (!drag) {
+    toolPointer('move', at(e));
     if (state.tool === 'select') canvas.style.cursor = resizeGrip() ? 'nwse-resize' : spaceDown ? 'grab' : 'default';
     if (state.tool !== 'select' || draft) requestDraw();
     return;
@@ -713,7 +720,7 @@ function onPointerMove(e) {
 }
 
 function onPointerUp(e) {
-  if (!drag) return;
+  if (!drag) return void (toolPointer('up', at(e)) && requestDraw());
   const d = drag;
   drag = null;
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -787,8 +794,6 @@ export function escape() {
   select([]);
 }
 
-const TOOL_KEYS = { v: 'select', w: 'wire', b: 'bus', l: 'label', s: 'block', q: 'flag', t: 'text' };
-
 function onKeyDown(e) {
   if (state.mode !== 'schematic') return;
   const el = document.activeElement;
@@ -797,7 +802,8 @@ function onKeyDown(e) {
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   let handled = true;
-  if (mod) {
+  if (toolPress(e)) requestDraw();
+  else if (mod) {
     if (k === 'z') (e.shiftKey ? redo : undo)();
     else if (k === 'y') redo();
     else if (k === 'c') copySelection();
@@ -826,7 +832,7 @@ function onKeyDown(e) {
   else if (k === '+' || k === '=') zoomBy(1.25);
   else if (k === '-') zoomBy(0.8);
   else if (k === '/' && draft) { draft.first = draft.first === 'v' ? 'h' : 'v'; requestDraw(); }
-  else if (TOOL_KEYS[k]) { draft = null; setTool(TOOL_KEYS[k], k === 'l' ? { kind: 'local' } : {}); }
+  else if (toolKey(k)) draft = null;
   else handled = false;
   if (handled) e.preventDefault();
 }

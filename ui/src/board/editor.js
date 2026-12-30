@@ -4,6 +4,7 @@ import {
   state, on, emit, mutate, beginGesture, touch, endGesture, cancelGesture, inGesture, uid, findBoard, selectBoard,
   setBoardTool, undo, redo,
 } from '../store.js';
+import { toolKey, toolPointer, toolPress } from '../shell.js';
 import { toast } from '../ui.js';
 import * as M from './model.js';
 import { renderBoard } from './render.js';
@@ -539,6 +540,9 @@ function moveTo(x, y) {
   touch();
 }
 
+/** The pointer as tools of features get it: board coordinates in mm, also snapped to the grid. */
+const at = (event) => { const [gx, gy] = gridPoint(); return { x: mouse.x, y: mouse.y, gx, gy, event }; };
+
 function onPointerDown(e) {
   if (!active()) return;
   canvas.focus();
@@ -561,6 +565,7 @@ function onPointerDown(e) {
   if (tool === 'route') return draft ? routeClick() : startRoute();
   if (tool === 'via') return placeVia();
   if (tool === 'outline' || tool === 'zone') return polyClick();
+  if (toolPointer('down', at(e))) return requestBoardDraw();
 
   const handle = handleAt(mouse.x, mouse.y);
   if (handle) {
@@ -615,6 +620,7 @@ function onPointerMove(e) {
     for (const i of idx) drag.pts[i] = [M.tidy(drag.orig[i][0] + dx), M.tidy(drag.orig[i][1] + dy)];
     touch();
   } else if (!drag) {
+    toolPointer('move', at(e));
     emit('status', describeAt(mouse.x, mouse.y));
   }
   requestBoardDraw();
@@ -623,6 +629,7 @@ function onPointerMove(e) {
 function onPointerUp(e) {
   if (!active()) return;
   updateMouse(e);
+  if (!drag) toolPointer('up', at(e));
   if (drag?.type === 'pan') canvas.style.cursor = pcb().tool === 'select' ? 'default' : 'crosshair';
   else if (drag?.type === 'move' || drag?.type === 'handle') { if (drag.started) endGesture(); }
   else if (drag?.type === 'band') {
@@ -699,8 +706,6 @@ export function escapeBoard() {
   selectBoard([]);
 }
 
-const TOOL_KEYS = { v: 'select', w: 'route', i: 'via', o: 'outline', z: 'zone' };
-
 function onKeyDown(e) {
   if (!active()) return;
   const el = document.activeElement;
@@ -710,7 +715,8 @@ function onKeyDown(e) {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const g = pcb().grid;
   let handled = true;
-  if (mod) {
+  if (toolPress(e)) requestBoardDraw();
+  else if (mod) {
     if (k === 'z') { draft = null; poly = null; (e.shiftKey ? redo : undo)(); }
     else if (k === 'y') redo();
     else if (k === 'a') selectAllBoard();
@@ -744,7 +750,7 @@ function onKeyDown(e) {
       const n = M.bottomLayer() + 1;
       setLayer((pcb().layer + (k === 'PageDown' ? 1 : n - 1)) % n);
     }
-  } else if (TOOL_KEYS[k]) { draft = null; poly = null; setBoardTool(TOOL_KEYS[k]); }
+  } else if (toolKey(k)) { draft = null; poly = null; }
   else handled = false;
   if (handled) e.preventDefault();
 }

@@ -2,6 +2,7 @@
 // side panels. The editors fill in what is theirs.
 
 import { h, icon, hydrateIcons } from '../ui.js';
+import * as platform from '../platform.js';
 import { Surface } from './surface.js';
 
 const styles = document.createElement('link');
@@ -77,8 +78,8 @@ export function createFrame(spec) {
   surface.on('placed', drawPosition);
   el.name.addEventListener('change', () => surface.edit((d) => { d.name = el.name.value.trim(); }));
 
-  function close(force = false) {
-    if (!force && surface.dirty && !window.confirm('Close without saving your changes?')) return;
+  async function close(force = false) {
+    if (!force && surface.dirty && !await platform.confirm('Close without saving your changes?')) return;
     dialog.close();
   }
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });

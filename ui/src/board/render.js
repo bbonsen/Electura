@@ -1,6 +1,7 @@
 // Canvas renderer for the board and for footprint previews.
 
 import { state } from '../store.js';
+import { drawOverlays } from '../shell.js';
 import { FONT } from '../render.js';
 import * as M from './model.js';
 import { lineWidth, pasteWindows } from './pads.js';
@@ -274,6 +275,9 @@ export function renderBoard(canvas, overlay = {}) {
     }
     ctx.globalAlpha = 1;
   }
+
+  // What features have to show: over the copper, under the names and the connections still to make.
+  drawOverlays('board', ctx, { ...v, px, width: w, height: h, layer: active, layerVisible: (i) => !hidden('cu' + i), colors });
 
   // Component drawings and names.
   silk('top');

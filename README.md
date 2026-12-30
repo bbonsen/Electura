@@ -58,7 +58,7 @@ Gerber output, a 3D view.
 
 ## Run it
 
-You need [Rust](https://rustup.rs) with the `wasm32-unknown-unknown` target and Node.js 18 or newer.
+You need [Rust](https://rustup.rs) with the `wasm32-unknown-unknown` target and Node.js 22 or newer.
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -102,6 +102,8 @@ footprints, so the Board tab can make a board from it right away.
 | `Q` | No-connect flag | `Esc` | Step back |
 | `T` | Note | `/` | Flip the wire corner |
 
+`Ctrl+Shift+P` (`⌘⇧P` on a Mac) finds every command by name.
+
 On the board (`F1` schematic, `F2` board):
 
 | Key | Does | Key | Does |
@@ -126,7 +128,8 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |
 | `crates/electura-app` | Desktop shell (Tauri 2) |
-| `ui/` | The interface: plain ES modules and a canvas, no build step |
+| `ui/` | The interface: plain ES modules and a canvas, no build step. New features go in `ui/src/features/` |
+| `hosts.json` | The hosts the app may reach |
 
 ## Part data from LCSC
 

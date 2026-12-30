@@ -1,0 +1,86 @@
+//! The model fields agreed in ARCHITECTURE.md, section 4: they survive opening and saving, and a
+//! project that does not use them does not mention them.
+
+use electura_core::{erc, Project};
+use serde_json::{json, Value};
+
+/// Every agreed field, set to something other than its default.
+fn full() -> Value {
+    json!({
+        "format": "electura-project", "version": 1, "name": "Fields", "root": "s1",
+        "sheets": [{
+            "id": "s1", "name": "Main", "wires": [], "labels": [], "blocks": [], "flags": [], "texts": [],
+            "parts": [{
+                "id": "p1", "symbol": "x:U", "x": 0.0, "y": 0.0, "rot": 0, "mirror": false, "unit": 1, "ref": "U1", "value": "",
+                "props": { "power": "0.5", "rth": "40", "current": "0.12" }
+            }]
+        }],
+        "symbols": {}, "footprints": {},
+        "meta": { "repository": "owner/name", "fab": "jlcpcb" },
+        "layouts": [{ "id": "l1", "board": {
+            "name": "Small", "outline": [],
+            "stackup": { "copper": [{ "name": "Top", "thicknessUm": 35.0 }], "thickness": 0.8 },
+            "rules": {
+                "clearance": 0.2, "trackWidth": 0.25, "minTrackWidth": 0.15, "viaDiameter": 0.6, "viaDrill": 0.3, "minDrill": 0.3,
+                "minAnnularRing": 0.13, "edgeClearance": 0.3, "componentClearance": 0.25
+            },
+            "components": [], "tracks": [], "vias": [], "zones": []
+        } }],
+        "configurations": [{ "id": "g1", "name": "Full" }, { "id": "g2", "name": "Small, no U1", "layout": "l1", "fitted": { "/|p1": false } }],
+        "board": {
+            "name": "Large", "omitted": ["/|p1"],
+            "outline": [[0.0, 0.0], [50.0, 0.0], [50.0, 40.0], [0.0, 40.0]],
+            "cutouts": [[[10.0, 10.0], [20.0, 10.0], [20.0, 20.0]]],
+            "keepouts": [{ "id": "k1", "layers": [0, 1], "outline": [[1.0, 1.0], [5.0, 1.0], [5.0, 5.0]], "tracks": true, "vias": true, "copper": true, "components": true }],
+            "drawings": [
+                { "id": "d1", "layer": "silk-top", "width": 0.2, "t": "line", "pts": [[1.0, 1.0], [2.0, 2.0]] },
+                { "id": "d2", "layer": "silk-bottom", "t": "text", "x": 3.0, "y": 4.0, "text": "Rev A", "size": 1.5, "anchor": "start" }
+            ],
+            "stackup": { "copper": [{ "name": "Top", "thicknessUm": 35.0 }, { "name": "Bottom", "thicknessUm": 35.0 }], "thickness": 1.6 },
+            "rules": {
+                "clearance": 0.2, "trackWidth": 0.25, "minTrackWidth": 0.15, "viaDiameter": 0.6, "viaDrill": 0.3, "minDrill": 0.3,
+                "minAnnularRing": 0.13, "edgeClearance": 0.3, "componentClearance": 0.25,
+                "holeClearance": 0.25, "silkClearance": 0.1,
+                "pairs": [{ "name": "USB", "nets": ["D+", "D-"], "width": 0.2, "gap": 0.15 }],
+                "lengths": [{ "nets": ["CLK", "DATA"], "target": 42.0, "tolerance": 0.5 }, { "nets": ["A", "B"], "tolerance": 1.0 }]
+            },
+            "components": [{ "ref": "H1", "footprint": "x:Hole", "x": 3.0, "y": 3.0, "rot": 0.0, "side": "top", "free": true }],
+            "tracks": [{ "id": "t1", "net": "CLK", "layer": 0, "width": 0.25, "pts": [[1.0, 1.0], [2.0, 1.0]], "auto": true }],
+            "vias": [{ "id": "v1", "net": "CLK", "x": 2.0, "y": 1.0, "diameter": 0.6, "drill": 0.3, "from": 0, "to": 1, "auto": true }],
+            "zones": [{
+                "id": "z1", "net": "GND", "layer": 1, "outline": [[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]],
+                "clearance": 0.3, "priority": 2, "thermal": { "gap": 0.25, "bridge": 0.4 }, "locked": true
+            }]
+        }
+    })
+}
+
+#[test]
+fn every_agreed_field_is_kept_when_a_file_is_opened_and_saved() {
+    let file = full();
+    let project: Project = serde_json::from_value(file.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&project).unwrap(), file);
+    let _ = erc::check(&project); // and does not get in the way of anything
+}
+
+#[test]
+fn fields_that_are_not_used_stay_out_of_the_file() {
+    let agreed = ["cutouts", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted"];
+    // A file from before the fields existed.
+    let mut old = full();
+    fn strip(v: &mut Value, keys: &[&str]) {
+        match v {
+            Value::Object(o) => {
+                o.retain(|k, _| !keys.contains(&k.as_str()));
+                o.values_mut().for_each(|v| strip(v, keys));
+            }
+            Value::Array(a) => a.iter_mut().for_each(|v| strip(v, keys)),
+            _ => {}
+        }
+    }
+    strip(&mut old, &agreed);
+    old["board"]["zones"][0].as_object_mut().unwrap().remove("clearance");
+    old["board"].as_object_mut().unwrap().remove("name");
+    let project: Project = serde_json::from_value(old.clone()).expect("older files keep opening");
+    assert_eq!(serde_json::to_value(&project).unwrap(), old, "and are saved without the new fields");
+}

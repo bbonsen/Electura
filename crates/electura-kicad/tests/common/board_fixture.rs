@@ -219,7 +219,7 @@ pub fn routed_project(name: &str, footprints: &[Footprint], copper_layers: usize
                 rot: *rot,
                 side: *side,
                 locked: pi % 4 == 1,
-                source: String::new(),
+                ..Default::default()
             });
         }
         y += cell;
@@ -283,13 +283,13 @@ pub fn routed_project(name: &str, footprints: &[Footprint], copper_layers: usize
             // Inner layer to a via half way, then on the top layer to the test point. Every
             // second via is blind: it stops at the inner layer.
             let via_to = if through.is_multiple_of(2) { layer } else { bottom };
-            board.tracks.push(Track { id: format!("t{n}"), net: key.clone(), layer, width: TRACK, pts: vec![start, mid], locked: false });
-            board.tracks.push(Track { id: format!("t{}", n + 1), net: key.clone(), layer: 0, width: TRACK, pts: vec![mid, end], locked: false });
-            board.vias.push(Via { id: format!("v{}", board.vias.len() + 1), net: key.clone(), x: mid[0], y: mid[1], diameter: 0.6, drill: 0.3, from: 0, to: via_to, locked: n.is_multiple_of(3) });
+            board.tracks.push(Track { id: format!("t{n}"), net: key.clone(), layer, width: TRACK, pts: vec![start, mid], ..Default::default() });
+            board.tracks.push(Track { id: format!("t{}", n + 1), net: key.clone(), layer: 0, width: TRACK, pts: vec![mid, end], ..Default::default() });
+            board.vias.push(Via { id: format!("v{}", board.vias.len() + 1), net: key.clone(), x: mid[0], y: mid[1], diameter: 0.6, drill: 0.3, from: 0, to: via_to, locked: n.is_multiple_of(3), ..Default::default() });
             obstacles.push(Obstacle::Round { a: mid, b: mid, r: 0.3 });
         } else {
             // Two segments, so that the track is a polyline.
-            board.tracks.push(Track { id: format!("t{n}"), net: key.clone(), layer, width: TRACK, pts: vec![start, mid, end], locked: n.is_multiple_of(5) });
+            board.tracks.push(Track { id: format!("t{n}"), net: key.clone(), layer, width: TRACK, pts: vec![start, mid, end], locked: n.is_multiple_of(5), ..Default::default() });
         }
         obstacles.push(Obstacle::Round { a: start, b: end, r: TRACK / 2.0 });
         obstacles.push(Obstacle::Round { a: end, b: end, r: 0.4 });
@@ -303,7 +303,7 @@ pub fn routed_project(name: &str, footprints: &[Footprint], copper_layers: usize
             rot: if on_bottom { 45.0 } else { 0.0 },
             side: if on_bottom { BoardSide::Bottom } else { BoardSide::Top },
             locked: false,
-            source: String::new(),
+            ..Default::default()
         });
         wanted.push((comp.reference.clone(), pad.number.clone(), key.clone()));
         wanted.push((reference, "1".into(), key));
@@ -323,9 +323,9 @@ pub fn routed_project(name: &str, footprints: &[Footprint], copper_layers: usize
         board.components.push(BoardComponent { reference: reference.clone(), footprint: tp.id.clone(), x: zx + 2.5, y: 6.5 + dy, ..Default::default() });
         wanted.push((reference, "1".into(), "POUR".into()));
     }
-    board.zones.push(Zone { id: "z1".into(), net: "POUR".into(), layer: 0, outline: vec![[zx, 4.0], [zx + 5.0, 4.0], [zx + 5.0, 15.0], [zx + 2.0, 15.0], [zx, 13.0]] });
+    board.zones.push(Zone { id: "z1".into(), net: "POUR".into(), layer: 0, outline: vec![[zx, 4.0], [zx + 5.0, 4.0], [zx + 5.0, 15.0], [zx + 2.0, 15.0], [zx, 13.0]], ..Default::default() });
     if copper_layers > 2 {
-        board.zones.push(Zone { id: "z2".into(), net: "POUR".into(), layer: 1, outline: vec![[zx, 17.0], [zx + 5.0, 17.0], [zx + 5.0, 21.0], [zx, 21.0]] });
+        board.zones.push(Zone { id: "z2".into(), net: "POUR".into(), layer: 1, outline: vec![[zx, 17.0], [zx + 5.0, 17.0], [zx + 5.0, 21.0], [zx, 21.0]], ..Default::default() });
     }
 
     // The outline: everything with room to spare, one corner cut off so it has no symmetry.

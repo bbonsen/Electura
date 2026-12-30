@@ -1,7 +1,15 @@
-// What differs between the desktop app (Tauri) and a browser: files and cross-origin HTTP.
+// What differs between the desktop app (Tauri) and a browser: questions, files and cross-origin HTTP.
 
 const tauri = window.__TAURI__?.core;
 export const isDesktop = !!tauri;
+
+/**
+ * Ask a yes-or-no question; await the answer. Use this and never window.confirm: in the desktop app
+ * that returns a promise, which counts as yes before the user has said anything.
+ */
+export async function confirm(message) {
+  return tauri ? await tauri.invoke('confirm', { message }) : window.confirm(message);
+}
 
 /** Ask for a file and return { name, path, text } or null. `ext` is a list like ['electura']. */
 export async function openTextFile(description, ext) {

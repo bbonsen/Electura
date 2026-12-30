@@ -96,8 +96,17 @@ pub struct Component {
     pub symbol: String,
     pub description: String,
     pub props: BTreeMap<String, String>,
+    /// Not fitted: by the part's own mark, or by the configuration the project is resolved for.
     pub dnp: bool,
     pub units: Vec<ComponentUnit>,
+}
+
+impl Component {
+    /// The keys [`BoardComponent::source`] may have for this component, one per unit. The first is
+    /// the one new entries are made with.
+    pub fn sources(&self) -> Vec<String> {
+        self.units.iter().map(|u| format!("{}|{}", u.path, u.part)).collect()
+    }
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -1073,6 +1082,10 @@ pub fn analyze(project: &Project) -> Analysis {
     let mut components: Vec<Component> = components.into_values().collect();
     for c in components.iter_mut() {
         c.units.sort_by(|a, b| a.unit.cmp(&b.unit).then(a.path.cmp(&b.path)));
+        // The configuration has the last word; any unit may be the one it names the component by.
+        if let Some(fitted) = c.sources().iter().find_map(|s| project.fitting.get(s)) {
+            c.dnp = !fitted;
+        }
     }
     components.sort_by(|a, b| natural_cmp(&a.reference, &b.reference));
 
