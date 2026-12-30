@@ -35,6 +35,7 @@ Known limits, each with the package that removes it:
 | No symbol that marks a net as supplied | `B1` |
 | KiCad import drops alternate body styles; only single footprint files, not folders | `B2` |
 | A component or footprint of your own can be changed but not deleted from the library | `B2` |
+| One layout per project, and one choice of what is fitted | `A4` |
 
 ---
 
@@ -46,7 +47,7 @@ Each stage ends with something a user can do from start to finish.
 |---|---|---|
 | **0 Foundation** | (nothing new; opens the way for parallel work) | `P0` |
 | **1 Order a board** | draw their own parts, pour ground planes, and send files to JLCPCB, PCBWay or Eurocircuits | `L1` `A1` `B1` `B2` `F1` |
-| **2 Let Electura do the work** | have the board placed and routed, keep what they lock, and ask the assistant | `A2` `C1` `C2` `D1` `D2` |
+| **2 Let Electura do the work** | have the board placed and routed, keep what they lock, keep several configurations of one design, and ask the assistant | `A2` `A4` `C1` `C2` `D1` `D2` |
 | **3 Know that it works** | see voltage drop and heat, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `C3` `D3` |
 | **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
 | **5 Release 1.0** | install a signed app that updates itself | `R1` |
@@ -64,7 +65,8 @@ they need is there.
  model ─┤                                                     ├── D3 datasheets
  commit │         ┌── D1 assistant ── D2 MCP server ──────────┘
         │         ├── A1 zones, holes, rules ──┬── A2 push-aside routing
-        │         │                            └── A3 3D view
+        │         │                            ├── A3 3D view
+        │         │                            └── A4 board configurations
         └── P0 ───┼── C1 placement ────────────┐
         founda-   ├── C2 autorouter ───────────┴── C3 both together
         tion      ├── S1 voltage drop ── S2 heat
@@ -80,7 +82,7 @@ they need is there.
 |---|---|---|
 | **0** | `P0`, `L1` | the footprint model is committed on `main` |
 | **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` | `P0` is merged |
-| **2** | `A2` `A3` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
+| **2** | `A2` `A3` `A4` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
 | **3** | `R1` | stage 1 at least is merged |
 
 **How many at once.** Twelve packages can run in wave 1; every result has to be reviewed and merged,
@@ -89,7 +91,7 @@ so three or four at a time is a sensible number. Suggested order:
 1. `P0` and `L1`
 2. `A1`, `F1`, `C1`, `D1` — the shortest way to stages 1 and 2
 3. `B1`, `B2`, `C2`, `S1`
-4. `A2`, `A3`, `D2`, `E1`, `C3`
+4. `A2`, `A4`, `A3`, `D2`, `E1`, `C3`
 5. the rest
 
 ---
@@ -141,6 +143,7 @@ first implementation. Their shape stays; what is behind them gets better.
 | Jobs: `trait Job { step(budget) -> Progress; cancel(keep) }` in `core::job`, commands `job.*` | complete, with a counting example job | – | `C1` `C2` `C3` `S1` `S2` |
 | Proposal `{title, summary, project, changes}` and the panel that shows it | complete | – | `A1` `C1` `C2` `C3` `D1` `D3` |
 | `shell.register({menu, tools, panels, dialogs, overlays, commands, shortcuts})` | complete; today's features use it | – | every package with an interface |
+| `core::config::resolve(&Project, config) -> Project` and `store`; the optional argument `config` of every command that reads the board or the parts list | complete, tested with a second layout and a part that is fitted in one configuration only | interface: `A4` | `A4` `C1` `C2` `F1` `S1` `S2` |
 | Overlay: `draw(ctx, view)` between the copper and the ratsnest | complete | – | `A3` `C1` `C2` `S1` `S2` |
 | `hosts.json`: hosts the app may reach, read by the desktop shell and the development server | today's two hosts | each adds its own | `B3` `D1` `E1` |
 
@@ -185,7 +188,7 @@ algorithms.
 
 Opens the shared files, so that the other packages do not meet in them. Changes nothing a user sees.
 
-* **Owns** all shared files of section 4, `ui/src/shell.js`, `electura-core/src/{job,pour}.rs`,
+* **Owns** all shared files of section 4, `ui/src/shell.js`, `electura-core/src/{job,pour,config}.rs`,
   `.github/`, `hosts.json`.
 * **Builds**
   * `electura-api`: one module per area with its own list of commands; `lib.rs` only collects them.
@@ -193,7 +196,8 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
   * `ui/src/shell.js` with the registry; menu, tools and panels of today moved onto it. Styles per
     folder, loaded by the feature.
   * All model fields of ARCHITECTURE §4 as optional fields, kept when a file is opened and saved.
-  * Jobs, a web worker that runs them, the proposal panel, the first `pour`, `hosts.json`.
+  * Jobs, a web worker that runs them, the proposal panel, the first `pour`, `core::config`,
+    `hosts.json`.
   * Tests in Node for interface logic (`npm test` runs both), and a CI file with tests and clippy on
     three systems.
 * **Done when** the interface behaves as before; the table of contracts exists with a test each; a
@@ -242,6 +246,21 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 * **Done when** the view matches the board on both sides, turns smoothly, and components that collide
   in height can be seen.
 
+### A4 · Board configurations — size M · needs `A1`
+
+* **Owns** `ui/src/features/configurations/`, `electura-core/src/config.rs` after `P0`; one agreed
+  change to `board.sync` in `board.rs`, merged first.
+* **Builds** a configuration picker that both the schematic and the board follow; adding a layout,
+  empty or as a copy of another; a table of components against configurations; leaving a component
+  out of a layout; bringing every layout in step with the schematic; parts not fitted in the chosen
+  configuration shown as such on sheet and board; `config.*` commands and `--config` in the CLI.
+* **Rules** a component that is left out gives no open connections; one that is missing from a layout
+  without having been left out is reported.
+* **Done when** the example has two layouts of different size and a third configuration that shares a
+  layout but leaves four parts unfitted; each layout checks clean on its own; the two that share a
+  layout have the same copper and different parts lists; a part added to the schematic reaches both
+  layouts; a project from before this package opens and saves unchanged.
+
 ### B1 · Schematic finishing — size M
 
 * **Owns** `ui/src/{editor,render,geom}.js`, `ui/src/panels/{inspector,sidebar}.js`,
@@ -255,7 +274,8 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 
 * **Owns** `electura-kicad`.
 * **Builds** all agreed model fields in both directions (zones, cut-outs, keep-outs, drawings, pairs);
-  whole footprint folders; project files with net classes and rules; alternate body styles.
+  whole footprint folders; project files with net classes and rules; alternate body styles; KiCad
+  10's variants as configurations, and a further layout as a board file of its own.
 * **Done when** KiCad's template boards survive import and export with the same findings in KiCad's
   own check.
 
@@ -334,7 +354,8 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 * **Owns** `electura-fab`, `electura-core/src/bom.rs`, `ui/src/features/fab/`.
 * **Builds** Gerber X2, Excellon, IPC-D-356, pick-and-place; presets for JLCPCB, PCBWay, Eurocircuits and
   generic, each with its rules; one archive; a preview that reads the written files; a check before
-  export (open connections, errors, parts without an order number).
+  export (open connections, errors, parts without an order number); export of one configuration or of
+  all, with the name of the configuration in the file names.
 * **Done when** the files of three boards, one with four layers, show the same copper as KiCad's plots
   of the same boards, compared with a reader that shares no code with the writer, and the archives
   pass the online viewers of the three manufacturers.
@@ -387,6 +408,7 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | Where the repository lives (GitHub owner, name, public or private) | CI in `P0`, `R1` |
 | How to treat the licence notice on EasyEDA / LCSC part data | `B3`, `R1` |
 | Which part services besides LCSC come first | `B3` |
+| Whether a configuration may also change a component's value or part number (now: no) | `A4` |
 | Signing accounts for macOS and Windows | `R1` |
 
 ---

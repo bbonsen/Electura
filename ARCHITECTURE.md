@@ -79,7 +79,20 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Text and drawings on the silkscreen | ○ | `A1` |
 | 3D view of the board with its components | ○ | `A3` |
 
-### 2.5 Automatic placement and routing
+### 2.5 Board configurations
+
+One schematic, several products. A configuration has a name, uses one layout, and says which
+components are fitted.
+
+| Feature | State | Package |
+|---|---|---|
+| Several layouts of the same schematic, each with its own outline, layers, placement and routing | ○ | `A4` |
+| Components fitted or not fitted per configuration; the same layout can serve several | ○ | `A4` |
+| Leaving a component out of one layout altogether, without a finding about it | ○ | `A4` |
+| A table of all components against all configurations, to set and compare them | ○ | `A4` |
+| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once | ○ | `A4` `F1` |
+
+### 2.6 Automatic placement and routing
 
 | Feature | State | Package |
 |---|---|---|
@@ -91,7 +104,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Moves unlocked components a little when that makes a route possible | ○ | `C3` |
 | Shows the result as a proposal: accept, accept in part, or reject; one undo step | ○ | `C1` `C2` |
 
-### 2.6 Checks
+### 2.7 Checks
 
 | Feature | State | Package |
 |---|---|---|
@@ -99,7 +112,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | The same for zones, cut-outs, keep-outs, holes, silkscreen over pads | ○ | `A1` |
 | Rule sets per board house and service level | ○ | `F1` |
 
-### 2.7 Fabrication
+### 2.8 Fabrication
 
 | Feature | State | Package |
 |---|---|---|
@@ -109,7 +122,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic | ○ | `F1` |
 | Preview of the generated files, read back from the files themselves | ○ | `F1` |
 
-### 2.8 Analysis
+### 2.9 Analysis
 
 | Feature | State | Package |
 |---|---|---|
@@ -117,7 +130,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Heat from copper losses and from components; temperature across the board | ○ | `S2` |
 | Findings in words: "+5V loses 180 mV between J1 and U3; widen this track" | ○ | `S1` `S2` |
 
-### 2.9 Assistant
+### 2.10 Assistant
 
 | Feature | State | Package |
 |---|---|---|
@@ -127,7 +140,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | The same tools for outside agents over the Model Context Protocol | ○ | `D2` |
 | Symbol and footprint from a datasheet | ○ | `D3` |
 
-### 2.10 Working with others and with other tools
+### 2.11 Working with others and with other tools
 
 | Feature | State | Package |
 |---|---|---|
@@ -137,7 +150,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Altium: schematic, board, library | ○ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
-### 2.11 Not planned
+### 2.12 Not planned
 
 Circuit simulation (SPICE), electromagnetic field simulation, real-time editing by several people
 at once, and an Electura cloud service. They are left out on purpose, so that the parts above get
@@ -248,6 +261,9 @@ not wait for each other. `P0` adds all of them; the package named here gives the
 | `BoardComponent.free: true` | not from the schematic (mounting hole, logo); `board.sync` keeps it | `A1` |
 | `Zone.clearance?`, `Zone.priority`, `Zone.thermal: {gap, bridge}`, `Zone.locked` | how a zone is poured | `A1` |
 | `Track.auto`, `Via.auto: true` | made by the autorouter, which may replace it; cleared when a person edits it | `C2` |
+| `Project.layouts: [{id, board}]` | further layouts of the same schematic; `Project.board` stays the first one | `A4` |
+| `Project.configurations: [{id, name, layout?, fitted}]` | `layout` is an id from `layouts`, left out for the first one; `fitted: {source: bool}` holds only what differs from `Part.dnp` | `A4` |
+| `Board.name?`, `Board.omitted: [source]` | name of a layout; schematic components it leaves out on purpose | `A4` |
 | `DesignRules.pairs: [{name, nets: [p, n], width, gap}]` | differential pairs | `A2` |
 | `DesignRules.lengths: [{nets, target?, tolerance}]` | nets to match in length | `A2` |
 | `DesignRules.holeClearance`, `DesignRules.silkClearance` | further minimum distances | `A1` |
@@ -257,6 +273,26 @@ not wait for each other. `P0` adds all of them; the package named here gives the
 
 The poured copper of a zone is **not** stored in the file: it follows from the rest of the board
 and is computed by `board.pour`.
+
+### Layouts and configurations
+
+* A **layout** is a board: outline, layers, rules, placement, copper. A **configuration** is a layout
+  plus the choice of what is fitted. A project without configurations has one layout, and `Part.dnp`
+  decides what is fitted, as today.
+* The schematic, and with it every net and reference, is the same in all of them. Values and part
+  numbers do not differ per configuration.
+* **Not fitted** and **left out** are different things. A component that is not fitted keeps its pads
+  and tracks and is only missing from the parts list and the pick-and-place file. A component that is
+  left out (`Board.omitted`) has no footprint on that layout; `board.sync` does not add it, and its
+  pins do not count as open connections there.
+* `source` is the key a board component already has (sheet instance and part), so a sheet that is used
+  twice can have a part fitted in one use and not in the other.
+* `core::config::resolve(project, configuration)` returns the project with the chosen layout as its
+  `board` and the fitting applied; `core::config::store` puts a changed layout back in its place.
+  Commands take an optional `config`, and `electura-api` resolves it before it calls a feature crate.
+  Checks, placement, routing, fabrication and analysis therefore need to know one board only.
+* A change to the schematic concerns every layout. Each is brought in step on its own, and the
+  interface shows which ones are behind.
 
 ### Board conventions
 
@@ -319,7 +355,7 @@ the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads t
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `config.*` `A4`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs (planned, `P0`)
@@ -373,6 +409,7 @@ over it and never lose the place you were at.
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
 | `board/` | the board: model, drawing, editor, panels, footprint chooser |
+| `features/configurations/` | configuration picker and table, layouts (planned, `A4`) |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
 | `features/<name>/` | each later feature in a folder of its own, registered with the shell (planned, `P0`) |
