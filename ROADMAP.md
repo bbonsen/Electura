@@ -150,7 +150,7 @@ first implementation. Their shape stays; what is behind them gets better.
 | Jobs: `trait Job { step(budget) -> Progress; cancel(keep) }` in `core::job`, commands `job.*` | complete, with a counting example job | – | `C1` `C2` `C3` `S1` `S2` |
 | Proposal `{title, summary, project, changes}` and the panel that shows it | complete | – | `A1` `C1` `C2` `C3` `D1` `D3` |
 | `shell.register({menu, tools, panels, dialogs, overlays, commands, shortcuts})` | complete; today's features use it | – | every package with an interface |
-| `core::config::resolve(&Project, config) -> Project` and `store`; the optional argument `config` of every command that reads the board or the parts list | complete, tested with a second layout and a part that is fitted in one configuration only | interface: `A4` | `A4` `C1` `C2` `F1` `S1` `S2` |
+| `core::config::resolve(&Project, config) -> Result<Project, String>` and `store(original, config, changed) -> Result<Project, String>`; an unknown configuration is an error; the optional argument `config` of every command that reads the board or the parts list | complete, tested with a second layout and a part that is fitted in one configuration only | interface: `A4` | `A4` `C1` `C2` `F1` `S1` `S2` |
 | Overlay: `draw(ctx, view)` between the copper and the ratsnest | complete | – | `A3` `C1` `C2` `S1` `S2` |
 | `hosts.json`: hosts the app may reach, read by the desktop shell and the development server | today's two hosts | each adds its own | `B3` `D1` `E1` |
 
@@ -425,5 +425,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | Package | State | Branch |
 |---|---|---|
 | `L1` Library editors, with the footprint model | done, on `main` | `footprint-editor` |
-| `P0` Foundation | committed, not merged; CI not run yet | `claude/p0-foundation-f37ee6` |
+| `P0` Foundation | done, on `main`; CI not run yet | `claude/p0-foundation-f37ee6` |
 | all others | open | – |
