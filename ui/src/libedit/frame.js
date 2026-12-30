@@ -2,6 +2,7 @@
 // side panels. The editors fill in what is theirs.
 
 import { h, icon, hydrateIcons } from '../ui.js';
+import { nextFrame } from '../frame.js';
 import * as platform from '../platform.js';
 import { Surface } from './surface.js';
 
@@ -54,10 +55,10 @@ export function createFrame(spec) {
     el.options.replaceChildren(...(spec.options?.(surface.tool) || []));
   };
   // A field that commits because its panel is being redrawn would commit into the next selection.
-  let queued = 0;
+  let queued = null;
   const drawPanels = () => {
-    cancelAnimationFrame(queued);
-    queued = 0;
+    queued?.();
+    queued = null;
     if (!dialog.open) return;
     const scroll = [el.left.scrollTop, el.right.scrollTop];
     spec.drawLeft(el.left);
@@ -67,7 +68,7 @@ export function createFrame(spec) {
     el.redo.disabled = !surface.redoStack.length;
     if (document.activeElement !== el.name) el.name.value = surface.doc.name || '';
   };
-  const panels = () => { queued ||= requestAnimationFrame(drawPanels); };
+  const panels = () => { queued ||= nextFrame(drawPanels); };
   surface.on('tool', drawTools);
   for (const evt of ['change', 'selection', 'tool']) surface.on(evt, panels);
   const drawPosition = () => {
@@ -110,7 +111,7 @@ export function createFrame(spec) {
       el.name.value = doc.name || '';
       surface.fit();
       drawPanels(); // at once: a click must not meet the lists of the drawing before
-      requestAnimationFrame(() => { surface.fit(); if (doc.name) canvas.focus(); else el.name.focus(); });
+      nextFrame(() => { surface.fit(); if (doc.name) canvas.focus(); else el.name.focus(); });
     },
   };
 }

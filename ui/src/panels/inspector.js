@@ -1,6 +1,7 @@
 // The inspector: properties of whatever is selected.
 
 import { register } from '../shell.js';
+import { nextFrame } from '../frame.js';
 import { h, icon } from '../ui.js';
 import {
   state, on, selected, mutate, find, currentSheet, symbolOf, refOf, setRef, sheetById, goTo, renamePort, usesOf,
@@ -22,7 +23,7 @@ let pending = false;
 function schedule() {
   if (pending) return;
   pending = true;
-  requestAnimationFrame(() => {
+  nextFrame(() => {
     pending = false;
     if (!root) return;
     // Never rebuild under the user's cursor while they type.
@@ -75,7 +76,7 @@ function partView(part) {
     if (v) p.props[key] = v; else delete p.props[key];
   });
   const canvas = h('canvas', { class: 'preview' });
-  requestAnimationFrame(() => renderPreview(canvas, sym, part.unit));
+  nextFrame(() => renderPreview(canvas, sym, part.unit));
   const out = [
     h('div', {}, h('h3', {}, sym?.power ? part.value || sym.name : ref + unitSuffix(sym, part.unit)),
       h('div', { class: 'sub' }, sym ? [sym.name, sym.description].filter(Boolean).join(' — ') : `Missing symbol ${part.symbol}`)),
@@ -115,7 +116,7 @@ function partView(part) {
     onBoard ? act('Show on board', 'enter', () => {
       setMode('board');
       selectBoard(['c:' + ref]);
-      requestAnimationFrame(() => centerOnBoard(onBoard.x, onBoard.y, 0));
+      nextFrame(() => centerOnBoard(onBoard.x, onBoard.y, 0));
     }) : null));
   return out;
 }
@@ -292,7 +293,7 @@ function draw() {
 
 /** Put the cursor in a field of the inspector (used when a part is double-clicked). */
 export function focusField(key) {
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  nextFrame(() => nextFrame(() => {
     const input = root.querySelector(`[data-focus="${key}"]`);
     if (input) { input.focus(); input.select(); }
   }));

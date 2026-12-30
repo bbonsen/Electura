@@ -3,6 +3,7 @@
 
 import { register, entries, openDialog } from '../shell.js';
 import { h, icon, toast } from '../ui.js';
+import { nextFrame } from '../frame.js';
 import { state, on, emit, mutate, findBoard, selectBoard, setMode, goTo, select } from '../store.js';
 import * as M from './model.js';
 import { layerColor, colors, renderFootprintPreview } from './render.js';
@@ -262,7 +263,7 @@ function componentView(key, c) {
   const sc = M.schematicComponent(c.ref);
   const fp = M.footprintOf(c);
   const canvas = h('canvas', { class: 'preview' });
-  requestAnimationFrame(() => renderFootprintPreview(canvas, fp));
+  nextFrame(() => renderFootprintPreview(canvas, fp));
   const nets = M.placedPads().filter((p) => p.comp === c);
   return [
     h('div', {}, h('h3', {}, c.ref, c.locked ? h('span', { class: 'lock', title: 'Locked' }, icon('lock')) : null),
@@ -580,7 +581,7 @@ function drawChooser() {
       h('span', { class: 'spacer' }),
       h('button', { class: 'primary', disabled: !fp, onclick: use }, 'Use this footprint')),
   );
-  requestAnimationFrame(() => renderFootprintPreview(canvas, fp));
+  nextFrame(() => renderFootprintPreview(canvas, fp));
 }
 
 // ---- set-up ----------------------------------------------------------------------------------------

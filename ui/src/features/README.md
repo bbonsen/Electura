@@ -34,6 +34,9 @@ Events for `on` are listed in `store.js`.
 Ask with `await confirm('…?')` from `platform.js`, never with `window.confirm`: in the desktop app that
 one counts as yes before the user has answered.
 
+Put off drawing with `nextFrame(fn)` from `frame.js`, not with `requestAnimationFrame`: a window that is
+covered gets no frames, and would show the old drawing until it is uncovered.
+
 ## Long work and changes to the design
 
 ```js

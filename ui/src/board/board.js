@@ -3,6 +3,7 @@
 
 import { call } from '../core.js';
 import { state, on, emit, mutate, inGesture, selectBoard } from '../store.js';
+import { nextFrame } from '../frame.js';
 import * as lib from '../library.js';
 import { toast, fail } from '../ui.js';
 import * as M from './model.js';
@@ -85,7 +86,7 @@ export function updateFromSchematic({ quiet = false } = {}) {
         p.footprints = res.project.footprints || {};
       });
       if (r.added.length) selectBoard(r.added.map((ref) => 'c:' + ref));
-      if (first) requestAnimationFrame(fitBoard);
+      if (first) nextFrame(fitBoard);
     }
     if (!quiet) {
       const notes = syncNotes(r);
@@ -216,16 +217,19 @@ export function setLayerCount(n) {
   emit('layers');
 }
 
+/** Fit once per project; after that the view is the user's. */
+function fitOnce() {
+  if (state.mode !== 'board' || state.pcb.fitted) return;
+  state.pcb.fitted = true;
+  nextFrame(fitBoard);
+}
+
 export function initBoard() {
   on('analysis', scheduleBoardCheck);
   on('mode', () => {
     if (state.mode !== 'board') return;
     runBoardCheck();
-    // Fit once per project; after that the view is the user's.
-    if (!state.pcb.fitted) {
-      state.pcb.fitted = true;
-      requestAnimationFrame(fitBoard);
-    }
+    fitOnce();
   });
-  on('project', () => generated.clear());
+  on('project', () => { generated.clear(); fitOnce(); });
 }

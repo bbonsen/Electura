@@ -14,6 +14,7 @@ export class El {
   constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), childNodes: [], parentNode: null, className: '', dataset: {}, style: {}, attributes: {}, listeners: {}, nodeType: 1, value: '' }); }
   get classList() { return new ClassList(this); }
   get children() { return this.childNodes.filter((n) => n instanceof El); }
+  get parentElement() { return this.parentNode; }
   get isConnected() { return this === document.body || !!this.parentNode?.isConnected; }
   get id() { return this.attributes.id || ''; }
   set id(v) { this.attributes.id = v; }
@@ -41,8 +42,8 @@ export class El {
   contains(x) { return x === this || this.all().includes(x); }
   scrollIntoView() {}
   focus() {}
-  /** Enough of a canvas for measuring text. */
-  getContext() { return { measureText: (t) => ({ width: String(t).length }) }; }
+  /** A canvas that measures text and takes every drawing call without painting. */
+  getContext() { return new Proxy({ measureText: (t) => ({ width: String(t).length }) }, { get: (own, key) => own[key] ?? (() => {}) }); }
   showModal() { this.open = true; }
   close() { this.open = false; this.dispatch('close'); }
 }
@@ -69,8 +70,9 @@ export function installPage() {
     addEventListener() {}, removeEventListener() {},
   };
   globalThis.window = globalThis.window || { addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); }, devicePixelRatio: 1 };
-  // Nothing is painted here.
+  // No frame ever comes, as in a window that is covered.
   globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
   // Style sheets count as loaded as soon as they are in the page.
   const append = head.append.bind(head);
   head.append = (...links) => { append(...links); for (const l of links) setTimeout(() => l.onload?.()); };

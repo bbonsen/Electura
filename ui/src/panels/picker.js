@@ -1,6 +1,7 @@
 // The component picker: search the library, or search LCSC parts online, preview, place.
 
 import { register } from '../shell.js';
+import { nextFrame } from '../frame.js';
 import { h, toast, fail } from '../ui.js';
 import { call } from '../core.js';
 import { fetchJson, openTextFiles } from '../platform.js';
@@ -175,7 +176,7 @@ function renderDetail() {
         title: sym.id.startsWith('user:') ? '' : 'Make your own version of this component', onclick: () => { dialog.close(); onNew(sym); },
       }, sym.id.startsWith('user:') ? 'Edit…' : 'Edit a copy…') : null),
   );
-  requestAnimationFrame(() => renderPreview(canvas, sym));
+  nextFrame(() => renderPreview(canvas, sym));
 }
 
 function placeCurrent() {

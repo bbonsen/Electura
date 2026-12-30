@@ -14,6 +14,7 @@
 //   drawSelected(ctx, item, key, px), drawGhost(ctx, surface, x, y, px)
 //   colors() -> { bg, grid, select, axis }
 
+import { nextFrame } from '../frame.js';
 import { arcThrough, joinBoxes } from './shapes.js';
 import { tidy } from '../board/pads.js';
 
@@ -144,7 +145,8 @@ export class Surface {
 
   redraw() {
     if (this.frame) return;
-    this.frame = requestAnimationFrame(() => { this.frame = 0; this.paint(); });
+    this.frame = true;
+    nextFrame(() => { this.frame = false; this.paint(); });
   }
   toDoc(e) {
     const r = this.canvas.getBoundingClientRect();

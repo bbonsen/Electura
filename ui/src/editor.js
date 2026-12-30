@@ -6,6 +6,7 @@ import {
   KINDS, renamePort, pathKey,
 } from './store.js';
 import { toolKey, toolPointer, toolPress, drawOverlays } from './shell.js';
+import { nextFrame } from './frame.js';
 import * as G from './geom.js';
 import { render, labelBox, drawLabel, drawPart, partColors, theme, textWidth } from './render.js';
 
@@ -19,22 +20,29 @@ let drag = null;
 let draft = null;
 let spaceDown = false;
 let clipboard = null;
-let frame = 0;
+let drawQueued = false;
 
 const view = () => state.view;
 export const toWorld = (sx, sy) => [sx / view().k + view().x, sy / view().k + view().y];
 export const toScreen = (x, y) => [(x - view().x) * view().k, (y - view().y) * view().k];
 
 export function requestDraw() {
-  if (frame) return;
-  frame = requestAnimationFrame(() => {
-    frame = 0;
+  if (drawQueued || !canvas) return;
+  drawQueued = true;
+  nextFrame(() => {
+    drawQueued = false;
     render(canvas, drawOverlay);
   });
 }
 
 // ---------------------------------------------------------------------------------------------
 // View
+
+/** Size of the drawing area. The canvas itself has none while the board is in front. */
+function size() {
+  const { clientWidth: w, clientHeight: h } = canvas.parentElement;
+  return { w, h };
+}
 
 function zoomAt(sx, sy, factor) {
   const v = view();
@@ -78,7 +86,7 @@ function sheetBox(sheet) {
 
 /** Show the whole sheet. */
 export function fitView() {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const { w, h } = size();
   const b = sheetBox(currentSheet());
   const v = view();
   if (!b) {
@@ -101,8 +109,9 @@ export function fitView() {
 export function centerOn(x, y, minZoom = 3) {
   const v = view();
   v.k = Math.max(v.k, minZoom);
-  v.x = x - canvas.clientWidth / v.k / 2;
-  v.y = y - canvas.clientHeight / v.k / 2;
+  const { w, h } = size();
+  v.x = x - w / v.k / 2;
+  v.y = y - h / v.k / 2;
   requestDraw();
   emit('view');
 }

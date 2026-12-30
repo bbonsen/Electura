@@ -6,6 +6,7 @@ import {
 } from '../store.js';
 import { toolKey, toolPointer, toolPress } from '../shell.js';
 import { toast } from '../ui.js';
+import { nextFrame } from '../frame.js';
 import * as M from './model.js';
 import { renderBoard } from './render.js';
 
@@ -29,7 +30,7 @@ const px = () => 1 / view().k;
 export function requestBoardDraw() {
   if (drawQueued || !canvas) return;
   drawQueued = true;
-  requestAnimationFrame(() => {
+  nextFrame(() => {
     drawQueued = false;
     if (active()) draw();
   });

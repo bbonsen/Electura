@@ -1,6 +1,7 @@
 // "New component": describe a part by its pin table and get a tidy box symbol for it.
 
 import { register } from '../shell.js';
+import { nextFrame } from '../frame.js';
 import { h, fail } from '../ui.js';
 import { call } from '../core.js';
 import * as lib from '../library.js';
@@ -208,7 +209,7 @@ function build(editing) {
       h('button', { class: 'primary', onclick: save }, editing ? 'Save' : 'Save and place')),
   );
   renderPins();
-  requestAnimationFrame(preview);
+  nextFrame(preview);
 }
 
 async function save() {

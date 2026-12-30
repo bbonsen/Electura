@@ -3,7 +3,7 @@
 import { register } from './shell.js';
 import { call } from './core.js';
 import * as platform from './platform.js';
-import { state, on, setProject, blankProject, serialize } from './store.js';
+import { state, on, setProject, setMode, blankProject, serialize } from './store.js';
 import { fitView } from './editor.js';
 import { toast, fail } from './ui.js';
 
@@ -68,6 +68,7 @@ async function importKicadSchematic() {
   const res = call('import.kicadSchematic', { files });
   setProject(res.project);
   state.dirty = true;
+  setMode('schematic');
   fitView();
   toast(res.warnings.length ? `Imported with ${res.warnings.length} notes: ${res.warnings.slice(0, 2).join(' ')}` : 'KiCad schematic imported.');
   if (res.warnings.length) console.warn('KiCad import notes:', res.warnings);
