@@ -8,6 +8,7 @@
 //! linear    solving the equations
 //! capacity  how well copper conducts, and how much current is sensible
 //! report    what tracks and vias carry, findings in words, the assumptions
+//! thermal   heat: from the losses of all nets and the parts through the board into the air
 //! ```
 //!
 //! [`analyse`] does all of it; [`Analyser`] is the same as a job that can be stopped. The result has
@@ -23,6 +24,7 @@ mod linear;
 mod mesh;
 mod network;
 mod report;
+mod thermal;
 
 use electura_core::board::{copper_items, placed_pads, PlacedPad};
 use electura_core::clip::{Piece, Point};
@@ -38,6 +40,7 @@ use serde_json::Value;
 pub use capacity::{area_for_current, barrel_area, barrel_resistance, current_for_rise, sheet_resistance, CONDUCTIVITY, PER_KELVIN};
 pub use feeds::{assign, feeds, is_ground, Assignment, Feed, Feeds, Kind, Problem};
 pub use report::{Carrier, Drop, Finding, Heat, LayerLoss, LoadResult, SourceResult};
+pub use thermal::{assign_heat, heat, heat_parts, Cooling, HeatAnalyser, HeatAnalysis, HeatOptions, HeatParts, Warmth};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]

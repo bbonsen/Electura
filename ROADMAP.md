@@ -470,6 +470,7 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
 | `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane; a second run closes it, with tracks down to the board minimum | `claude/c2-autoroute-fa8b5d` |
+| `S2` Heat | done, on `main`; a TO-252 on published boards comes out within 20 % on eleven of twelve, a measured SOT-223 40 to 80 % too warm, as heat leaving through the housing is not modelled; not yet tried in the desktop app | `claude/s2-heat-7adf81` |
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
 | `S3` Functional safety: FMEDA | done; formulas and limits compared with public descriptions only, not with the text of the standards; no published example with numbers was found for IEC 61508, so that part is worked out by hand in the tests | `main` |
@@ -477,5 +478,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `A3` 3D view | done, on `main`; not yet tried in the desktop app, nor the STEP file in a mechanical program (KiCad reads it) | `claude/a3-view3d-b1ad08` |
 | `A2` Interactive routing | done, on `main`; not yet tried in the desktop app | `claude/a2-routing-2a738a` |
 | `D2` MCP server | done, on `main`; tried with a scripted client only, a program of others still to try | `claude/d2-mcp-5bd1e5` |
-| `C3` Placement and routing together | done, on its branch; completes two boards that `C2` leaves open however often it runs: the fine-pitch one with its tracks at full width (minimum width = track width), and the amplifier on one copper layer. Not yet tried in the desktop app | `claude/c3-autoboard-f3632a` |
+| `C3` Placement and routing together | done, on `main`; completes two boards that `C2` leaves open however often it runs: the fine-pitch one with its tracks at full width (minimum width = track width), and the amplifier on one copper layer. Not yet tried in the desktop app | `claude/c3-autoboard-f3632a` |
 | all others | open | – |

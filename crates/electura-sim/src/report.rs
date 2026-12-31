@@ -381,14 +381,14 @@ pub(crate) fn with_unit(value: f64, unit: &str) -> String {
 }
 
 /// Three digits that count, without zeros at the end.
-fn digits(v: f64) -> String {
+pub(crate) fn digits(v: f64) -> String {
     let size = v.abs();
     let places = if size >= 99.95 { 0 } else if size >= 9.995 { 1 } else { 2 };
     let text = format!("{v:.places$}");
     if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text }
 }
 
-fn mm(v: f64) -> String {
+pub(crate) fn mm(v: f64) -> String {
     format!("{} mm", (v * 100.0).round() / 100.0)
 }
 

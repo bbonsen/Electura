@@ -1,4 +1,4 @@
-//! What the copper does to the current in it.
+//! What the copper does to the current in it, and how warm the board gets.
 
 use crate::args::{pretty, print_issues, write, Args, Outcome};
 use crate::Verb;
@@ -13,6 +13,10 @@ pub const VERBS: &[Verb] = &[Verb {
         ("<project> <net> [--config name] [-o file]", "Voltage drop, currents and loss on a net; -o writes all of it as JSON"),
     ],
     run: sim,
+}, Verb {
+    name: "heat",
+    usage: &[("<project> [air] [--upright] [--config name] [-o file]", "Temperature of the board and its parts (properties 'power' in W and 'rth' in K/W) in still air of so many °C, 25 if not given; -o writes all of it as JSON")],
+    run: heat,
 }];
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -52,13 +56,37 @@ fn sim(args: &Args) -> Outcome {
         println!("load    {:20} {left}", format!("{} pad {}", text(l, "ref"), text(l, "pin")));
     }
     println!("loss in the copper: {:.2} mW\n", number(&r, "power") * 1e3);
-    let of = |s: &str| list(&r, "findings").filter(|f| f["severity"] == s).count();
+    finish(args, &r)
+}
+
+/// Findings, assumptions, and all of it into a file when one is given.
+fn finish(args: &Args, r: &Value) -> Outcome {
+    let of = |s: &str| list(r, "findings").filter(|f| f["severity"] == s).count();
     let report = json!({ "issues": r["findings"], "errors": of("error"), "warnings": of("warning") });
     let code = print_issues(&report, 18, |_| String::new(), "");
     println!("\nThis rests on:");
-    list(&r, "assumptions").filter_map(Value::as_str).for_each(|a| println!("- {a}"));
+    list(r, "assumptions").filter_map(Value::as_str).for_each(|a| println!("- {a}"));
     if let Some(path) = &args.output {
-        write(path, &pretty(&r)?)?;
+        write(path, &pretty(r)?)?;
     }
     Ok(code)
+}
+
+fn heat(args: &Args) -> Outcome {
+    let air = args.positional.get(1).map(|t| t.parse::<f64>().map_err(|_| format!("'{t}' is not a temperature in °C"))).transpose()?;
+    let cooling = if args.has("--upright") { "upright" } else { "flat" };
+    let r = run_job("sim.heat", &args.request(json!({ "air": air, "cooling": cooling }))?, |_| {})?;
+    if let Some(why) = r["failed"].as_str() {
+        return Err(why.to_string());
+    }
+    for p in list(&r, "parts") {
+        let inside = p["inside"].as_f64().map_or(String::new(), |t| format!("  inside {t:.1} °C"));
+        println!("part  {:20} {:.3} W  board {:.1} °C{inside}", text(p, "ref"), number(p, "power"), number(p, "board"));
+    }
+    for n in list(&r, "nets") {
+        let drop = n["drop"]["volts"].as_f64().map_or(String::new(), |v| format!("  drop {:.1} mV, cold {:.1} mV", v.abs() * 1e3, number(n, "coldDrop").abs() * 1e3));
+        println!("net   {:20} {:.3} W{drop}", text(n, "net"), number(n, "power"));
+    }
+    println!("board: at most {:.1} °C, {:.1} °C on average\n", number(&r["hottest"], "temperature"), number(&r, "mean"));
+    finish(args, &r)
 }

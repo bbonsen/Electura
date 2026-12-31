@@ -2,29 +2,29 @@
 // The map over the board is in map.js, the work is done by crates/electura-sim.
 
 import { register, style, refresh, showPanel } from '../../shell.js';
-import { state, on, configuration, replaceProject, findBoard, selectBoard } from '../../store.js';
+import { state, on, replaceProject, findBoard } from '../../store.js';
 import { h, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
 import { runJob } from '../../jobs.js';
-import { centerOnBoard, setLayer } from '../../board/editor.js';
+import { setLayer } from '../../board/editor.js';
 import * as M from '../../board/model.js';
-import { drawLegend, drawMap, setQuantity, setStale, showResult, shownLayers, shownQuantity, watchPointer } from './map.js';
-import { QUANTITIES } from './field.js';
+import { drawLegend, drawMap, leaveMap, setQuantity, setStale, showMap, shownLayers, shownQuantity, takeMap, watchPointer } from './map.js';
+import { QUANTITIES, voltageMap } from './volts.js';
 import { digits, readNumber, withUnit } from './scale.js';
+import { assumptionsView, basis, findingsView, foldedIn, later, link, natural, numberField, refill, segment, staleView, table, tellTwins } from './widgets.js';
+import { heatFeature } from './heat.js';
 
 style(new URL('./analysis.css', import.meta.url));
 
 const DEFAULTS = { temperature: 25, rise: 10, plating: 20, drop: 5, fineness: 1 };
 const now = { open: false, net: null, options: { ...DEFAULTS }, more: false, running: false, error: null, result: null, basis: null, stale: false };
-/** What is folded out, by name: redrawing the panel must not fold it in. */
-const unfolded = new Set();
+const folded = foldedIn(new Set());
 /** Counts the projects opened, to know a result that came too late. */
 let opened = 0;
 let panel = null;
 
 // ---- the net and its parts ------------------------------------------------------------------------------
 
-const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 let known = { rev: -1, all: null };
 /** Sources and loads of all nets. */
 function feeds() {
@@ -70,7 +70,7 @@ export function assign(part, kind, value, pins = null) {
     if (JSON.stringify(project) === JSON.stringify(state.project)) return draw();
     now.error = null;
     replaceProject(project);
-    if (twins.length) toast(`${twins.join(', ')} ${twins.length === 1 ? 'uses' : 'use'} the same sheet as ${part} and ${twins.length === 1 ? 'changes' : 'change'} with it.`);
+    tellTwins(part, twins);
   } catch (err) {
     fail(err);
     draw();
@@ -78,9 +78,6 @@ export function assign(part, kind, value, pins = null) {
 }
 
 // ---- calculating ----------------------------------------------------------------------------------------
-
-/** All that a result depends on. */
-const basis = () => { const { board, sheets, symbols, footprints } = state.project; return JSON.stringify([board, sheets, symbols, footprints, configuration()?.fitted]); };
 
 export async function calculate() {
   if (now.running) return;
@@ -94,7 +91,7 @@ export async function calculate() {
     if (result.failed) throw new Error(result.failed);
     Object.assign(now, { result, basis: from });
     const quantity = shownQuantity();
-    showResult(result);
+    showMap(voltageMap(result));
     setQuantity(quantity);
     checkStale();
     if (!shownLayers().includes(state.pcb.layer) && shownLayers().length) setLayer(shownLayers()[0]);
@@ -108,7 +105,7 @@ export async function calculate() {
 
 function forget() {
   Object.assign(now, { result: null, basis: null, stale: false, error: null });
-  showResult(null);
+  showMap(null, 'analysis');
 }
 
 function checkStale() {
@@ -126,6 +123,7 @@ function open() {
   if (!M.board()?.components.length) return toast('There are no components on the board yet. Update the board from the schematic first.');
   if (!M.netNames().length) return toast('There are no nets yet: connect the parts in the schematic first.');
   if (!now.open || !now.net) now.net = likelyNet();
+  takeMap('analysis', close);
   now.open = true;
   refresh();
   showPanel('analysis');
@@ -133,23 +131,12 @@ function open() {
 
 function close() {
   now.open = false;
+  leaveMap('analysis');
   forget();
   refresh();
 }
 
-function goTo({ x, y, layer = null, items = [] }) {
-  if (layer !== null) setLayer(layer);
-  const there = items.filter((k) => findBoard(k));
-  if (there.length) selectBoard(there);
-  if (x != null) centerOnBoard(x, y);
-}
-
 // ---- the panel ------------------------------------------------------------------------------------------
-
-const segment = (label, options, value, pick) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
-  options.map(([v, text]) => h('button', { class: v === value ? 'active' : '', 'aria-pressed': String(v === value), dataset: { key: `${label}:${v}` }, onclick: () => pick(v) }, text)));
-
-const folded = (name, summary, ...body) => h('details', { open: unfolded.has(name), ontoggle: (e) => { if (e.target.open) unfolded.add(name); else unfolded.delete(name); } }, h('summary', {}, summary), ...body);
 
 function netView() {
   const fed = new Set(feeds().feeds.map((f) => f.net));
@@ -203,12 +190,7 @@ function partsView() {
 }
 
 function optionsView() {
-  const field = (key, label, unit, min, max, title) => h('div', { class: 'field', title }, h('label', {}, label), h('div', { class: 'inline' },
-    h('input', { type: 'number', min, max, step: 'any', value: String(now.options[key]), 'aria-label': label, dataset: { key }, onchange: (e) => {
-      const v = Number(e.target.value);
-      if (e.target.value === '' || !(v >= min && v <= max)) { toast(`${label}: from ${min} to ${max} ${unit}.`, 'error'); e.target.value = String(now.options[key]); return; }
-      now.options[key] = v;
-    } }), h('span', { class: 'muted' }, unit)));
+  const field = (...what) => numberField(now.options, ...what);
   return folded('options', 'Assumed values', h('div', { class: 'fields' },
     field('temperature', 'Copper is at', '°C', -60, 200, 'Temperature of all copper'),
     field('rise', 'May warm by', 'K', 1, 200, 'How much warmer than the air tracks and vias may get'),
@@ -217,35 +199,24 @@ function optionsView() {
     h('div', { class: 'field' }, h('label', {}, 'Mesh'), segment('Mesh', [[1, 'Normal'], [2, 'Finer']], now.options.fineness, (v) => { now.options.fineness = v; draw(); }))));
 }
 
-function table(head, rows) {
-  return h('div', { class: 'analysis-scroll' }, h('table', { class: 'analysis-table' }, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))))));
-}
-
 function resultView(r) {
-  const severe = { error: 'Error', warning: 'Warning', info: 'Note' };
-  const link = (text, place) => h('button', { title: 'Show it on the board', onclick: () => goTo(place) }, text);
   const what = (c) => (c.kind === 'track' ? `Track ${digits(c.width)} mm, ${M.layerName(c.layer)}` : c.kind === 'via' ? `Via ${digits(c.width)} mm` : `Pin of ${c.item.slice(2)}`);
   const busiest = r.carriers.filter((c) => c.current != null).sort((a, b) => b.current / b.limit - a.current / a.limit).slice(0, 30);
   const reached = r.loads.filter((l) => l.drop != null).sort((a, b) => Math.abs(b.drop) - Math.abs(a.drop));
   return [
     h('section', {},
-      now.stale ? h('div', { class: 'analysis-stale' }, 'The design has changed since this was calculated.') : null,
+      now.stale ? staleView() : null,
       r.drop ? h('div', { class: 'analysis-headline' }, withUnit(Math.abs(r.drop.volts), 'V'), ' ', h('small', {}, `${r.drop.percent != null ? `${digits(r.drop.percent)} % ` : ''}${r.drop.volts < 0 ? 'above the source' : 'lost'}`)) : h('div', { class: 'analysis-error' }, 'No load is connected to a source.'),
       r.drop ? h('p', {}, `At most, from ${r.drop.from} to ${r.drop.to}. ${withUnit(r.power, 'W')} turns into heat in the copper.`) : null),
     h('section', {},
       segment('Map', Object.entries(QUANTITIES).map(([k, q]) => [k, q.label]), shownQuantity(), (q) => { setQuantity(q); draw(); }),
       shownLayers().length > 1 ? segment('Layer', shownLayers().map((l) => [l, M.layerName(l)]), state.pcb.layer, setLayer) : null),
-    h('section', {}, h('h3', {}, 'Findings'),
-      r.findings.map((f) => {
-        const place = f.x != null || f.items.length;
-        return h(place ? 'button' : 'div', { class: 'analysis-finding', title: place ? 'Show it on the board' : null, onclick: place ? () => goTo(f) : null },
-          h('span', { class: 'dot ' + f.severity, role: 'img', 'aria-label': severe[f.severity] }), h('span', {}, f.message));
-      })),
+    findingsView(r),
     h('section', {},
       folded('loads', `Loads (${reached.length})`, table(['Load', 'Draws', 'Gets', 'Loss'], reached.map((l) => [link(`${l.ref} pad ${l.pin}`, { ...l, items: ['c:' + l.ref] }), withUnit(l.current, 'A'), `${l.voltage.toFixed(3)} V`, withUnit(l.drop, 'V')]))),
       busiest.length ? folded('carriers', 'Tracks and vias that carry most', table(['', 'Carries', 'Sensible', 'Loss'], busiest.map((c) => [
         link(what(c), { ...c, items: [c.item] }), h('span', { class: c.current > c.limit * 1.005 ? 'over' : '' }, withUnit(c.current, 'A'), c.current > c.limit * 1.005 ? ' ▲' : ''), withUnit(c.limit, 'A'), withUnit(c.power, 'W')]))) : null),
-    h('section', {}, h('h3', {}, 'What this rests on'), h('ul', {}, r.assumptions.map((a) => h('li', {}, a)))),
+    assumptionsView(r),
   ];
 }
 
@@ -259,9 +230,7 @@ function draw(el = panel) {
     forget();
     if (!now.net) return void el.replaceChildren(h('p', {}, 'There are no nets.'));
   }
-  const focused = el.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  const scrolled = el.querySelector('.analysis-parts')?.scrollTop;
-  el.replaceChildren(...[
+  refill(el, [
     h('section', {}, netView()),
     partsView(),
     optionsView(),
@@ -270,15 +239,10 @@ function draw(el = panel) {
       h('button', { class: 'outline', onclick: close }, 'Close')),
     now.error ? h('div', { class: 'analysis-error', role: 'alert' }, now.error) : null,
     ...(now.result ? resultView(now.result) : []),
-  ].filter(Boolean));
-  if (scrolled) el.querySelector('.analysis-parts').scrollTop = scrolled;
-  if (focused) [...el.querySelectorAll('[data-key]')].find((x) => x.dataset.key === focused)?.focus();
+  ]);
 }
 
-/** After the browser has moved on to the next field, so that the focus can be put back there. */
-const later = (fn) => setTimeout(fn);
-
-on('project', () => { opened++; now.net = null; now.open = false; now.more = false; forget(); refresh(); });
+on('project', () => { opened++; now.net = null; now.open = false; now.more = false; leaveMap('analysis'); forget(); refresh(); });
 // The result of one layout says nothing about another.
 on('config', ({ layout }) => { if (layout) { opened++; forget(); } });
 on('change', () => { if (now.result) checkStale(); });
@@ -292,3 +256,4 @@ register({
   panels: [{ id: 'analysis', side: 'right', title: 'Voltage drop', mode: 'board', order: 5, when: () => now.open, on: ['change', 'analysis', 'layers'], draw }],
   overlays: [{ id: 'analysis', mode: 'board', title: 'Voltage drop', when: () => now.open && !!now.result, draw: drawMap }],
 });
+register(heatFeature);

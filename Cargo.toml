@@ -35,3 +35,7 @@ lto = true
 # A step of the pointer has to be done within 16 ms.
 [profile.release.package.electura-route]
 opt-level = 3
+
+# Solving equations takes minutes in the tests without it.
+[profile.dev.package.electura-sim]
+opt-level = 2

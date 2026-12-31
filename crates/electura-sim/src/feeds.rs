@@ -33,7 +33,7 @@ impl Kind {
         }
     }
 
-    fn unit(self) -> char {
+    pub(crate) fn unit(self) -> char {
         match self {
             Kind::Source => 'V',
             Kind::Load => 'A',
@@ -90,16 +90,17 @@ fn number(text: &str, unit: char) -> Option<f64> {
 }
 
 /// The entries of a property: pins, or none for the supply net of the part, and a value.
-type Entries = Vec<(Option<Vec<String>>, f64)>;
+pub(crate) type Entries = Vec<(Option<Vec<String>>, f64)>;
 
-fn parse(text: &str, kind: Kind) -> Result<Entries, String> {
+/// Read a property that names pins and values; `unit` may stand behind a value.
+pub(crate) fn parse(text: &str, unit: char) -> Result<Entries, String> {
     let mut out = Vec::new();
     for entry in text.split(';').map(str::trim).filter(|e| !e.is_empty()) {
         let (pins, value) = match entry.rsplit_once('=') {
             Some((pins, value)) => (Some(pins.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect::<Vec<_>>()), value),
             None => (None, entry),
         };
-        let value = number(value, kind.unit()).ok_or_else(|| format!("'{entry}' is not a number"))?;
+        let value = number(value, unit).ok_or_else(|| format!("'{entry}' is not a number"))?;
         if pins.as_ref().is_some_and(Vec::is_empty) {
             return Err(format!("'{entry}' names no pin"));
         }
@@ -108,7 +109,7 @@ fn parse(text: &str, kind: Kind) -> Result<Entries, String> {
     Ok(out)
 }
 
-fn write(entries: &Entries) -> String {
+pub(crate) fn write(entries: &Entries) -> String {
     let one = |(pins, value): &(Option<Vec<String>>, f64)| match pins {
         Some(p) => format!("{}={value}", p.join(",")),
         None => value.to_string(),
@@ -162,7 +163,7 @@ fn of_component(c: &Component, pins: &Pins, out: &mut Feeds) {
     for kind in [Kind::Source, Kind::Load] {
         let Some(text) = c.props.get(kind.property()).filter(|t| !t.trim().is_empty()) else { continue };
         let mut problem = |why: String| out.problems.push(Problem { reference: c.reference.clone(), message: format!("The property '{}' of {} is '{text}', but {why}.", kind.property(), c.reference) });
-        let entries = match parse(text, kind) {
+        let entries = match parse(text, kind.unit()) {
             Ok(e) => e,
             Err(why) => {
                 problem(why);
@@ -246,13 +247,13 @@ pub fn assign(project: &mut Project, netlist: &Netlist, a: &Assignment) -> Resul
     if chosen.is_empty() {
         return Err(format!("{} has no pin on {}.", a.reference, a.net));
     }
-    let mut changed: Vec<(Kind, String)> = Vec::new();
+    let mut changed: Vec<(&str, String)> = Vec::new();
     for kind in [Kind::Source, Kind::Load] {
         let old = component.props.get(kind.property()).map_or("", String::as_str);
         let usual = all.usual(&a.reference, kind).ok();
         let mut entries: Entries = Vec::new();
         // What cannot be read is replaced: it did nothing.
-        for (pins, value) in parse(old, kind).unwrap_or_default() {
+        for (pins, value) in parse(old, kind.unit()).unwrap_or_default() {
             let pins = match (pins, &usual) {
                 (Some(p), _) => p,
                 (None, Some((_, list))) => list.clone(),
@@ -274,25 +275,31 @@ pub fn assign(project: &mut Project, netlist: &Netlist, a: &Assignment) -> Resul
         }
         let new = write(&entries);
         if new != old {
-            changed.push((kind, new));
+            changed.push((kind.property(), new));
         }
     }
+    Ok(set_properties(project, netlist, component, &changed))
+}
+
+/// Write properties into the part a component stands for; an empty text takes one away. Returns the
+/// references of the other components that share the part.
+pub(crate) fn set_properties(project: &mut Project, netlist: &Netlist, component: &Component, changed: &[(&str, String)]) -> Vec<String> {
     let mut twins = Vec::new();
     for unit in &component.units {
         let Some(part) = project.sheet_mut(&unit.sheet).and_then(|s| s.parts.iter_mut().find(|p| p.id == unit.part)) else { continue };
-        for (kind, text) in &changed {
+        for (key, text) in changed {
             match text.as_str() {
                 // The symbol may have a value of its own, which an empty one hides.
-                "" if !part.props.contains_key(kind.property()) => drop(part.props.insert(kind.property().into(), String::new())),
-                "" => drop(part.props.remove(kind.property())),
-                _ => drop(part.props.insert(kind.property().into(), text.clone())),
+                "" if !part.props.contains_key(*key) => drop(part.props.insert(key.to_string(), String::new())),
+                "" => drop(part.props.remove(*key)),
+                _ => drop(part.props.insert(key.to_string(), text.clone())),
             }
         }
-        let shares = |c: &&Component| c.reference != a.reference && c.units.iter().any(|u| (&u.sheet, &u.part) == (&unit.sheet, &unit.part));
+        let shares = |c: &&Component| c.reference != component.reference && c.units.iter().any(|u| (&u.sheet, &u.part) == (&unit.sheet, &unit.part));
         twins.extend(netlist.components.iter().filter(shares).map(|c| c.reference.clone()));
     }
     twins.dedup();
-    Ok(twins)
+    twins
 }
 
 #[cfg(test)]
@@ -313,12 +320,12 @@ mod tests {
 
     #[test]
     fn a_property_says_which_pins() {
-        let entries = parse("3, 7=500mA; 12=0.1", Kind::Load).unwrap();
+        let entries = parse("3, 7=500mA; 12=0.1", 'A').unwrap();
         assert_eq!(entries, vec![(Some(vec!["3".into(), "7".into()]), 0.5), (Some(vec!["12".into()]), 0.1)]);
         assert_eq!(write(&entries), "3,7=0.5; 12=0.1");
-        assert_eq!(parse(&write(&entries), Kind::Load).unwrap(), entries);
-        assert_eq!(parse("5V", Kind::Source).unwrap(), vec![(None, 5.0)]);
-        assert!(parse("=5", Kind::Source).is_err() && parse("3=x", Kind::Source).is_err());
+        assert_eq!(parse(&write(&entries), 'A').unwrap(), entries);
+        assert_eq!(parse("5V", 'V').unwrap(), vec![(None, 5.0)]);
+        assert!(parse("=5", 'V').is_err() && parse("3=x", 'V').is_err());
     }
 
     #[test]
