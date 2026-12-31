@@ -339,9 +339,11 @@ pub(crate) struct Solver {
     rz: f64,
     first: f64,
     pub rounds: usize,
+    /// How small what is left has to get, as a part of what it was.
+    pub enough: f64,
 }
 
-/// How small what is left has to get, as a part of what it was.
+/// The usual [`Solver::enough`].
 const ENOUGH: f64 = 1e-8;
 const MOST_ROUNDS: usize = 2_000;
 
@@ -349,7 +351,7 @@ impl Solver {
     pub fn new(a: Matrix, b: Vec<f64>) -> Solver {
         let n = b.len();
         let grids = Grids { next: Some(a), ..Default::default() };
-        Solver { grids, ready: false, x: vec![0.0; n], r: b, p: vec![0.0; n], q: vec![0.0; n], rz: 0.0, first: 0.0, rounds: 0 }
+        Solver { grids, ready: false, x: vec![0.0; n], r: b, p: vec![0.0; n], q: vec![0.0; n], rz: 0.0, first: 0.0, rounds: 0, enough: ENOUGH }
     }
 
     /// `z` for the remainder `r`, in the first level.
@@ -373,7 +375,7 @@ impl Solver {
             }
             return 0.02 * self.grids.levels.len().min(10) as f64;
         }
-        if self.first.is_nan() || self.first <= 0.0 || self.rz <= self.first * ENOUGH * ENOUGH || self.rounds >= MOST_ROUNDS {
+        if self.first.is_nan() || self.first <= 0.0 || self.rz <= self.first * self.enough * self.enough || self.rounds >= MOST_ROUNDS {
             return 1.0;
         }
         self.rounds += 1;
