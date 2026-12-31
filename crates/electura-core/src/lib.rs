@@ -23,6 +23,7 @@ pub mod netlist;
 pub mod pour;
 pub mod proposal;
 pub mod renumber;
+pub mod safety;
 pub mod sexpr;
 
 pub use model::*;

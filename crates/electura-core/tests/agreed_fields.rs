@@ -17,6 +17,17 @@ fn full() -> Value {
         }],
         "symbols": {}, "footprints": {},
         "meta": { "repository": "owner/name", "fab": "jlcpcb" },
+        "safety": {
+            "standard": "iec61508",
+            "goals": [{ "id": "g1", "name": "Stops in time", "target": "2", "lowDemand": true, "element": "A", "architecture": "1oo2", "beta": 7.0, "betaDetected": 3.0 }],
+            "mission": { "environment": "fixed", "quality": "military", "lifetime": 20000.0, "proofTest": 4380.0, "repair": 24.0, "restoration": 12.0 },
+            "mechanisms": [{ "id": "m1", "name": "Watchdog", "coverage": 90.0, "latentCoverage": 60.0 }],
+            "parts": { "/|p1": {
+                "class": "ic-linear-100", "rate": 12.5, "basis": "own", "source": "Maker",
+                "modes": [{ "name": "No output", "share": 100.0, "effects": { "g1": { "kind": "violates", "mechanism": "m1", "reportedBy": "m1", "note": "Why", "suggested": true } } }],
+                "checked": { "value": "x", "mpn": "ABC", "footprint": "a:b" }
+            } }
+        },
         "layouts": [{ "id": "l1", "board": {
             "name": "Small", "outline": [],
             "stackup": { "copper": [{ "name": "Top", "thicknessUm": 35.0 }], "thickness": 0.8 },

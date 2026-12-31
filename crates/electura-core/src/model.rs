@@ -71,6 +71,9 @@ pub struct Project {
     /// `fab` (the board house chosen for it).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, String>,
+    /// The FMEDA of the project, for functional safety.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety: Option<crate::safety::Safety>,
 }
 
 fn default_format() -> String {
@@ -96,6 +99,7 @@ impl Project {
             configurations: Vec::new(),
             fitting: BTreeMap::new(),
             meta: BTreeMap::new(),
+            safety: None,
         }
     }
 
