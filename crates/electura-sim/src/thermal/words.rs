@@ -99,7 +99,7 @@ impl Facts<'_> {
             } else if c.vias < 5 && e.pads.iter().all(|n| self.pads_of(e).any(|p| p.number == *n && p.kind == PadKind::Smd)) {
                 " It has enough copper at its pads but hardly any vias in it: some close to the pads, to an area on another layer, would help.".to_string()
             } else {
-                " It has large areas of copper at its pads already: thicker copper, more vias right at the pads or less dissipation would help.".to_string()
+                " It has large areas of copper at its pads already: thicker copper, more vias right at the pads, a heat sink or less dissipation would help.".to_string()
             };
         } else if let Some(c) = self.carriers.iter().filter(|c| c.net == first.name && c.carrier.kind != "pad").max_by(|a, b| a.carrier.power.total_cmp(&b.carrier.power)) {
             let current = c.carrier.current.map_or(String::new(), |i| format!(" with {} in it", with_unit(i, "A")));
@@ -178,13 +178,14 @@ impl Facts<'_> {
         let hot: Vec<&PartResult> = self.parts.iter().filter(|p| p.inside.is_some_and(|t| t > o.part_limit)).collect();
         for p in hot.iter().take(MOST) {
             let (inside, rth) = (p.inside.expect("filtered"), p.rth.unwrap_or(0.0));
-            let own = rth * p.power;
+            let through = p.power - p.aside.unwrap_or(0.0);
+            let own = rth * through;
             let better = if own > p.board - self.air() {
                 "Most of that arises within the part: a package with a lower thermal resistance or less dissipation would help."
             } else {
                 "Most of that is the board beneath it: a cooler board would help."
             };
-            add(Severity::Warning, "part-hot", format!("Inside, {} reaches {} °C: {} °C at its pads and {} K from {} through {} K/W. The limit is set to {} °C. {better}", p.reference, degrees(inside), degrees(p.board), degrees(own), with_unit(p.power, "W"), digits(rth), digits(o.part_limit)), Some(([p.x, p.y], p.layer)), vec![format!("c:{}", p.reference)]);
+            add(Severity::Warning, "part-hot", format!("Inside, {} reaches {} °C: {} °C at its pads and {} K from {} through {} K/W. The limit is set to {} °C. {better}", p.reference, degrees(inside), degrees(p.board), degrees(own), with_unit(through, "W"), digits(rth), digits(o.part_limit)), Some(([p.x, p.y], p.layer)), vec![format!("c:{}", p.reference)]);
         }
         if hot.len() > MOST {
             add(Severity::Warning, "part-hot", format!("{} more parts are warmer inside than {} °C.", hot.len() - MOST, digits(o.part_limit)), None, hot[MOST..].iter().map(|p| format!("c:{}", p.reference)).collect());
@@ -242,7 +243,15 @@ impl Facts<'_> {
         let layers: Vec<String> = board.stackup.copper.iter().enumerate().map(|(i, l)| format!("{} {} µm", layer_name(board, i), digits(l.thickness_um))).collect();
         out.push(format!("Copper conducts {} W/(m K), the board material {} along and {} through the board; FR-4 has 0.81 and 0.29. Copper: {}, at equal distances in {} mm. Holes are plated with {} µm and not filled.", digits(COPPER), digits(o.along), digits(o.through), layers.join(", "), digits(board.stackup.thickness), digits(o.plating)));
         if w.given.parts.iter().any(|p| p.power > 0.0) {
-            out.push("All heat of a part goes into the board through its pads: through a pad much larger than the others and what is on its net, else through all by their area. Nothing leaves through the housing, other leads or a heat sink: a small part comes out warmer than it is.".into());
+            out.push("All heat of a part goes into the board through its pads: through a pad much larger than the others and what is on its net, else through all by their area. The board gives off heat as if it were bare, which stands for the tops of flat parts.".into());
+            let without: Vec<String> = w.given.parts.iter().filter(|p| p.power > 0.0 && p.rair.is_none()).map(|p| p.reference.clone()).collect();
+            if !without.is_empty() {
+                out.push(format!("No other way out is given for {}: with a heat sink, or standing up from the board, {} much too warm here until the resistance from chip to air is entered.", some(&without), if without.len() == 1 { "it comes out" } else { "they come out" }));
+            }
+        }
+        for p in w.given.parts.iter().filter(|p| p.rair.is_some()) {
+            let unknown = if p.rth.is_none() { " What lies between its chip and pads is not given and counts as nothing." } else { "" };
+            out.push(format!("{} also gives heat to the air past the board, through {} K/W as entered: housing or heat sink alone, whatever its temperature and however the air moves.{unknown}", p.reference, digits(p.rair.expect("filtered"))));
         }
         if self.parts.iter().any(|p| p.rth.is_some()) {
             out.push("Inside a part it is as warm as its pads plus dissipation times thermal resistance. That has to be the resistance from the chip to the pads or the case beneath; the one from the chip to the air has a board in it already.".into());

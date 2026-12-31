@@ -115,6 +115,16 @@ fn parts_and_copper_warm_the_board() {
     let more = heat(json!({ "project": both, "air": 40, "cooling": "upright" }));
     assert!(more["power"]["copper"].as_f64().unwrap() > 0.0 && more["nets"][0]["net"] == "+5V");
     assert!(more["mean"].as_f64() > r["mean"].as_f64());
+    // A heat sink takes most of it straight to the air.
+    let sink = warm(&p, "U1", json!({ "rair": 30 }));
+    assert_eq!(call("sim.heatParts", &json!({ "project": sink })).unwrap()["parts"][0]["rair"], 30.0);
+    let cooler = heat(json!({ "project": sink, "air": 40, "cooling": "upright" }));
+    let (aside, board) = (cooler["parts"][0]["aside"].as_f64().unwrap(), cooler["parts"][0]["board"].as_f64().unwrap());
+    assert!(aside > 0.1 && aside < 0.4 && cooler["power"]["aside"] == cooler["parts"][0]["aside"] && kelvin(&cooler) < kelvin(&r));
+    // The chip is as warm by the one way as by the other.
+    assert!((aside * 30.0 - (board - 40.0 + (0.4 - aside) * 20.0)).abs() < 1e-6);
+    assert!(part["aside"].is_null() && r["power"]["aside"] == 0.0);
+    assert_eq!(warm(&sink, "U1", json!({ "rair": 0 })), p);
     // Taken away again, the project is what it was; what is not named stays.
     assert_eq!(call("sim.heatParts", &json!({ "project": warm(&p, "U1", json!({ "power": 0 })) })).unwrap()["parts"][0]["rth"], 20.0);
     assert_eq!(warm(&p, "U1", json!({ "power": 0, "rth": 0 })), call("board.sync", &json!({ "project": plain })).unwrap()["project"]);

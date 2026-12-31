@@ -23,12 +23,12 @@ pub const AREA: Area = Area {
         },
         Command {
             name: "sim.heatParts",
-            about: "{project, config?} -> {parts: [{ref, value, power, rth?, pins}], notFitted, problems}: what the parts dissipate (property `power`, W) and their thermal resistance from chip to pads (`rth`, K/W).",
+            about: "{project, config?} -> {parts: [{ref, value, power, rth?, rair?, pins}], notFitted, problems}: what the parts dissipate (property `power`, W) and their thermal resistance from chip to pads (`rth`, K/W) and from chip to air past the board, through housing or heat sink (`rair`, K/W).",
             run: heat_parts,
         },
         Command {
             name: "sim.assignHeat",
-            about: "{project, config?, ref, power?, pins?, rth?} -> {project, twins}: set what a part dissipates in watts, the pins that heat goes through ([] for the usual ones), and its thermal resistance from chip to pads in K/W. What is left out stays, 0 takes it away. `twins` as in sim.assign.",
+            about: "{project, config?, ref, power?, pins?, rth?, rair?} -> {project, twins}: set what a part dissipates in watts, the pins that heat goes through ([] for the usual ones), its thermal resistance from chip to pads in K/W, and `rair`, the one from chip to air past the board: heat sink or housing alone, not the θJA of a datasheet for a part soldered to a board. What is left out stays, 0 takes it away. `twins` as in sim.assign.",
             run: assign_heat,
         },
     ],
