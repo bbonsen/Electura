@@ -134,6 +134,10 @@ fn dragging_a_stretch_keeps_the_angles() {
     d.board().tracks[0].pts = vec![[20.0, 30.0], [50.0, 30.0]];
     let mut s = Session::drag(&d.project, &netlist(&d.project), &id, [40.0, 30.0]).unwrap();
     assert_eq!(go(&mut s, [40.0, 32.0]).patch.tracks[0].pts, [[20.0, 30.0], [22.0, 32.0], [48.0, 32.0], [50.0, 30.0]]);
+    // Past the stretch before it: that one goes, instead of a way there and back.
+    d.board().tracks[0].pts = vec![[30.0, 10.0], [20.0, 20.0], [20.0, 40.0]];
+    let mut s = Session::drag(&d.project, &netlist(&d.project), &id, [20.0, 30.0]).unwrap();
+    assert_eq!(go(&mut s, [33.0, 30.0]).patch.tracks[0].pts, [[30.0, 10.0], [33.0, 13.0], [33.0, 27.0], [20.0, 40.0]]);
     // What was dragged by hand is the user's own.
     assert!(!step.patch.tracks[0].auto);
 }
@@ -257,4 +261,44 @@ fn without_rules_it_goes_where_the_pointer_is() {
     let mut s = begin(&d, "A", [20.8, 40.0]);
     let step = s.step([40.0, 44.9], &How { mode: Mode::Free, ..Default::default() });
     assert_eq!((step.blocked, step.end, step.patch.tracks.len()), (None, [40.0, 44.9], 1));
+}
+
+#[test]
+fn a_dragged_track_stops_at_what_is_locked() {
+    let mut d = Design::new();
+    d.track("A", 0, 0.2, &[[20.0, 20.0], [40.0, 20.0]]);
+    d.track("B", 0, 0.2, &[[20.0, 23.0], [40.0, 23.0]]);
+    d.board().tracks[1].locked = true;
+    let id = d.board().tracks[0].id.clone();
+    let mut s = Session::drag(&d.project, &netlist(&d.project), &id, [30.0, 20.0]).unwrap();
+    let mut reach = 0.0;
+    for y in [21.0, 22.0, 22.9, 23.0] {
+        let step = s.step([30.0, y], &How::default());
+        assert_eq!(step.blocked, None);
+        reach = step.patch.tracks[0].pts[1][1];
+    }
+    // As near as the clearance allows, and not back where it came from.
+    assert!(reach > 22.5 && reach < 22.61, "{reach}");
+    assert!(s.place());
+    after(&d, &s.finish());
+}
+
+#[test]
+fn a_pair_goes_on_nearly_straight() {
+    for off in [0.0, 0.001, 0.025, 0.06, 0.1, 0.2, 0.3, 0.7] {
+        let mut d = Design::new();
+        d.track("D+", 0, 0.25, &[[5.0, 50.0], [8.0, 50.0]]);
+        d.track("D-", 0, 0.25, &[[5.0, 50.45], [8.0, 50.45]]);
+        d.board().rules.pairs = vec![DiffPair { name: "D".into(), nets: ["D+".into(), "D-".into()], width: 0.25, gap: 0.2 }];
+        let start = Begin { at: [8.0, 50.0], layer: 0, net: "D+".into(), width: None };
+        let mut s = Session::pair(&d.project, &netlist(&d.project), &start).unwrap();
+        for x in [20.0, 32.0] {
+            let step = s.step([x, 50.225 + off * x / 20.0], &How::default());
+            assert_eq!(step.blocked, None, "{off} {x}");
+            let y = 50.225 + off * x / 20.0;
+            assert!((step.end[0] - x).hypot(step.end[1] - y) < 0.23);
+            assert!(s.place());
+        }
+        after(&d, &s.finish());
+    }
 }

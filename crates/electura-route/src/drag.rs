@@ -75,7 +75,17 @@ impl Session {
         let stand = |at: P| Stand { mark, at: vec![at], layer, pair: None };
         let free = how.mode == Mode::Free;
         self.negotiate(how.mode, &Default::default(), &work, &mut |s: &mut Session, solid: Solid, work: &Cell<usize>| {
-            let (id, offers) = match grip {
+            // The ways to have it `part` of the way to the pointer.
+            let shifted = |part: f64| {
+                let by = [(to[0] - from[0]) * part, (to[1] - from[1]) * part];
+                let line = |id: Id| &s.w.get(id).line().expect("a line is dragged").pts;
+                match grip {
+                    Grip::Dot(_) => Vec::new(),
+                    Grip::Corner(id, c) => corner(line(id), c, by),
+                    Grip::Side(id, k) => side(line(id), k, by),
+                }
+            };
+            let id = match grip {
                 Grip::Dot(id) => {
                     let item = s.w.get(id);
                     let probe = s.w.probes(id)[0].0;
@@ -85,21 +95,37 @@ impl Session {
                     let place = if free { p } else { way.place(p, 6.0).ok_or_else(|| Stuck { root: None, by: way.blockers(p, p) })? };
                     return Ok(Laid { heads: vec![id], moved: Some((id, place)), stand: stand(place) });
                 }
-                Grip::Corner(id, c) => (id, corner(&s.w.get(id).line().expect("a line is dragged").pts, c, sub(to, from))),
-                Grip::Side(id, k) => (id, side(&s.w.get(id).line().expect("a line is dragged").pts, k, sub(to, from))),
+                Grip::Corner(id, _) | Grip::Side(id, _) => id,
             };
+            let offers = shifted(1.0);
             let probe = s.w.probes(id)[0].0;
             let way = Way { w: &s.w, probe, solid, work };
+            let clear = |offers: &[Vec<P>]| offers.iter().find(|o| way.all_free(o)).cloned();
             let pts = if free {
                 offers.first().cloned().unwrap_or_default()
-            } else if let Some(pts) = offers.iter().find(|o| way.all_free(o)) {
-                pts.clone()
+            } else if let Some(pts) = clear(&offers) {
+                pts
             } else {
                 let mut found = Err(Vec::new());
                 for o in &offers {
                     found = way.around(o);
                     if found.is_ok() {
                         break;
+                    }
+                }
+                // Around what is in the way, or up to it: what stays nearest to the pointer.
+                let off = |pts: &[P]| nearest(pts, to).2;
+                if !found.as_ref().is_ok_and(|pts| off(pts) <= 2.0 * probe.half) {
+                    let (mut near, mut far, mut best) = (0.0, 1.0, None);
+                    for _ in 0..10 {
+                        let part = (near + far) / 2.0;
+                        match clear(&shifted(part)) {
+                            Some(pts) => (near, best) = (part, Some(pts)),
+                            None => far = part,
+                        }
+                    }
+                    if let Some(pts) = best.filter(|b| !found.as_ref().is_ok_and(|f| off(f) <= off(b))) {
+                        found = Ok(pts);
                     }
                 }
                 found.map_err(|by| Stuck { root: None, by })?
@@ -139,24 +165,29 @@ fn side(pts: &[P], k: usize, by: P) -> Vec<Vec<P>> {
     let (at, far) = (add(a, n, shift), shift.abs());
     // Where the stretch may begin, and what is left of the line before it. `back` points away.
     let meet = |line: &[P], back: P| -> Vec<Vec<P>> {
-        let n = line.len();
         let mut out = Vec::new();
-        for keep in (1..n).rev().take(3) {
+        let mut keep = line.len() - 1;
+        while keep > 0 {
             let (p, q) = (line[keep - 1], line[keep]);
-            let Some(x) = crossing(p, sub(q, p), at, u) else { continue };
+            let Some(x) = crossing(p, sub(q, p), at, u) else { break };
+            if dot(sub(x, p), sub(q, p)) <= 0.0 {
+                // It is past this stretch altogether.
+                keep -= 1;
+                continue;
+            }
             // On the stretch before, or further on in its direction.
-            if dot(sub(x, p), sub(q, p)) > 0.0 && (keep < n - 1 || dist(x, q) <= 4.0 * far) && (keep == n - 1 || dist(p, x) <= dist(p, q)) {
+            if keep < line.len() - 1 || dist(x, q) <= 4.0 * far {
                 let mut way = line[..keep].to_vec();
                 way.push(tidy(x));
                 out.push(way);
-                break;
             }
+            break;
         }
-        // From the end of the stretch as it was, at 45 degrees.
-        let end = line[n - 1];
+        // From the last corner that stays, at 45 degrees.
+        let end = line[keep];
         let foot = add(at, back, dot(sub(end, at), back));
-        for lead in [-far, 0.0] {
-            let mut way = line.to_vec();
+        for lead in [-dist(end, foot), 0.0] {
+            let mut way = line[..=keep].to_vec();
             way.push(tidy(add(foot, back, lead)));
             out.push(way);
         }

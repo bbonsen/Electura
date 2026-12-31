@@ -150,67 +150,71 @@ impl Session {
 
             let mut why: Vec<Id> = Vec::new();
             for &(_, i, j) in tries.iter().take(if here.pair.is_some() { 8 } else { 14 }) {
-                let (a, b) = (&starts[i], &ends[j]);
-                let middle = if free {
-                    bend(a.at, b.at, how.posture)
-                } else {
-                    match lead(&way, a.at, b.at, how.posture) {
-                        Ok(l) => l,
-                        Err(by) => {
-                            if why.is_empty() {
-                                why = by;
-                            }
-                            continue;
-                        }
-                    }
-                };
-                let (mut line, leads, sides) = match &here.pair {
-                    Some(t) => (t.line.clone(), t.leads.clone(), vec![t.side]),
-                    None => (Vec::new(), [vec![here.at[0]], vec![here.at[1]]], vec![1.0, -1.0]),
-                };
-                line.extend(&middle);
-                let line = simplify(&line);
-                if line.len() < 2 || length(&line) < 1e-3 || turns_back(&line) {
-                    continue;
-                }
-                let n = line.len();
-                let last = unit(line[n - 2], line[n - 1]).unwrap_or(a.dir);
-                for side in sides {
-                    let lines = [beside(&line, side * by), beside(&line, -side * by)];
-                    let targets: Option<[P; 2]> = match (landing, vias) {
-                        (Some(l), _) => Some(l),
-                        (None, Some(d)) => {
-                            let c = add(line[n - 1], last, (d / 2.0 - by).max(0.0) + s.via.0);
-                            let out = [-last[1] * side * (d / 2.0 + 1e-6), last[0] * side * (d / 2.0 + 1e-6)];
-                            Some([tidy(add(c, out, 1.0)), tidy(add(c, out, -1.0))])
-                        }
-                        _ => None,
-                    };
-                    if let (Some(t), Some(_), false) = (targets, vias, free) {
-                        let probe = |k: usize| Way { w: &s.w, probe: s.via_probe([s.nets[k]; 2]), solid, work };
-                        if (0..2).any(|k| !probe(k).free(t[k], t[k])) {
-                            continue;
-                        }
-                    }
-                    let fits = |tracks: &[Vec<P>; 2]| {
-                        let track = |k: usize| Way { w: &s.w, probe: Probe::track(s.nets[k], s.half, layer), solid, work };
-                        apart(&tracks[0], &tracks[1]) >= 2.0 * s.half + gap - 0.9 * TOUCH && (free || (0..2).all(|k| track(k).all_free(&tracks[k])))
-                    };
-                    let Some((tracks, leads)) = join_up(&lines, &leads, targets, here.pair.is_some(), &fits) else { continue };
-                    let at: Vec<P> = tracks.iter().map(|t| t[t.len() - 1]).collect();
-                    let [first, second] = tracks;
-                    let heads = [s.head(s.nets[0], layer, first), s.head(s.nets[1], layer, second)];
-                    let mut all = heads.to_vec();
-                    let pair = if vias.is_some() {
-                        all.push(s.new_via(s.nets[0], at[0]));
-                        all.push(s.new_via(s.nets[1], at[1]));
-                        None
-                    } else if landing.is_some() {
-                        None
+                let a = &starts[i];
+                let to = ends[j].at;
+                let ways = [Some((to, how.posture)), in_line(a.at, to, by).map(|p| (p, how.posture)), Some((to, how.posture.other()))];
+                for (end, posture) in ways.into_iter().flatten() {
+                    let middle = if free {
+                        bend(a.at, end, posture)
                     } else {
-                        Some(Twin { heads, leads, line, side })
+                        match lead(&way, a.at, end, posture) {
+                            Ok(l) => l,
+                            Err(by) => {
+                                if why.is_empty() {
+                                    why = by;
+                                }
+                                continue;
+                            }
+                        }
                     };
-                    return Ok(Laid { heads: all, moved: None, stand: Stand { mark, at, layer: after, pair } });
+                    let (mut line, leads, sides) = match &here.pair {
+                        Some(t) => (t.line.clone(), t.leads.clone(), vec![t.side]),
+                        None => (Vec::new(), [vec![here.at[0]], vec![here.at[1]]], vec![1.0, -1.0]),
+                    };
+                    line.extend(&middle);
+                    let line = simplify(&line);
+                    if line.len() < 2 || length(&line) < 1e-3 || turns_back(&line) {
+                        continue;
+                    }
+                    let n = line.len();
+                    let last = unit(line[n - 2], line[n - 1]).unwrap_or(a.dir);
+                    for side in sides {
+                        let lines = [beside(&line, side * by), beside(&line, -side * by)];
+                        let targets: Option<[P; 2]> = match (landing, vias) {
+                            (Some(l), _) => Some(l),
+                            (None, Some(d)) => {
+                                let c = add(line[n - 1], last, (d / 2.0 - by).max(0.0) + s.via.0);
+                                let out = [-last[1] * side * (d / 2.0 + 1e-6), last[0] * side * (d / 2.0 + 1e-6)];
+                                Some([tidy(add(c, out, 1.0)), tidy(add(c, out, -1.0))])
+                            }
+                            _ => None,
+                        };
+                        if let (Some(t), Some(_), false) = (targets, vias, free) {
+                            let probe = |k: usize| Way { w: &s.w, probe: s.via_probe([s.nets[k]; 2]), solid, work };
+                            if (0..2).any(|k| !probe(k).free(t[k], t[k])) {
+                                continue;
+                            }
+                        }
+                        let fits = |tracks: &[Vec<P>; 2]| {
+                            let track = |k: usize| Way { w: &s.w, probe: Probe::track(s.nets[k], s.half, layer), solid, work };
+                            apart(&tracks[0], &tracks[1]) >= 2.0 * s.half + gap - 0.9 * TOUCH && (free || (0..2).all(|k| track(k).all_free(&tracks[k])))
+                        };
+                        let Some((tracks, leads)) = join_up(&lines, &leads, targets, here.pair.is_some(), &fits) else { continue };
+                        let at: Vec<P> = tracks.iter().map(|t| t[t.len() - 1]).collect();
+                        let [first, second] = tracks;
+                        let heads = [s.head(s.nets[0], layer, first), s.head(s.nets[1], layer, second)];
+                        let mut all = heads.to_vec();
+                        let pair = if vias.is_some() {
+                            all.push(s.new_via(s.nets[0], at[0]));
+                            all.push(s.new_via(s.nets[1], at[1]));
+                            None
+                        } else if landing.is_some() {
+                            None
+                        } else {
+                            Some(Twin { heads, leads, line, side })
+                        };
+                        return Ok(Laid { heads: all, moved: None, stand: Stand { mark, at, layer: after, pair } });
+                    }
                 }
             }
             Err(Stuck { root: None, by: why })
@@ -222,6 +226,14 @@ impl Session {
         let copper = 2.0 * self.via.0 + self.w.clearance(&self.via_probe([self.nets[0]; 2]), self.nets[1]);
         copper.max(self.via.1 + self.w.hole).max(2.0 * self.half + gap) + 2.0 * TOUCH
     }
+}
+
+/// The point next to `to` that is straight or at 45 degrees from `from`, when it is so close to that
+/// line that the inner track of a corner would have no room to turn.
+fn in_line(from: P, to: P, by: f64) -> Option<P> {
+    let d = sub(to, from);
+    let dir = EIGHT.into_iter().find(|&dir| dot(dir, d) > 0.0 && cross(dir, d).abs() < by && dot(dir, d) > by)?;
+    (cross(dir, d).abs() > 1e-6).then(|| tidy(add(from, dir, dot(dir, d))))
 }
 
 /// Where a pair that starts at two points may be side by side, for each direction it can take.
