@@ -256,7 +256,12 @@ function drawHead() {
 function drawFoot() {
   const close = h('button', { onclick: leave }, open.kind === 'merge' || open.actions.length ? 'Cancel' : 'Close');
   if (open.kind === 'compare') {
-    const button = (a) => h('button', { class: a.primary ? 'primary' : 'outline', onclick: async () => { try { if (await a.run()) ui.dialog.close(); } catch (err) { fail(err); } } }, a.label);
+    const run = async (a, what = open) => {
+      if (what.busy) return;
+      what.busy = true;
+      try { if (await a.run() && open === what) ui.dialog.close(); } catch (err) { fail(err); } finally { what.busy = false; }
+    };
+    const button = (a) => h('button', { class: a.primary ? 'primary' : 'outline', onclick: () => run(a) }, a.label);
     ui.foot.replaceChildren(h('span', { class: 'muted' }, plural(open.changes.length, 'change')), h('span', { class: 'spacer' }), close, ...open.actions.map(button));
     return;
   }
@@ -286,7 +291,11 @@ async function apply() {
     later();
     throw new Error('Your project changed in the meantime. The list is up to date now: look at it again.');
   }
-  if (m.done) { if (await m.done(m.reply.project) === false) return; } else {
+  if (m.done) {
+    if (m.busy) return;
+    m.busy = true;
+    try { await m.done(m.reply.project); } finally { m.busy = false; }
+  } else {
     replaceWhole(m.reply.project);
     toast('Merged. Undo brings back your project as it was.');
   }

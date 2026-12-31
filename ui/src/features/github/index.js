@@ -5,6 +5,7 @@ import { register, style } from '../../shell.js';
 import { state, wholeProject } from '../../store.js';
 import { openTextFile } from '../../platform.js';
 import { showComparison, showMerge, readProject } from './compare.js';
+import './repository.js';
 
 style(new URL('./github.css', import.meta.url));
 

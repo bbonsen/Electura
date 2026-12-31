@@ -118,15 +118,15 @@ test('nothing is lost by accident', { skip }, async () => {
   await wait();
   assert.ok(dialog().open && asked.at(-1).includes('choices'));
   // The project changed behind the dialog: the merge is worked out again and not applied over it.
-  mutate((p) => { part(p, 'R3').value = '1M'; });
+  mutate((p) => { part(p, 'C2').value = '1n'; });
   button('Merge').click();
   await wait();
   assert.ok(dialog().open);
   assert.equal(part(state.project, 'R1').value, '2k2');
-  assert.equal(shown().reply.project.sheets.flatMap((s) => s.parts).find((x) => x.ref === 'R3').value, '1M');
+  assert.equal(shown().reply.project.sheets.flatMap((s) => s.parts).find((x) => x.ref === 'C2').value, '1n');
   button('Merge').click();
   await wait();
-  assert.deepEqual(['R1', 'R3'].map((r) => part(state.project, r).value), ['4k7', '1M']);
+  assert.deepEqual(['R1', 'C2'].map((r) => part(state.project, r).value), ['4k7', '1n']);
 });
 
 test('a file that is no project is refused by name', () => {

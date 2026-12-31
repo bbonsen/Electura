@@ -9,6 +9,7 @@
 
 mod ask;
 mod files;
+mod git;
 mod keys;
 mod net;
 
@@ -25,6 +26,7 @@ fn main() {
         .manage(files::Granted::default())
         .manage(ask::Asking::default())
         .manage(keys::Services::default())
+        .manage(git::Working::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -49,6 +51,28 @@ fn main() {
             keys::key_delete,
             keys::model_request,
             keys::model_stop,
+            git::repo_find,
+            git::repo_link,
+            git::repo_unlink,
+            git::repo_copy,
+            git::repo_open,
+            git::repo_sign_in,
+            git::repo_sign_out,
+            git::repo_signed_in,
+            git::repo_status,
+            git::repo_history,
+            git::repo_read,
+            git::repo_disk,
+            git::repo_author,
+            git::repo_commit,
+            git::repo_new_branch,
+            git::repo_switch,
+            git::repo_set_remote,
+            git::repo_incoming,
+            git::repo_forward,
+            git::repo_merge,
+            git::repo_fetch,
+            git::repo_push,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Electura");
