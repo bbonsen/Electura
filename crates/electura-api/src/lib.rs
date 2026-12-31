@@ -58,6 +58,7 @@ areas! {
     kicad,
     lcsc,
     fab,
+    solid,
     job,
 }
 

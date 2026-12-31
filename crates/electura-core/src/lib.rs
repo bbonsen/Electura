@@ -24,5 +24,6 @@ pub mod pour;
 pub mod proposal;
 pub mod renumber;
 pub mod sexpr;
+pub mod solid;
 
 pub use model::*;

@@ -35,6 +35,7 @@ areas! {
     autoroute,
     kicad,
     fab,
+    solid,
     call,
 }
 
