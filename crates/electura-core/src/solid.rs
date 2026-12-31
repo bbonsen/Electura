@@ -78,7 +78,7 @@ impl Material {
         match self {
             Material::Laminate => [186, 164, 110],
             Material::Mask => [16, 82, 46],
-            Material::MaskOnCopper => [34, 122, 66],
+            Material::MaskOnCopper => [46, 140, 78],
             Material::Pad => [222, 184, 98],
             Material::Copper => [190, 116, 68],
             Material::Silk => [240, 240, 234],

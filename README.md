@@ -4,7 +4,7 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Heat analysis, a 3D view and pushing tracks aside are among what is planned:
+Heat analysis and pushing tracks aside are among what is planned:
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
 way there, in work packages.
 
@@ -82,16 +82,22 @@ way there, in work packages.
   as a map with numbers, with the values under the pointer. Findings in words: the largest drop and
   where, tracks and vias that carry more than is sensible with the width that would do, loads
   without a connection. Every result says what it assumes. Sources and loads are kept with the parts.
+* **3D view** (`F3` on the board) — copper, solder mask, silkscreen and holes as they will be made, with
+  a simple body the size of its package for every component. Turn it, look from above and below, hide
+  what is in the way. Components that are in each other's way are marked and listed: too high for the
+  module above them, or on the other side under someone's pins. Heights are the usual ones for a
+  package until you enter the one from the data sheet. **Export STEP** gives the board with its
+  components as solids, for the design of an enclosure.
 * **Assistant** (Tools → Assistant) — ask about the design or have it changed, with a model of your
   choice: Anthropic, OpenAI, OpenRouter, another compatible service, or one on your own computer
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
 * **Command line** — `electura check | netlist | bom | annotate | find | plot | board | drc |
-  place | route | sim | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
+  place | route | sim | fab | step | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
   import-kicad-rules`.
 
-Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
+Not there yet on the board side: pushing other tracks aside while routing by hand.
 
 ## Run it
 
@@ -153,6 +159,10 @@ On the board (`F1` schematic, `F2` board):
 | `C` | Cut-out or slot | `H` | Mounting hole or logo |
 | `K` | Area to keep free | `T` / `D` | Text / line |
 | `Backspace` | Step back while routing | `Enter` | Finish a track or shape |
+| `F3` | 3D view, and back | | |
+
+In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to zoom; `1` from above,
+`2` from below, `3` at an angle, arrow keys to turn, `F` to fit, `Esc` to go back.
 
 ## Layout
 
