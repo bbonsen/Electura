@@ -4,7 +4,7 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Heat analysis, a 3D view and pushing tracks aside are among what is planned:
+Heat analysis and a 3D view are among what is planned:
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
 way there, in work packages.
 
@@ -57,7 +57,10 @@ way there, in work packages.
     result first and take over all of it or a part.
   * **Routing** — 45° tracks that snap to pads, vias with a layer change, 2, 4 or 6 copper
     layers, track width from the design rules or the net's class. The connections still to make
-    are shown as thin lines and counted per net.
+    are shown as thin lines and counted per net. Tracks and vias in the way are **pushed aside**,
+    locked ones are gone around, and a track you drag makes room for itself.
+  * **Differential pairs and equal lengths** — draw both tracks of a pair at once, and make a track
+    longer with meanders up to the length it needs, with the length shown as you go.
   * **Automatic routing** (*Tools → Route automatically*) — everything that is open, one net, or what
     leads to a selection. Tracks you drew and locked ones stay; earlier automatic ones give way after
     you moved something. Stop it at any time and keep what is finished. You see the result first, and
@@ -91,7 +94,7 @@ way there, in work packages.
   place | route | sim | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
   import-kicad-rules`.
 
-Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
+Not there yet on the board side: a 3D view.
 
 ## Run it
 
@@ -146,6 +149,7 @@ On the board (`F1` schematic, `F2` board):
 | Key | Does | Key | Does |
 |---|---|---|---|
 | `W` | Route a track | `R` / `Shift+R` | Rotate |
+| `P` | Route a differential pair | `U` | Make a track longer |
 | `V` while routing | Via and change side | `X` | Flip to the other side |
 | `I` | Via | `L` | Lock or unlock |
 | `O` | Board outline | `1` `2` … | Work on that copper layer |
@@ -153,6 +157,7 @@ On the board (`F1` schematic, `F2` board):
 | `C` | Cut-out or slot | `H` | Mounting hole or logo |
 | `K` | Area to keep free | `T` / `D` | Text / line |
 | `Backspace` | Step back while routing | `Enter` | Finish a track or shape |
+| `/` while routing | Flip the corner | `Esc` | Drop the track |
 
 ## Layout
 
@@ -166,6 +171,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
 | `crates/electura-sim` | Voltage drop, current and loss in the copper of a net |
+| `crates/electura-route` | Interactive routing: pushing aside, pairs, lengths |
 | `crates/electura-autoroute` | Automatic routing |
 | `crates/electura-plot` | Sheets on paper: title block, SVG and PDF |
 | `crates/electura-api` | The JSON command surface every front end uses |

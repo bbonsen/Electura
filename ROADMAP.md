@@ -452,4 +452,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane | `claude/c2-autoroute-fa8b5d` |
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
+| `A2` Interactive routing | done; not yet tried in the desktop app | `claude/a2-routing-2a738a` |
 | all others | open | – |
