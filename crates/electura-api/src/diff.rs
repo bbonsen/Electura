@@ -30,9 +30,9 @@ fn merge(args: &Value) -> Result<Value, String> {
     let (mine, theirs): (Project, Project) = (arg(args, "project")?, arg(args, "theirs")?);
     let choose = opt::<BTreeMap<String, Side>>(args, "choose")?.unwrap_or_default();
     let check = opt(args, "check")?.unwrap_or(false);
-    let copies = check.then(|| (mine.clone(), theirs.clone()));
+    let copy = check.then(|| mine.clone());
     let merged = diff::merge(opt(args, "base")?, mine, theirs, &choose)?;
-    let findings = copies.map(|(mine, theirs)| diff::findings([&mine, &theirs], &merged.project));
+    let findings = copy.map(|mine| diff::findings([&mine, &merged.theirs], &merged.project));
     let mut reply = out(merged)?;
     if let Some(f) = findings {
         reply["findings"] = json!(f);

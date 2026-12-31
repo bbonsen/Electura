@@ -60,7 +60,8 @@ pub fn merge(base: Option<Project>, mine: Project, theirs: Project, choose: &BTr
     Comparison::new(base, mine, theirs).merge(choose)
 }
 
-/// What the checks find in the merged project that they find in neither copy.
+/// What the checks find in the merged project that they find in neither copy. Take the other copy from
+/// [`Merged::theirs`], where its parts have the ids they have in the result.
 pub fn findings(copies: [&Project; 2], merged: &Project) -> Vec<String> {
     let found = |p: &Project| {
         let mut out: Vec<String> = crate::erc::check(p).issues.into_iter().filter(|i| i.severity != crate::netlist::Severity::Info).map(|i| i.message).collect();
@@ -82,6 +83,35 @@ pub fn findings(copies: [&Project; 2], merged: &Project) -> Vec<String> {
         }
         out + rest
     };
-    let known: HashSet<String> = copies.into_iter().flat_map(found).map(|m| alike(&m)).collect();
+    let known: HashSet<String> = copies.map(|p| numbered_as(p, merged)).iter().flat_map(found).map(|m| alike(&m)).collect();
     found(merged).into_iter().filter(|m| !known.contains(&alike(m))).collect()
+}
+
+/// A copy with the numbers its parts have in the result.
+fn numbered_as(copy: &Project, result: &Project) -> Project {
+    let mut p = copy.clone();
+    for s in &mut p.sheets {
+        let there = result.sheet(&s.id);
+        for part in &mut s.parts {
+            if let Some(same) = there.and_then(|t| t.parts.iter().find(|x| x.id == part.id)) {
+                part.reference = same.reference.clone();
+            }
+        }
+    }
+    for (path, refs) in &mut p.instance_refs {
+        for (part, r) in refs {
+            if let Some(same) = result.instance_refs.get(path).and_then(|t| t.get(part)) {
+                *r = same.clone();
+            }
+        }
+    }
+    let boards = p.board.iter_mut().map(|b| (b, result.board.as_ref()));
+    for (b, there) in boards.chain(p.layouts.iter_mut().map(|l| (&mut l.board, result.layouts.iter().find(|x| x.id == l.id).map(|x| &x.board)))) {
+        for c in b.components.iter_mut().filter(|c| !c.source.is_empty()) {
+            if let Some(same) = there.and_then(|t| t.components.iter().find(|x| x.source == c.source)) {
+                c.reference = same.reference.clone();
+            }
+        }
+    }
+    p
 }

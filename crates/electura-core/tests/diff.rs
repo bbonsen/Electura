@@ -239,7 +239,7 @@ fn a_part_that_one_removed_and_the_other_changed() {
     part(&mut mine, "R1").value = "2k2".into();
     let m = merged(&base, &mine, &theirs, &[]);
     assert_eq!((m.open, asked(&m)[0].theirs.as_ref().unwrap().text.as_str()), (1, "Remove R1 (1k)"));
-    assert_eq!(asked(&m)[0].mine.as_ref().unwrap().text, "R1: value 1k → 2k2; R1 on the board: moved");
+    assert_eq!(asked(&m)[0].mine.as_ref().unwrap().text, "R1: value 1k → 2k2; R1 on the board: moved 1 mm to the right");
     assert_same(&m.project, &mine);
     assert_same(&merged(&base, &mine, &theirs, &[("R1", Side::Theirs)]).project, &theirs);
 }
@@ -499,9 +499,16 @@ fn new_findings_are_those_of_neither_copy() {
     mine.board.as_mut().unwrap().tracks.push(at(45.0, "GND", "t90"));
     theirs.board.as_mut().unwrap().tracks.push(at(45.1, "+5V", "t90"));
     let m = merged(&base, &mine, &theirs, &[]);
-    let found = findings([&mine, &theirs], &m.project);
+    let found = findings([&mine, &m.theirs], &m.project);
     assert!(!found.is_empty() && found.iter().all(|f| f.starts_with("Large: ")), "{found:?}");
     assert!(findings([&base, &base], &base).is_empty());
+    // A part that got another number is not a new finding.
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    add_resistor(&mut mine, 60, "R9", "1k", 0.0);
+    add_resistor(&mut theirs, 60, "R9", "2k", 200.0);
+    let m = merged(&base, &mine, &theirs, &[]);
+    let found = findings([&mine, &m.theirs], &m.project);
+    assert!(!found.iter().any(|f| f.contains("R5") && f.contains("Wire it")), "{found:?}");
 }
 
 // ---- at random -----------------------------------------------------------------------------------------

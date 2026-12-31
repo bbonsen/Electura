@@ -174,13 +174,22 @@ fn effect(copy: &Copy, e: Option<&Value>) -> String {
 }
 
 /// How the shape of something moved.
-fn moved(old: &Value, new: &Value) -> String {
+fn moved(kind: Kind, old: &Value, new: &Value) -> String {
     let mut out = Vec::new();
     if old["side"] != new["side"] {
         out.push(format!("put on the {}", show(&new["side"])));
     }
     if old["x"] != new["x"] || old["y"] != new["y"] {
-        out.push("moved".to_string());
+        // On a board the distance says something; on a sheet it does not.
+        let by = |k: &str| new[k].as_f64().unwrap_or(0.0) - old[k].as_f64().unwrap_or(0.0);
+        let (dx, dy) = (by("x"), by("y"));
+        let way = match (dx.abs() < 0.005, dy.abs() < 0.005) {
+            (false, true) => if dx < 0.0 { " to the left" } else { " to the right" },
+            (true, false) => if dy < 0.0 { " up" } else { " down" },
+            _ => "",
+        };
+        let far = (dx.hypot(dy) * 100.0).round() / 100.0;
+        out.push(if kind == Kind::Component && far > 0.0 { format!("moved {far} mm{way}") } else { "moved".into() });
     }
     if old["rot"] != new["rot"] || old["mirror"] != new["mirror"] {
         out.push("turned".to_string());
@@ -193,7 +202,7 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
     let (head, rest) = name.split_once('.').unwrap_or((name, ""));
     let v = |x: Option<&Value>| x.cloned().unwrap_or_default();
     match (kind, head) {
-        (_, "place") => moved(&v(old), &v(new)),
+        (_, "place") => moved(kind, &v(old), &v(new)),
         (_, "locked") => if new.is_some() { "locked" } else { "unlocked" }.into(),
         (Kind::Part, "dnp") => if new.is_some() { "marked as not fitted" } else { "fitted again" }.into(),
         (Kind::Part, "props") => from_to(match rest { "mpn" => "part number", "lcsc" => "LCSC number", other => other }, "", old, new),
@@ -313,7 +322,11 @@ pub fn name_of(key: &Key, copy: &Copy) -> String {
         Kind::Label => format!("label {}", field("text", "text")),
         Kind::Wire => "wires".into(),
         Kind::Flag => "a no-connect flag".into(),
-        Kind::Text => "a note".into(),
+        Kind::Text => {
+            let text = field("text", "text").split_whitespace().collect::<Vec<_>>().join(" ");
+            let short: String = text.chars().take(40).collect();
+            format!("the note \"{}\"", if short.len() < text.len() { short.trim_end().to_string() + "…" } else { short })
+        }
         Kind::Ref => copy.refs.get(&format!("{}|{}", key.scope, key.id)).cloned().unwrap_or_else(|| "a part".into()),
         Kind::Board => format!("layout {}", copy.layout_name(&key.scope)),
         Kind::Component => format!("{} on the board", copy.flat.get(key).and_then(|f| f.get("ref")).and_then(|r| r["ref"].as_str()).unwrap_or("")),
