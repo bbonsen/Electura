@@ -139,7 +139,7 @@ impl<'a> Push<'a> {
                 let at = match &self.w.get(o).what {
                     What::Line(l) => l.pts.windows(2).map(|s| {
                         let (_, p, _) = electura_core::geom::segment_closest(a, b, s[0], s[1]);
-                        (electura_core::geom::segment_distance(a, b, s[0], s[1]), dist(a, p))
+                        (segment_distance(a, b, s[0], s[1]), dist(a, p))
                     }).min_by(|x, y| x.0.total_cmp(&y.0)).map_or(0.0, |x| x.1),
                     What::Dot(d) => dist(a, electura_core::geom::closest_on_segment(d.p, a, b)),
                     _ => 0.0,

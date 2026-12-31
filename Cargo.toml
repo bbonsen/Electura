@@ -29,3 +29,7 @@ electura-plot = { path = "crates/electura-plot" }
 [profile.release]
 opt-level = "s"
 lto = true
+
+# A step of the pointer has to be done within 16 ms.
+[profile.release.package.electura-route]
+opt-level = 3

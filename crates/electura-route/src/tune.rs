@@ -177,7 +177,7 @@ impl Session {
             let way = bump(pts, &Place { side, at, up, room: h }, h, pitch, cut);
             let free = way.windows(2).all(|s| {
                 let clear = self.w.free(&probe, s[0], s[1], &|_| true) && !self.w.joins(line, s[0], s[1]);
-                clear && pts.windows(2).enumerate().all(|(i, o)| i == side || electura_core::geom::segment_distance(s[0], s[1], o[0], o[1]) >= own)
+                clear && pts.windows(2).enumerate().all(|(i, o)| i == side || segment_distance(s[0], s[1], o[0], o[1]) >= own)
             });
             if !free {
                 break;

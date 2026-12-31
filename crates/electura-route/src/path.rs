@@ -17,7 +17,7 @@ pub struct Way<'a> {
     pub probe: Probe,
     /// What the track has to go around.
     pub solid: &'a dyn Fn(Id) -> bool,
-    /// How many looks at the board are left for this step of the pointer.
+    /// How much may still be done for this step of the pointer: one for each look at the board.
     pub work: &'a Cell<usize>,
 }
 
@@ -222,6 +222,8 @@ impl Way<'_> {
                 }
             }
         }
+        // Laying everything out costs time too.
+        self.work.set(self.work.get().saturating_sub(rails.len() / 4));
         self.cut(&mut rails, &mut nodes);
 
         // From each node: (other node, length, along the line, checked).
@@ -306,7 +308,7 @@ impl Way<'_> {
                 }
                 let (a, b, c, d) = (rails[i].a, rails[i].b, rails[j].a, rails[j].b);
                 let (u, v) = (sub(b, a), sub(d, c));
-                let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+                let (lu, lv) = (dist(a, b), dist(c, d));
                 let n = cross(u, v);
                 if n.abs() < 1e-7 * lu * lv {
                     // Side by side: they meet where the end of one is on the other.

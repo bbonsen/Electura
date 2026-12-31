@@ -3,7 +3,7 @@
 //! Everything is in millimetres. New points lie on whole nanometres; most of them on whole
 //! micrometres, because the ways around things are laid out on those.
 
-use electura_core::geom::{closest_on_segment, point_in_polygon, segment_distance};
+use electura_core::geom::{closest_on_segment, point_in_polygon};
 use std::sync::Arc;
 
 pub type P = [f64; 2];
@@ -61,7 +61,28 @@ impl Figure {
 }
 
 pub fn dist(a: P, b: P) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+    let d = sub(a, b);
+    // `hypot` is slow in WebAssembly, and nothing here is so large or small that it would matter.
+    dot(d, d).sqrt()
+}
+
+/// Distance between the lines `a`-`b` and `c`-`d`; 0 when they cross. As `geom::segment_distance`, which
+/// also tells where; this is what a step of the pointer does most.
+pub fn segment_distance(a: P, b: P, c: P, d: P) -> f64 {
+    let (u, v) = (sub(b, a), sub(d, c));
+    let (ac, ad, bc) = (sub(c, a), sub(d, a), sub(c, b));
+    if cross(v, ac) * cross(v, bc) < 0.0 && cross(u, ac) * cross(u, ad) < 0.0 {
+        return 0.0;
+    }
+    // From `p` to the line from `o` along `w`, squared.
+    let to = |p: P, o: P, w: P, long: f64| {
+        let r = sub(p, o);
+        let t = if long > 0.0 { (dot(r, w) / long).clamp(0.0, 1.0) } else { 0.0 };
+        let q = add(r, w, -t);
+        dot(q, q)
+    };
+    let (lu, lv) = (dot(u, u), dot(v, v));
+    to(a, c, v, lv).min(to(b, c, v, lv)).min(to(c, a, u, lu)).min(to(d, a, u, lu)).sqrt()
 }
 
 pub fn same(a: P, b: P) -> bool {
@@ -271,6 +292,20 @@ pub fn beside(pts: &[P], by: f64) -> Vec<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distances_are_those_of_the_design_rule_check() {
+        let mut n = 7u64;
+        let mut v = || {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((n >> 40) % 9) as f64 * 0.37 + (n >> 60) as f64 * 1e-4
+        };
+        for _ in 0..20_000 {
+            let [a, b, c, d] = [0; 4].map(|_| [v(), v()]);
+            let (mine, theirs) = (segment_distance(a, b, c, d), electura_core::geom::segment_distance(a, b, c, d));
+            assert!((mine - theirs).abs() < 1e-12, "{a:?} {b:?} {c:?} {d:?}: {mine} {theirs}");
+        }
+    }
 
     #[test]
     fn the_outline_around_a_figure_keeps_the_distance_and_stays_close() {

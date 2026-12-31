@@ -69,7 +69,7 @@ pub struct Step {
 
 /// Looks at the board a single step may take. The slowest steps on the speed board of ARCHITECTURE
 /// §10 stay below 16 ms with it.
-pub(crate) const WORK: usize = 9_000;
+pub(crate) const WORK: usize = 8_000;
 
 /// A point the drawing has come to.
 #[derive(Clone, Debug)]

@@ -284,6 +284,6 @@ fn turns_back(pts: &[P]) -> bool {
 }
 
 fn apart(a: &[P], b: &[P]) -> f64 {
-    let sides = a.windows(2).flat_map(|s| b.windows(2).map(move |t| electura_core::geom::segment_distance(s[0], s[1], t[0], t[1])));
+    let sides = a.windows(2).flat_map(|s| b.windows(2).map(move |t| segment_distance(s[0], s[1], t[0], t[1])));
     sides.fold(f64::INFINITY, f64::min)
 }
