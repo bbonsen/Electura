@@ -27,6 +27,7 @@
 //! | `zone-empty` | warning | zone that gets no copper |
 //! | `zone-overlap` | warning | zones of different nets overlap and none has priority |
 //! | `thermal` | warning | pad joined to its zone by a single thermal bridge |
+//! | `length` | warning | net that is to have the length of others, and is longer or shorter |
 //! | `net-unknown` | warning | track, via or zone on a net the schematic does not have |
 //! | `track-dangling` | warning | track end that connects to nothing |
 //! | `footprint-missing` | error | component whose footprint is not in the project |
@@ -45,6 +46,7 @@ use serde::Serialize;
 use crate::board::{bottom_layer, component_outline, copper_items, placed_pads, rules_for, BoardIssue, CopperItem, Owner, PlacedPad, Shape};
 use crate::connectivity::{self, Ratsnest, TOUCH};
 use crate::geom::{box_gap, centroid, clearance, closest_on_segment, closest_points, convex_pieces, margin_inside, overlaps_polygon, point_in_polygon, points_box, segment_closest, Grid};
+use crate::lengths;
 use crate::model::*;
 use crate::netlist::{natural_cmp, Netlist, Severity};
 use crate::pour::{self, pour_with, Hole, Near, Poured, PouredZone};
@@ -121,6 +123,8 @@ pub fn check_and_pour(project: &Project, netlist: &Netlist) -> (DrcReport, Vec<P
             ids.to_vec(),
         ));
     }
+
+    unequal_lengths(board, &pads, &ratsnest, &mut out);
 
     let place = |v: Option<f64>| v.unwrap_or(f64::NEG_INFINITY);
     out.sort_by(|a, b| {
@@ -516,6 +520,14 @@ fn copper_gaps(
         })
         .collect();
 
+    // Within a differential pair the gap of the pair counts, where that is smaller.
+    let mut pairs_of: HashMap<(usize, usize), f64> = HashMap::new();
+    for p in &board.rules.pairs {
+        if let (Some(&a), Some(&b)) = (numbers.get(p.nets[0].as_str()), numbers.get(p.nets[1].as_str())) {
+            pairs_of.entry((a.min(b), a.max(b))).or_insert(p.gap.max(0.0));
+        }
+    }
+
     // The closest approach per pair of things. Equal gaps (within a nanometre) keep the first one
     // found, so that the finding does not hop between equally bad places.
     let mut worst: HashMap<(usize, usize), Gap> = HashMap::new();
@@ -527,7 +539,10 @@ fn copper_gaps(
         if entities[i] == entities[j] || (net[i] != 0 && net[i] == net[j]) || !a.shares_layer(b) {
             continue;
         }
-        let required = rule[net[i]].max(rule[net[j]]);
+        let required = match pairs_of.get(&(net[i].min(net[j]), net[i].max(net[j]))) {
+            Some(gap) => rule[net[i]].max(rule[net[j]]).min(*gap),
+            None => rule[net[i]].max(rule[net[j]]),
+        };
         if box_gap(&boxes[i], &boxes[j]) > required.max(TOUCH) {
             continue;
         }
@@ -592,7 +607,9 @@ fn copper_gaps(
             let (gap, rule_text) = mm_pair(g.gap, g.rule);
             // Say where a rule comes from when it is not the board's own.
             let strict = if rule[net[i]] >= rule[net[j]] { &class[net[i]] } else { &class[net[j]] };
-            let rule_part = if strict.is_empty() { format!("the rule is {rule_text} mm") } else { format!("net class {strict} asks for {rule_text} mm") };
+            let rule_part = if g.rule < rule[net[i]].max(rule[net[j]]) {
+                format!("the pair asks for {rule_text} mm")
+            } else if strict.is_empty() { format!("the rule is {rule_text} mm") } else { format!("net class {strict} asks for {rule_text} mm") };
             out.push(issue(
                 Severity::Error,
                 "clearance",
@@ -634,6 +651,31 @@ fn copper_gaps(
             Some(a.first_layer.max(b.first_layer)),
             vec![reference.to_string()],
         ));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lengths
+
+/// Nets that are to be equally long. One that is not routed completely has no length to speak of yet.
+fn unequal_lengths(board: &Board, pads: &[PlacedPad], ratsnest: &Ratsnest, out: &mut Vec<BoardIssue>) {
+    let routed = |net: &str| ratsnest.nets.iter().any(|n| n.name == net && n.islands == 1);
+    for (rule, found) in board.rules.lengths.iter().zip(lengths::matched(board, pads)) {
+        // Without a target the longest net sets it, which only counts when all are there.
+        let whole = rule.target.is_some() || rule.nets.iter().all(|n| routed(n));
+        for n in found.nets.iter().filter(|n| whole && !n.ok && routed(&n.net)) {
+            let track = board.tracks.iter().filter(|t| t.net == n.net && t.pts.len() >= 2).max_by(|a, b| lengths::along(&a.pts).total_cmp(&lengths::along(&b.pts)));
+            let at = track.map(|t| centroid(&t.pts[..2]));
+            let how = if n.off < 0.0 { "shorter" } else { "longer" };
+            out.push(issue(
+                Severity::Warning,
+                "length",
+                format!("{} is {:.2} mm {how} than the {:.2} mm asked for; {:.2} mm are allowed.", n.net, n.off.abs(), found.target, found.tolerance),
+                at,
+                track.map(|t| t.layer),
+                track.map(|t| vec![t.id.clone()]).unwrap_or_default(),
+            ));
+        }
     }
 }
 
@@ -881,7 +923,7 @@ fn copper_at_holes(board: &Board, items: &[CopperItem], boxes: &[[f64; 4]], enti
             }
             if hole.plated {
                 let ring = items.iter().find(|r| r.owner == hole.owner && clearance(&r.shape, &hole.shape) <= TOUCH);
-                let asks = rules_for(&board.rules, &item.net).clearance.max(rules_for(&board.rules, &hole.net).clearance);
+                let asks = lengths::clearance_between(&board.rules, &item.net, &hole.net);
                 if ring.is_some_and(|r| clearance(&r.shape, &item.shape) < asks - TOUCH) {
                     return;
                 }
