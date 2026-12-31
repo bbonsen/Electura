@@ -63,7 +63,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Footprint editor: pads of any shape, holes, paste, silkscreen, courtyard | ✓ | `L1` |
 | Package wizard: rows, four-sided, ball grid, header, chip part | ✓ | `L1` |
 | Check of a footprint against its symbol: missing pads, overlaps, silkscreen on copper | ✓ | `L1` |
-| Whole KiCad libraries, symbols and footprint folders | ◐ | `B2` |
+| Whole KiCad libraries, symbols and footprint folders; deleting what is yours | ✓ | `B2` |
 | Components from a datasheet: the assistant drafts symbol and footprint, you review | ○ | `D3` |
 
 ### 2.4 Board
@@ -145,7 +145,7 @@ components are fitted.
 | Feature | State | Package |
 |---|---|---|
 | Project linked to a GitHub repository: commit, push, pull, history, compare | ○ | `E1` |
-| KiCad: schematic, board, symbols, footprints, in and out | ◐ | `B2` |
+| KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
 | Eagle: schematic, board, library | ○ | `G1` |
 | Altium: schematic, board, library | ○ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
@@ -272,6 +272,7 @@ here gives them their function.
 | `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
+| `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
 
 The poured copper of a zone is **not** stored in the file: it follows from the rest of the board

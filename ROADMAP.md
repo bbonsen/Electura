@@ -24,16 +24,15 @@ build at the same time.
   the background, proposals, all agreed model fields.
 
 Checked by automated tests and, where KiCad is installed, against KiCad itself. Used by hand in the
-browser build and, for files and the KiCad dialogs, in the desktop build on macOS. Windows and Linux
-have not been tried.
+browser build and, for files and the KiCad dialogs, in the desktop build on macOS. On Windows and Linux
+only the automated tests have run.
 
 Known limits, each with the package that removes it:
 
 | Limit today | Package |
 |---|---|
-| KiCad import drops alternate body styles; only single footprint files, not folders | `B2` |
-| A component or footprint of your own can be changed but not deleted from the library | `B2` |
-| Text on the board cannot be turned; text and lines on a KiCad board are exported but not imported; a logo cannot be made from a picture | open |
+| Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
+| Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
 | The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
 | One layout per project, and one choice of what is fitted | `A4` |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
@@ -408,7 +407,6 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 
 | Decision | Needed for |
 |---|---|
-| Where the repository lives (GitHub owner, name, public or private) | CI in `P0`, `R1` |
 | How to treat the licence notice on EasyEDA / LCSC part data | `B3`, `R1` |
 | Which part services besides LCSC come first | `B3` |
 | Whether a configuration may also change a component's value or part number (now: no) | `A4` |
@@ -421,7 +419,7 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | Package | State | Branch |
 |---|---|---|
 | `L1` Library editors, with the footprint model | done, on `main` | `footprint-editor` |
-| `P0` Foundation | done, on `main`; CI not run yet | `claude/p0-foundation-f37ee6` |
+| `P0` Foundation | done, on `main` | `claude/p0-foundation-f37ee6` |
 | `A1` Zones, holes and the rest of the rules | done, on `main` | `claude/a1-zones-5d13c1` |
 | `F1` Fabrication files | done, on `main`; not yet uploaded to the three online viewers, nor saved from the desktop app by hand | `claude/f1-fabrication-42c9fe` |
 | `C1` Automatic placement | done, on `main` | `claude/c1-placement-51872c` |
@@ -429,4 +427,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane | `claude/c2-autoroute-fa8b5d` |
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
+| `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
 | all others | open | – |

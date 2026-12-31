@@ -31,9 +31,12 @@ way there, in work packages.
   * **Symbol editor** — draw pins, lines, shapes and text freely, with several units per part, or
     start from a copy of a built-in symbol.
   * **LCSC / JLCPCB search** — find a part, get its symbol and footprint.
-  * **KiCad** symbol libraries (`.kicad_sym`) and footprints (`.kicad_mod`).
-* **KiCad interchange** — import and export schematics (`.kicad_sch`, hierarchy included), export
-  a netlist for KiCad's PCB editor.
+  * **KiCad** symbol libraries (`.kicad_sym`), footprints (`.kicad_mod`) and whole footprint
+    folders (`.pretty`).
+* **KiCad interchange** — open a KiCad project from its folder and save one: schematic with its
+  sub-sheets, board and further boards, design rules, net classes, differential pairs, and KiCad
+  10's variants as configurations. What Electura has no counterpart for on a board is kept and goes
+  back to KiCad unchanged; the import names it. Schematics, boards and netlists also one by one.
 * **Bill of materials** — CSV, generic or in JLCPCB's assembly format.
 * **Board editor** (the Board tab, `F2`) — the board is made from the schematic and follows it:
   * **Update from schematic** adds new components, removes the ones that are gone and follows
@@ -85,7 +88,8 @@ way there, in work packages.
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
 * **Command line** — `electura check | netlist | bom | annotate | find | plot | board | drc |
-  place | route | sim | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
+  place | route | sim | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
+  import-kicad-rules`.
 
 Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
 
@@ -157,7 +161,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-core` | Data model, connectivity, electrical check, annotation, BOM, board geometry, ratsnest, design rule check |
 | `crates/electura-library` | Built-in symbols and the box-symbol generator |
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
-| `crates/electura-kicad` | KiCad symbols, schematics, footprints, boards |
+| `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
