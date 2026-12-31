@@ -65,6 +65,9 @@ way there, in work packages.
     leads to a selection. Tracks you drew and locked ones stay; earlier automatic ones give way after
     you moved something. Stop it at any time and keep what is finished. You see the result first, and
     a list of what stayed open with what is in the way.
+  * **Place and route in one go** (*Tools → Place and route*) — from components parked beside the board
+    to a finished one. Where a track finds no way, components that are not locked move a little, no
+    further than you allow. You see the result first, and one undo takes it back.
   * **Board outline, cut-outs, slots and areas to keep free** — draw them, drag corners and edges,
     or type a size.
   * **Copper zones** — poured around everything else while you work, with thermal bridges,
@@ -111,7 +114,7 @@ way there, in work packages.
 * **For outside agents** — a Model Context Protocol server with the same tools, for the one project
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | annotate | find | plot | board | config |
-  drc | place | route | sim | fmeda | fab | step | import-kicad | export-kicad |
+  drc | place | route | autoboard | sim | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
 
 ## Run it
