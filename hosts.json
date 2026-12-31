@@ -1,4 +1,7 @@
 [
   { "host": "easyeda.com", "for": "symbols and footprints of LCSC parts" },
-  { "host": "jlcsearch.tscircuit.com", "for": "search for LCSC parts" }
+  { "host": "jlcsearch.tscircuit.com", "for": "search for LCSC parts" },
+  { "host": "api.anthropic.com", "for": "assistant, when the user has chosen Anthropic" },
+  { "host": "api.openai.com", "for": "assistant, when the user has chosen OpenAI" },
+  { "host": "openrouter.ai", "for": "assistant, when the user has chosen OpenRouter" }
 ]

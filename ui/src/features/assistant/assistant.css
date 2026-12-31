@@ -1,0 +1,52 @@
+/* The conversation scrolls, the field below it stays. */
+#right:has(> #right-body > #assistant) { overflow: hidden; }
+#right-body:has(> #assistant) { flex: 1; min-height: 0; display: flex; }
+#assistant { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#assistant .head { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px; border-bottom: 1px solid var(--border); }
+#assistant .service { flex: 1; min-width: 0; height: auto; padding: 3px 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; border-radius: 6px; }
+#assistant .service:hover { background: var(--hover); }
+#assistant .service > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#assistant .service .muted { font-size: 11px; }
+#assistant .log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+#assistant .log > * { flex: none; }
+#assistant .turn { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; user-select: text; }
+#assistant .turn.user { align-self: flex-end; max-width: 92%; padding: 7px 10px; border-radius: 10px 10px 3px 10px; background: var(--panel-2); border: 1px solid var(--border); }
+#assistant .turn code { font: 12px ui-monospace, monospace; padding: 0 3px; border-radius: 4px; background: var(--panel-2); }
+#assistant .step { display: flex; gap: 6px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#assistant .step svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--ok); }
+#assistant .step.failed svg { color: var(--warn); }
+#assistant .step .why { display: block; font-size: 11px; }
+#assistant .between { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 0; }
+#assistant .welcome { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+#assistant .welcome p { margin: 0; }
+#assistant .welcome button { height: auto; min-height: 30px; padding: 6px 10px; white-space: normal; text-align: left; justify-content: flex-start; }
+#assistant .welcome button.primary { justify-content: center; }
+#assistant .wait { display: flex; gap: 4px; padding: 4px 0; }
+#assistant .wait span { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: assistant-wait 1.2s infinite; }
+#assistant .wait span:nth-child(2) { animation-delay: 0.2s; }
+#assistant .wait span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes assistant-wait { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #assistant .wait span { animation: none; } }
+#assistant .composer { flex: none; display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px 4px; border-top: 1px solid var(--border); }
+#assistant .composer textarea { flex: 1; min-width: 0; resize: none; font: inherit; line-height: 1.45; padding: 6px 8px; }
+#assistant .composer .send { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; }
+#assistant .foot { flex: none; min-height: 20px; padding: 0 12px 6px; font-size: 11px; }
+#assistant [hidden] { display: none; }
+
+#assistant .problem, #assistant-setup .problem { color: var(--danger); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+
+#assistant-setup { width: min(520px, 92vw); }
+#assistant-setup[open] { display: flex; flex-direction: column; }
+#assistant-setup .grow { flex: 1; }
+#assistant-setup .setup-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+#assistant-setup .setup-body > * { flex: none; }
+#assistant-setup p { margin: 0; }
+#assistant-setup input[type="password"] { width: 100%; height: 28px; padding: 0 8px; font: inherit; color: var(--text); outline: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; }
+#assistant-setup input[type="password"]:focus { border-color: var(--accent); }
+#assistant-setup .small-print { font-size: 12px; }
+#assistant-setup .small-print button { margin-left: 6px; }
+#assistant-setup .section-title { margin: 6px 0 0; }
+#assistant-setup .disclosure { margin: 0; display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px; font-size: 12px; line-height: 1.45; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+#assistant-setup .disclosure dt { font-weight: 600; }
+#assistant-setup .disclosure dd { margin: 0; user-select: text; }
+#assistant-setup .dialog-foot:empty { display: none; }

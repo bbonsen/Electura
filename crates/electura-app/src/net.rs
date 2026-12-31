@@ -14,7 +14,7 @@ struct Host {
 }
 
 /// Is this a URL the app may fetch: https, on one of the hosts in `hosts.json`?
-fn allowed(url: &url::Url) -> bool {
+pub fn allowed(url: &url::Url) -> bool {
     let hosts: Vec<Host> = serde_json::from_str(HOSTS).unwrap_or_default();
     url.scheme() == "https" && url.port().is_none() && hosts.iter().any(|h| Some(h.host.as_str()) == url.host_str())
 }

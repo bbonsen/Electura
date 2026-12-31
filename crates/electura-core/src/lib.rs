@@ -11,6 +11,7 @@ pub mod clip;
 pub mod config;
 pub mod connectivity;
 pub mod drc;
+pub mod edit;
 pub mod erc;
 pub mod export;
 pub mod geom;

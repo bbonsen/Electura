@@ -1,0 +1,169 @@
+[
+  {
+    "name": "design_overview",
+    "description": "Read the open project in short: its sheets with their parts (reference, value, symbol, footprint), the nets that reach all sheets, and the state of the board. Start with this when you do not know the design yet.",
+    "schema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "command": "design.overview"
+  },
+  {
+    "name": "find_nets",
+    "description": "List nets with the pins on them. Give net names, or references of parts to get every net that touches them; give neither for all nets. Nets of a sheet below the top one are called '/Block name/NET'.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "names": { "type": "array", "items": { "type": "string" }, "description": "Exact net names, e.g. +5V" },
+        "refs": { "type": "array", "items": { "type": "string" }, "description": "References of parts, e.g. U1" }
+      },
+      "additionalProperties": false
+    },
+    "command": "design.nets"
+  },
+  {
+    "name": "read_parts",
+    "description": "Read parts in full: every pin with its number, name, type and net, the properties, the footprint and the place on the board in millimetres.",
+    "schema": {
+      "type": "object",
+      "properties": { "refs": { "type": "array", "items": { "type": "string" }, "description": "References, e.g. [\"U1\", \"R3\"]" } },
+      "required": ["refs"],
+      "additionalProperties": false
+    },
+    "command": "design.parts"
+  },
+  {
+    "name": "read_sheet",
+    "description": "Read what is drawn on one sheet: parts, labels, wires, blocks and notes with their ids, positions and nets. Needed only for the ids of single items, or for questions about the drawing itself.",
+    "schema": {
+      "type": "object",
+      "properties": { "sheet": { "type": "string", "description": "Name of the sheet" } },
+      "required": ["sheet"],
+      "additionalProperties": false
+    },
+    "command": "design.sheet"
+  },
+  {
+    "name": "check_schematic",
+    "description": "Run the electrical rule check and get its findings, such as pins that are not connected or nets without a driver. Run it after changing the schematic.",
+    "schema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "command": "erc",
+    "reply": ["issues"]
+  },
+  {
+    "name": "check_board",
+    "description": "Run the design rule check of the board and get its findings: clearances, connections still to route, and so on.",
+    "schema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "command": "board.drc",
+    "reply": ["issues", "errors", "warnings"]
+  },
+  {
+    "name": "parts_list",
+    "description": "Get the bill of materials: equal parts in one row with their references, value, footprint and order numbers.",
+    "schema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "command": "bom"
+  },
+  {
+    "name": "search_library",
+    "description": "Search the component library on this computer for a symbol. Returns the ids that edit_design takes, with the pins of each symbol. Passive parts are builtin:R, builtin:C, builtin:LED and the like. Supply symbols are not needed: connecting a pin to +5V or GND draws them.",
+    "schema": {
+      "type": "object",
+      "properties": { "query": { "type": "string", "description": "Words that must all occur, e.g. 'led' or 'op amp dual'" } },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "host": "searchLibrary"
+  },
+  {
+    "name": "search_parts_on_sale",
+    "description": "Search the LCSC catalogue on the internet for real parts, with stock and price. Use a few general words, such as '3.3V LDO SOT-23'; do not put details of the design in the query.",
+    "schema": {
+      "type": "object",
+      "properties": { "query": { "type": "string", "maxLength": 80 } },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "host": "searchOnSale"
+  },
+  {
+    "name": "get_part_on_sale",
+    "description": "Fetch symbol and footprint of an LCSC part. Returns the symbol id to use in edit_design and its pins.",
+    "schema": {
+      "type": "object",
+      "properties": { "id": { "type": "string", "pattern": "^C[0-9]+$", "description": "LCSC number, e.g. C25804" } },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "host": "getOnSale"
+  },
+  {
+    "name": "suggest_footprints",
+    "description": "Get likely names of standard footprints for a kind of part.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "prefix": { "type": "string", "description": "Letter of the reference: R, C, D, U, J ..." },
+        "pads": { "type": "integer", "description": "Number of pads" }
+      },
+      "required": ["prefix"],
+      "additionalProperties": false
+    },
+    "command": "footprint.suggest",
+    "withoutProject": true
+  },
+  {
+    "name": "edit_design",
+    "description": "Change the design. The changes go into a draft that the user sees as a proposal when you have finished, and accepts or rejects; you do not have to ask first. All edits of one call are made, or none. Put in one call what belongs together, for the user decides per call. Say what to connect, not where to draw it: places on the sheet are found for you.\n\nEdits:\n- {\"op\":\"add_part\",\"symbol\":id,\"value\":text,\"pins\":{pin: net or pin},\"footprint\"?,\"near\"?: ref,\"sheet\"?: name,\"ref\"?,\"props\"?} adds a part. Pins are given by number or name. A net name that exists joins that net, a new one makes a net; 'U1.3' or 'U1.RESET' joins a pin.\n- {\"op\":\"connect\",\"pin\":\"U1.3\",\"to\": net or pin}\n- {\"op\":\"no_connect\",\"pin\":\"U1.5\"} marks a pin as left open on purpose.\n- {\"op\":\"set\",\"ref\":\"R1\",\"value\"?,\"footprint\"?,\"dnp\"?: true when not fitted,\"props\"?: {name: text}}\n- {\"op\":\"remove\",\"items\":[references, or ids from read_sheet]} also takes away wires and labels that would be left hanging. Remove the wire or label by id to disconnect a pin.\n- {\"op\":\"move_on_board\",\"ref\":\"C1\",\"x\":mm,\"y\":mm,\"rot\"?: degrees,\"side\"?: \"top\" or \"bottom\"}\n\nExample, an indicator light on a supply: [{\"op\":\"add_part\",\"symbol\":\"builtin:R\",\"value\":\"1k\",\"pins\":{\"1\":\"+5V\",\"2\":\"PWR_LED\"}},{\"op\":\"add_part\",\"symbol\":\"builtin:LED\",\"value\":\"green\",\"pins\":{\"A\":\"PWR_LED\",\"K\":\"GND\"}}]",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "summary": { "type": "string", "description": "What this does, in a few words for the user, e.g. 'Add a power LED on +5V'" },
+        "edits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": { "type": "string", "enum": ["add_part", "connect", "no_connect", "set", "remove", "move_on_board"] },
+              "symbol": { "type": "string" },
+              "value": { "type": "string" },
+              "pins": { "type": "object", "additionalProperties": { "type": "string" } },
+              "footprint": { "type": "string" },
+              "near": { "type": "string" },
+              "sheet": { "type": "string" },
+              "ref": { "type": "string" },
+              "unit": { "type": "integer" },
+              "props": { "type": "object", "additionalProperties": { "type": "string" } },
+              "pin": { "type": "string" },
+              "to": { "type": "string" },
+              "dnp": { "type": "boolean" },
+              "items": { "type": "array", "items": { "type": "string" } },
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "rot": { "type": "number" },
+              "side": { "type": "string", "enum": ["top", "bottom"] }
+            },
+            "required": ["op"]
+          }
+        }
+      },
+      "required": ["summary", "edits"],
+      "additionalProperties": false
+    },
+    "command": "design.edit",
+    "changes": true
+  },
+  {
+    "name": "number_parts",
+    "description": "Give every part that has no number yet, such as 'R?', the next free one.",
+    "schema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "command": "annotate",
+    "changes": true,
+    "summary": "Number the parts"
+  },
+  {
+    "name": "update_board",
+    "description": "Bring the board in step with the schematic: put new parts on it, take off those that are gone. The parts need footprints. New parts lie beside the board until they are moved.",
+    "schema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "command": "board.sync",
+    "changes": true,
+    "summary": "Update the board from the schematic"
+  }
+]

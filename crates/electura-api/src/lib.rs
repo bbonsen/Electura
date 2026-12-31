@@ -48,6 +48,7 @@ areas! {
     project,
     library,
     schematic,
+    design,
     board,
     place,
     kicad,
