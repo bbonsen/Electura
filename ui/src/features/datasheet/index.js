@@ -19,7 +19,7 @@ import { PIN_TYPES, openSymbolEditor } from '../../libedit/symbol.js';
 import { openFootprintEditor } from '../../libedit/footprint.js';
 import { currentService, isLocal, originOf } from '../assistant/services.js';
 import { ask } from '../assistant/transport.js';
-import { FIELDS, OPTIONAL, makeDraft, merge, newPin, open, settle, doubts, problems, wizardSpec, sides, values } from './draft.js';
+import { FIELDS, OPTIONAL, hasOrder, makeDraft, merge, newPin, open, settle, doubts, problems, wizardSpec, sides, values } from './draft.js';
 import { standards } from './standard.js';
 import { MAX_PAGES, question, check } from './answer.js';
 import { read } from './read.js';
@@ -115,7 +115,7 @@ function pickPackage(pack, set = setFor(pack, now.reading.sets)) {
   const before = now.draft;
   now.pack = pack;
   now.set = set;
-  now.draft = makeDraft({ part: now.reading.part, set, pack });
+  now.draft = makeDraft({ part: now.reading.part, set, pack, clockwise: now.reading.clockwise });
   if (before) now.draft.part = before.part;
   now.edited = false;
   now.model = { ...fresh(), said: null };
@@ -228,15 +228,21 @@ function footprintOf() {
 function goOn() {
   if (problems(now.draft).length || allDoubts().length) return;
   const { draft } = now;
+  // An editor that is closed without saving leads back to the review.
+  const comesBack = (editor) => [...document.querySelectorAll('dialog[open]')].at(-1)?.addEventListener('close', () => { if (!editor.saved && now?.draft === draft) openDialog('datasheet'); }, { once: true });
   const symbol = (footprint) => {
     const sym = symbolOf(footprint);
     if (!sym) return toast('The symbol could not be made from these pins.', 'error');
-    openSymbolEditor({ symbol: { ...sym, _draft: true }, onSave: (saved) => { now.edited = false; setMode('schematic'); setTool('place', { symbol: saved }); } });
+    const editor = {};
+    openSymbolEditor({ symbol: { ...sym, _draft: true }, onSave: (made) => { editor.saved = true; now.edited = false; setMode('schematic'); setTool('place', { symbol: made }); } });
+    comesBack(editor);
   };
   dialog.close();
   const spec = wizardSpec(draft);
   if (!spec) return symbol(draft.land.standard);
-  openFootprintEditor({ spec, pins: draft.pins.map((p) => p.number.value.trim()), onSave: (fp) => symbol(fp.id) });
+  const editor = {};
+  openFootprintEditor({ spec, pins: draft.pins.map((p) => p.number.value.trim()), onSave: (fp) => { editor.saved = true; symbol(fp.id); } });
+  comesBack(editor);
 }
 
 /** Everything still to look at, the choice of footprint included: [name, value, key of its row]. */
@@ -317,7 +323,7 @@ function rows() {
   if (!draft) return [];
   return [
     ['name', draft.part.name], ['description', draft.part.description],
-    ...(draft.land.standard ? [['fit', draft.land.fit]] : Object.entries(draft.land.fields)), ['height', draft.height],
+    ...(draft.land.standard ? [['fit', draft.land.fit]] : Object.entries(draft.land.fields)), ['height', draft.height], ['order', hasOrder(draft) && draft.order],
     ...draft.pins.flatMap((p) => [[`${p.key}-number`, p.number], [`${p.key}-name`, p.name], [`${p.key}-type`, p.type]]),
   ].filter(([, v]) => v);
 }
@@ -432,6 +438,7 @@ function footprintPart() {
       known ? h('option', { value: land.standard, selected: true }, land.standard) : null), land.standard ? doubtLine(land.fit, 'Footprint') : null),
     land.standard ? null : h('div', { class: 'row' }, h('label', {}, 'Arrangement'), h('select', { 'aria-label': 'Arrangement', onchange: (e) => arrange(e.target.value) }, land.kind ? null : h('option', { value: '', selected: true, disabled: true }, 'Choose'), KINDS.map(([v, l]) => h('option', { value: v, selected: v === land.kind }, l)))),
     h('div', { class: 'fields' }, fields.map((f) => numberRow(f, land.fields[f])), numberRow('height', draft.height)),
+    hasOrder(draft) && open(draft.order) ? h('div', { class: 'row', dataset: { row: 'order' } }, h('label', {}, 'Order of the pads'), h('span', { class: 'grow' }, 'Clockwise'), source(draft.order), doubtLine(draft.order, 'Order of the pads')) : null,
     h('div', { class: 'preview' }, els.land = h('canvas', {}), els.landError = h('p', { class: 'muted' })));
 }
 
@@ -501,7 +508,7 @@ function drawFoot() {
     reveal(key);
   };
   els.foot.replaceChildren(...[
-    h('span', { class: `grow ${left.length || wrong.length ? 'todo' : 'muted'}`, role: 'status' }, wrong[0] || (left.length ? `${plural(left.length, 'value')} marked for you to check. Correct ${left.length === 1 ? 'it' : 'them'}, or say ${left.length === 1 ? 'it is' : 'they are'} right.` : 'Nothing is saved until you save it in the editors that follow.')),
+    h('span', { class: `grow ${left.length || wrong.length ? 'todo' : 'muted'}`, role: 'status' }, wrong[0] || (left.length ? `${plural(left.length, 'value')} marked for you to check. Correct ${left.length === 1 ? 'it' : 'them'}, or say ${left.length === 1 ? 'it is' : 'they are'} right.` : `${now.draft.land.standard || now.draft.land.kind ? '' : 'No footprint is chosen, so the part gets a symbol only. '}Nothing is saved until you save it in the editors that follow.`)),
     left.length ? h('button', { onclick: next }, 'Next to check') : null,
     h('button', { class: 'primary', disabled: !!(left.length || wrong.length), onclick: goOn }, wizardSpec(now.draft) ? 'Continue with the footprint' : 'Continue with the symbol'),
   ].filter(Boolean));
@@ -542,7 +549,7 @@ function mount(el) {
   el.addEventListener('drop', (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files || [])].find((x) => /\.pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) void openFile(f); else toast('Drop a PDF here.', 'error'); });
   el.addEventListener('close', () => now?.model?.busy?.abort());
   let width = 0;
-  if (globalThis.ResizeObserver) new ResizeObserver(() => { const w = els.view.clientWidth; if (w && Math.abs(w - width) > 4 && now?.sheet) { width = w; drawPage(); } }).observe(els.view);
+  if (globalThis.ResizeObserver) new ResizeObserver(() => { const w = els.view.clientWidth; if (w && Math.abs(w - width) > 4 && now?.sheet) { width = w; drawPage(); if (now.draft && els.land) drawPreviews(); } }).observe(els.view);
 }
 
 /** The service may have been changed in the assistant's dialog. */

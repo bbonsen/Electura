@@ -31,7 +31,7 @@ export const open = (v) => !!v?.doubt;
 export function settle(v, value = v.value) { v.changed ||= value !== v.value; v.value = value; v.doubt = ''; v.by = 'user'; }
 
 /** A new draft from what was read without a model. `set` and `pack` may be null. */
-export function makeDraft({ part = {}, set = null, pack = null }) {
+export function makeDraft({ part = {}, set = null, pack = null, clockwise = null }) {
   const draft = {
     part: {
       name: val(part.name?.value || '', { place: part.name?.place || null }),
@@ -40,6 +40,8 @@ export function makeDraft({ part = {}, set = null, pack = null }) {
     },
     pins: (set?.pins || []).map(pinOf),
     land: landOf(pack, set),
+    // Pads of a wizard or a standard footprint would be mirrored for such a part.
+    order: clockwise && val('clockwise', { place: clockwise, doubt: 'The datasheet says that the pins are counted clockwise, but most footprints count them counterclockwise. Compare the numbers with the drawing. In the footprint editor, select all pads and press X to mirror them.' }),
     height: pack?.fields.height ? val(pack.fields.height.value, { doubt: pack.fields.height.doubt || '', place: pack.fields.height.place }) : val(null),
   };
   padInMiddle(draft);
@@ -82,11 +84,14 @@ export function padInMiddle(draft) {
   if (!pin && fields.epW.value && !fields.epW.doubt && fields.epW.by !== 'user' && fields.pins?.value === draft.pins.length) fields.epW.doubt = 'The package has a pad in the middle, but no pin was found for it.';
 }
 
+export const hasOrder = ({ order, land }) => !!order && !!(land.standard || ['dual', 'quad', 'dip'].includes(land.kind));
+
 /** Every value of the draft that ends up in the part, with a name for it. */
 export function values(draft) {
   const out = [['Name', draft.part.name], ['Description', draft.part.description]];
   for (const p of draft.pins) for (const [k, label] of [['number', 'number'], ['name', 'name'], ['type', 'kind']]) out.push([`Pin ${p.number.value} ${label}`, p[k]]);
   if (!draft.land.standard) for (const [k, v] of Object.entries(draft.land.fields)) out.push([k, v]);
+  if (hasOrder(draft)) out.push(['order of the pads', draft.order]);
   if (draft.height.value != null) out.push(['height', draft.height]);
   return out;
 }

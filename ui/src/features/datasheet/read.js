@@ -1,29 +1,32 @@
 // Everything a datasheet gives without a model: read(sheet) goes through its pages and returns
-// { count, part, sets, packages, empty, pictured }.
+// { count, part, sets, packages, empty, pictured, clockwise }.
 //
 //   part      { name, description }, each { value, place } as far as page 1 gives them
 //   sets      the pins, one set for each package or group of packages: sets.js
 //   packages  sizes of packages and their pads: dims.js
 //   empty     pages without any text, which a model can read as pictures only
 //   pictured  pages that speak of the size or the pins of a package but have it in a picture
+//   clockwise where it says that the pins are counted clockwise, seen from above, or null
 
 import { pinTables, pinDrawings, maybePins, maybeDrawing, contents } from './pins.js';
 import { pinSets } from './sets.js';
 import { dimsOn, maybeDims, packages } from './dims.js';
 import { packageIn } from './names.js';
+import { around } from './words.js';
 
 /** A page break is a good moment to let the window breathe. */
 const breathe = () => new Promise((r) => setTimeout(r));
 
 export async function read(sheet, { name = '', onPage = () => {}, signal = null } = {}) {
   const tables = [], drawings = [], parts = [], empty = [], speaks = [];
-  let first = null;
+  let first = null, clockwise = null;
   for (let n = 1; n <= sheet.count; n++) {
     signal?.throwIfAborted();
     if (n % 5 === 1) { onPage(n); await breathe(); }
     const page = await sheet.page(n);
     if (n === 1) first = page;
     if (page.words.length < 12) { empty.push(n); continue; }
+    clockwise ||= countedClockwise(page);
     const [t, w, d] = [maybePins(page), maybeDrawing(page), maybeDims(page)];
     if (!contents(page) && page.lines.some((l) => l.text.length < 90 && /package (outline|dimensions?|drawing)|land(ing)? pattern|pin-?out|pin (configuration|assignment|connection)s?/i.test(l.text))) speaks.push(n);
     if (!t && !w && !d) continue;
@@ -37,7 +40,17 @@ export async function read(sheet, { name = '', onPage = () => {}, signal = null 
   }
   const sets = pinSets(tables, drawings), sizes = packages(parts);
   const used = new Set([...sets.flatMap((s) => s.pins.flatMap((p) => p.places.map((x) => x.page))), ...parts.map((p) => p.page)]);
-  return { count: sheet.count, part: partOn(first, name), sets, packages: sizes, empty, pictured: speaks.filter((n) => !used.has(n)) };
+  return { count: sheet.count, part: partOn(first, name), sets, packages: sizes, empty, pictured: speaks.filter((n) => !used.has(n)), clockwise };
+}
+
+/** Nearly every package counts its pins counterclockwise from above, and so do the footprints here. */
+function countedClockwise(page) {
+  const at = page.lines.findIndex((l) => /(?<!(counter|anti)[- ]?)\bclockwise\b/i.test(l.text));
+  if (at < 0) return null;
+  const line = page.lines[at];
+  const near = page.lines.slice(Math.max(0, at - 1), at + 2).map((l) => l.text).join(' ');
+  if (!/\bpins?\b|\bpads?\b/i.test(near) || !/number|count/i.test(near)) return null;
+  return { page: page.n, box: around(line.words), text: line.text };
 }
 
 /** The name of the part and what it is, from the largest words on page 1. */

@@ -477,4 +477,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `A3` 3D view | done, on `main`; not yet tried in the desktop app, nor the STEP file in a mechanical program (KiCad reads it) | `claude/a3-view3d-b1ad08` |
 | `A2` Interactive routing | done, on `main`; not yet tried in the desktop app | `claude/a2-routing-2a738a` |
 | `D2` MCP server | done, on `main`; tried with a scripted client only, a program of others still to try | `claude/d2-mcp-5bd1e5` |
+| `D3` Parts from datasheets | done; compared with ten datasheets by hand; a live model and the desktop app still to try | `claude/d3-datasheets-53709f` |
 | all others | open | – |

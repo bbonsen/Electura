@@ -185,6 +185,21 @@ test('pads calculated from the leads are close to those of known footprints', ()
   assert.ok(Math.abs(qfn.distance - 4.9) < 0.15 && Math.abs(qfn.padLength - 0.8) < 0.15 && Math.abs(qfn.padWidth - 0.25) < 0.06, JSON.stringify(qfn));
 });
 
+test('pins that are counted clockwise are pointed out, because footprints would be mirrored', async () => {
+  const says = (t) => reading([cover, page(pinPage(), { text: [[50, 600, t]] })]);
+  const { sheet, got } = await says('Note: The pin numbering is performed in clockwise direction when seen from above.');
+  assert.equal(got.clockwise.page, 2);
+  assert.ok(got.clockwise.box[0] === 50 && got.clockwise.box[2] > 200, String(got.clockwise.box));
+  const draft = makeDraft({ part: got.part, set: got.sets[0], clockwise: got.clockwise });
+  assert.ok(doubts(draft).some(([k, v]) => k === 'order of the pads' && /mirror/.test(v.doubt) && v.place.page === 2));
+  sheet.close();
+  for (const t of ['Pin numbers go counter-clockwise from above.', 'Pin numbers go counterclockwise from above.', 'Turn the knob clockwise to start.']) {
+    const r = await says(t);
+    assert.equal(r.got.clockwise, null, t);
+    r.sheet.close();
+  }
+});
+
 test('a file that is no PDF, and pages without text', async () => {
   await assert.rejects(openPdf(new TextEncoder().encode('<html>Not here</html>')), /PDF/);
   const { sheet, got } = await reading([cover, page({ lines: [[10, 10, 90, 90]] })]);

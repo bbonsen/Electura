@@ -64,7 +64,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Package wizard: rows, four-sided, ball grid, header, chip part | ✓ | `L1` |
 | Check of a footprint against its symbol: missing pads, overlaps, silkscreen on copper | ✓ | `L1` |
 | Whole KiCad libraries, symbols and footprint folders; deleting what is yours | ✓ | `B2` |
-| Components from a datasheet: the assistant drafts symbol and footprint, you review | ○ | `D3` |
+| Components from the PDF of a datasheet: pins and package sizes read from its text, reviewed next to the page (not yet tried in the desktop app) | ✓ | `D3` |
 
 ### 2.4 Board
 
@@ -157,7 +157,7 @@ IEC 61508.
 | Your own key, stored on your computer; nothing passes through an Electura server (tried on macOS) | ✓ | `D1` |
 | Explains a net, reviews the schematic, finds parts, makes changes as proposals you accept (tried against a stand-in only) | ◐ | `D1` |
 | The same tools for outside agents over the Model Context Protocol (tried with a scripted client only, not yet with a program of others) | ✓ | `D2` |
-| Symbol and footprint from a datasheet | ○ | `D3` |
+| Pins and sizes of a datasheet that stand in pictures only, checked against its text (tried against a stand-in only) | ◐ | `D3` |
 
 ### 2.12 Working with others and with other tools
 
@@ -634,6 +634,27 @@ first request.
   requests from web pages, such as OpenAI, works in the desktop app only.
 * Conversations are not saved.
 
+**Parts from datasheets** (`ui/src/features/datasheet`, `D3`). The PDF is read on the user's computer
+first, and that is enough for most parts; a model is asked only when the user presses the button.
+
+* *Reading.* pdf.js gives the words of a page with their places, and the lines drawn on it. Pin tables
+  are found by the lines or, without lines, by the columns; pin drawings by numbers that run along the
+  sides of a package with a name next to each; sizes by the letters of the usual tables and by drawings
+  whose numbers fit together (outer distance less two pads is the inner one). A table and a drawing of the
+  same package are held against each other. Where only the leads are given, the pads are calculated after
+  IPC-7351 and say so.
+* *A draft of values.* Each value keeps its page and place, who it is from (text, model, both, user) and,
+  where there is reason, a doubt in words. The review shows the page with the place next to it. The
+  editors of `L1` open only when no doubt is left, and only they save. A part that counts its pins
+  clockwise is pointed out, since a usual footprint would be its mirror image.
+* *Asking a model.* It uses the service chosen for the assistant. The dialog says which pages go where,
+  as text or also as pictures, and nothing else goes along but the names of part and package. The model
+  has one tool, a form to fill in; other calls are not looked at. It has to quote the page for every
+  value, and the quote is looked up in the text. Where text and model differ, the text stays and gets a
+  doubt; only the text or the user can clear one, never a second answer of a model.
+* *Limits.* Scanned pages have no text, and some kinds of scan (JPEG 2000, JBIG2) are not drawn either.
+  Packages with an odd number of leads on two sides, such as SOT-23, use a standard footprint.
+
 **Outside agents** (`crates/electura-mcp`, `D2`). A server for the Model Context Protocol over standard
 input and output, written from the specification without an SDK. It speaks revision 2026-07-28, where
 every request stands on its own, and serves clients of earlier revisions that begin with `initialize`.
@@ -682,6 +703,9 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 * Electura is MIT or Apache-2.0. New dependencies need a compatible licence and a reason.
 * No content of the KiCad libraries is in this repository. Tests compare against an installed
   KiCad where there is one.
+* pdf.js from Mozilla (Apache-2.0, two unchanged files of 1.9 MB, `features/datasheet/pdfjs`) reads
+  PDFs. It is loaded only when a datasheet is opened.
+* Datasheets belong to their makers. None is in this repository; the tests make their own PDFs.
 * EasyEDA / LCSC part data stays subject to its owner's terms; the app fetches it for the user on
   request and does not ship it. How to treat its licence notice is an open decision (see the
   roadmap).
