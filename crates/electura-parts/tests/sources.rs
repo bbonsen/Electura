@@ -148,5 +148,6 @@ fn problems_are_told_apart() {
     assert!(wait.message.ends_with("Try again in 41 seconds."), "{}", wait.message);
     assert!(ask("digikey", reply(400, r#"{"detail":"Keywords is too long"}"#, false)).message.contains("too long"));
     assert!(ask("lcsc", reply(400, r#"{"error":"Invalid search","error_code":"invalid_search","message":"Add another"}"#, false)).message.contains("three letters"));
+    assert_eq!(ask("lcsc", reply(429, r#"{"error":"Too many requests"}"#, false)).kind, Kind::Limit);
     assert!(ask("lcsc", reply(200, r#"{"error":"D1 query failed","message":"busy"}"#, false)).message.contains("busy"));
 }

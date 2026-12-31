@@ -46,7 +46,10 @@ impl Source for Lcsc {
         numbers.iter().map(|n| Request::get(format!("https://jlcsearch.tscircuit.com/components/list.json?search={}&full=true", percent_encode(n)))).collect()
     }
 
-    fn problem(&self, _: u16, json: &Value) -> Option<Problem> {
+    fn problem(&self, status: u16, json: &Value) -> Option<Problem> {
+        if status == 429 {
+            return None;
+        }
         let error = json.get("error")?;
         // It wants one word of at least three letters or digits.
         if json["error_code"] == "invalid_search" {
