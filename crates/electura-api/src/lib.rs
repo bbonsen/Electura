@@ -53,6 +53,7 @@ areas! {
     design,
     board,
     config,
+    diff,
     place,
     sim,
     fmeda,
