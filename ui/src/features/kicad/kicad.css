@@ -1,0 +1,10 @@
+/* What KiCad files brought, and what they could not. */
+
+dialog.kicad-dialog { width: min(640px, 94vw); max-height: 82vh; }
+dialog.kicad-dialog[open] { display: flex; flex-direction: column; }
+.kicad-body { overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+.kicad-body p { margin: 0; line-height: 1.5; }
+.kicad-body ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; font-size: 13px; }
+.kicad-body li { overflow-wrap: anywhere; }
+.kicad-choice { display: flex; flex-direction: column; gap: 6px; }
+.kicad-choice button { justify-content: flex-start; }

@@ -4,25 +4,34 @@
 //! board, every component as a footprint with its pads and drawings, tracks as segments, vias,
 //! zone outlines with their clearance, priority and thermal bridges (KiCad fills them: press B, or
 //! `kicad-cli pcb drc --refill-zones`), keep-out areas, text and drawings on the board, and the
-//! board outline and its cut-outs on `Edge.Cuts`.
+//! board outline and its cut-outs on `Edge.Cuts`. What came from KiCad and has no counterpart in
+//! Electura is written as it was, see [`crate::kept`], and the configurations of the project as
+//! KiCad 10's variants.
 //!
-//! Not written: the design rules and net classes (KiCad keeps them in the `.kicad_pro` project
-//! file, not in the board) and texts in footprint drawings.
+//! The design rules and net classes are not in this file: KiCad keeps them in the project file,
+//! see [`crate::project`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{copper_layer_name, default_layer_name, r6};
+use super::import::{xy, Edges};
+use super::{arc_points, copper_layer_name, default_layer_name, drawings, r6};
+use crate::footprint::contents;
+use crate::kept::{self, Place};
+use crate::net_names::kicad_names;
+use crate::schematic::other_fields;
 use crate::util::{atom, node, norm_deg, num, nums, string, uuid_from, yes_no};
 use electura_core::board::{footprint_box, pad_nets, rotate, Shape};
 use electura_core::geom::{centroid, convex_pieces, margin_inside, signed_area2};
-use electura_core::netlist::netlist;
+use electura_core::netlist::{netlist, Component};
+use crate::variants::{variant_nodes, variants, Variant};
 use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{Board, BoardComponent, BoardSide, Drawing, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Project};
 
 /// The project's board as a KiCad `.kicad_pcb` file (format version 20240108, KiCad 8).
 ///
-/// Net names are Electura's (`GND`, `Net-(C1-1)`), pads get the net the schematic gives them.
+/// Pads get the net the schematic gives them, and nets the names KiCad has for them in the
+/// exported schematic (`GND`, `/SDA`, `Net-(D1-A)`), see [`crate::net_names`].
 /// Fails when the project has no board, when the number of copper layers is odd (KiCad does not
 /// load such a board; a board with one copper layer becomes one with an unused `B.Cu`), or when
 /// a track, via or zone is on a copper layer the stackup does not have.
@@ -34,7 +43,10 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     }
     let netlist = netlist(project);
     let pad_net = pad_nets(&netlist);
-    let ctx = Ctx { project, board, layers, nets: net_table(project, board, &netlist, &pad_net), pad_net };
+    let nets = net_table(project, board, &netlist, &pad_net);
+    let mut variants = variants(project);
+    variants.retain(|v| v.on_board);
+    let ctx = Ctx { project, board, layers, nets, pad_net, names: kicad_names(project, &netlist), variants };
 
     let mut items = vec![
         nums("version", &[20_240_108.0]),
@@ -50,10 +62,14 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     let mut by_code: Vec<(&String, &usize)> = ctx.nets.iter().collect();
     by_code.sort_by_key(|(_, code)| **code);
     for (name, code) in by_code {
-        items.push(node("net", vec![num(*code as f64), string(name)]));
+        items.push(node("net", vec![num(*code as f64), string(ctx.name(name))]));
     }
 
-    let values: BTreeMap<&str, &electura_core::netlist::Component> = netlist.components.iter().map(|c| (c.reference.as_str(), c)).collect();
+    if !ctx.variants.is_empty() {
+        items.push(node("variants", ctx.variants.iter().map(|v| node("variant", vec![node("name", vec![string(&v.name)])])).collect()));
+    }
+
+    let values: BTreeMap<&str, &Component> = netlist.components.iter().map(|c| (c.reference.as_str(), c)).collect();
     for comp in &board.components {
         items.push(ctx.footprint_node(comp, values.get(comp.reference.as_str()).copied()));
     }
@@ -61,31 +77,41 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     let edge = |ring: &[[f64; 2]], id: &str| {
         node("gr_poly", vec![points(ring), stroke(0.05), node("fill", vec![atom("none")]), node("layer", vec![string("Edge.Cuts")]), ctx.uuid(id)])
     };
-    if board.outline.len() >= 3 {
-        items.push(edge(&board.outline, "outline"));
+    let kept_edges = kept::read(&board.foreign, kept::EDGES);
+    let from_kept = Edges::read(&kept_edges);
+    if !kept_edges.is_empty() && from_kept.outline == board.outline && from_kept.cutouts == board.cutouts {
+        items.extend(kept_edges.iter().enumerate().map(|(n, i)| ctx.with_id(i, &format!("edge|{n}"))));
+    } else {
+        if board.outline.len() >= 3 {
+            items.push(edge(&board.outline, "outline"));
+        }
+        for (i, cut) in board.cutouts.iter().enumerate().filter(|(_, c)| c.len() >= 3) {
+            items.push(edge(cut, &format!("cutout|{i}")));
+        }
     }
-    for (i, cut) in board.cutouts.iter().enumerate().filter(|(_, c)| c.len() >= 3) {
-        items.push(edge(cut, &format!("cutout|{i}")));
-    }
-    for d in &board.drawings {
-        items.extend(ctx.drawing_nodes(d));
-    }
+    items.extend(ctx.drawing_nodes());
+    items.extend(kept::read(&board.foreign, kept::KICAD).iter().enumerate().map(|(n, i)| ctx.with_id(&ctx.with_net_codes(i), &format!("kept|{n}"))));
 
+    let arcs: Vec<TrackArc> = kept::read(&board.foreign, kept::ARCS).iter().filter_map(TrackArc::read).collect();
     for (ti, track) in board.tracks.iter().enumerate() {
         let layer = ctx.copper(track.layer, &format!("track {}", label(&track.id, ti)))?;
-        for (si, seg) in track.pts.windows(2).enumerate() {
-            let mut seg_items = vec![
-                nums("start", &[r6(seg[0][0]), r6(seg[0][1])]),
-                nums("end", &[r6(seg[1][0]), r6(seg[1][1])]),
-                nums("width", &[r6(track.width)]),
-            ];
+        let mut si = 0;
+        while si + 1 < track.pts.len() {
+            let arc = arcs.iter().find_map(|a| a.along(&layer, track.width, &track.pts[si..]));
+            let (tag, ends, step) = arc.unwrap_or_else(|| {
+                let end = |tag: &str, p: [f64; 2]| nums(tag, &[r6(p[0]), r6(p[1])]);
+                ("segment", vec![end("start", track.pts[si]), end("end", track.pts[si + 1])], 1)
+            });
+            let mut seg_items = ends;
+            seg_items.push(nums("width", &[r6(track.width)]));
             if track.locked {
                 seg_items.push(yes_no("locked", true));
             }
             seg_items.push(node("layer", vec![string(&layer)]));
             seg_items.push(ctx.net_code(&track.net));
             seg_items.push(ctx.uuid(&format!("track|{ti}|{}|{si}", track.id)));
-            items.push(node("segment", seg_items));
+            items.push(node(tag, seg_items));
+            si += step;
         }
     }
 
@@ -124,7 +150,7 @@ pub fn export_board(project: &Project) -> Result<String, String> {
         }
         // With solid or no connections the numbers mean nothing, but KiCad wants valid ones.
         let or = |v: f64, usual: f64| if v > 0.0 { r6(v) } else { usual };
-        let mut zone_items = vec![ctx.net_code(&zone.net), node("net_name", vec![string(&zone.net)])];
+        let mut zone_items = vec![ctx.net_code(&zone.net), node("net_name", vec![string(ctx.name(&zone.net))])];
         if zone.locked {
             zone_items.push(yes_no("locked", true));
         }
@@ -172,6 +198,41 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     Ok(sexpr::to_string(&node("kicad_pcb", items)))
 }
 
+/// A track that KiCad had as an arc, and the points it was turned into.
+struct TrackArc {
+    ends: [(f64, f64); 3],
+    layer: String,
+    width: f64,
+    pts: Vec<[f64; 2]>,
+}
+
+impl TrackArc {
+    fn read(item: &Sexpr) -> Option<TrackArc> {
+        let ends = [xy(item, "start")?, xy(item, "mid")?, xy(item, "end")?];
+        let pts = arc_points(ends[0], ends[1], ends[2]).into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect();
+        Some(TrackArc { ends, layer: item.child_text("layer")?.to_string(), width: r6(item.child_f64("width")?), pts })
+    }
+
+    /// The arc, when a track starts with its points, in either direction: the KiCad item, its ends
+    /// and how many pieces of the track it stands for.
+    fn along(&self, layer: &str, width: f64, track: &[[f64; 2]]) -> Option<(&'static str, Vec<Sexpr>, usize)> {
+        let n = self.pts.len();
+        if self.layer != layer || (self.width - width).abs() > 1e-6 || track.len() < n || n < 3 {
+            return None;
+        }
+        let [s, m, e] = self.ends;
+        let (s, e) = if self.pts == track[..n] {
+            (s, e)
+        } else if self.pts.iter().rev().eq(&track[..n]) {
+            (e, s)
+        } else {
+            return None;
+        };
+        let at = |tag: &str, p: (f64, f64)| nums(tag, &[r6(p.0), r6(p.1)]);
+        Some(("arc", vec![at("start", s), at("mid", m), at("end", e)], n - 1))
+    }
+}
+
 /// How a message names a track, via or zone: its id, or its position in the list.
 fn label(id: &str, index: usize) -> String {
     if id.is_empty() {
@@ -204,7 +265,7 @@ fn points(pts: &[[f64; 2]]) -> Sexpr {
 }
 
 /// `(stroke (width w) (type solid))`
-fn stroke(width: f64) -> Sexpr {
+pub(crate) fn stroke(width: f64) -> Sexpr {
     node("stroke", vec![nums("width", &[width]), node("type", vec![atom("solid")])])
 }
 
@@ -224,6 +285,8 @@ fn net_table(project: &Project, board: &Board, netlist: &electura_core::netlist:
     used.extend(board.tracks.iter().map(|t| t.net.as_str()));
     used.extend(board.vias.iter().map(|v| v.net.as_str()));
     used.extend(board.zones.iter().map(|z| z.net.as_str()));
+    let kept = kept::read(&board.foreign, kept::KICAD);
+    used.extend(kept.iter().filter_map(|i| i.child_text("net")));
     used.remove("");
     let mut table = BTreeMap::new();
     let in_order = netlist.nets.iter().map(|n| n.name.as_str()).filter(|n| used.contains(n));
@@ -244,11 +307,20 @@ struct Ctx<'a> {
     nets: BTreeMap<String, usize>,
     /// (reference, pad number) → net name.
     pad_net: BTreeMap<(String, String), String>,
+    /// Net name → KiCad's name of it.
+    names: BTreeMap<String, String>,
+    /// The configurations that use this board.
+    variants: Vec<Variant>,
 }
 
 impl Ctx<'_> {
     fn uuid(&self, item: &str) -> Sexpr {
         node("uuid", vec![string(&uuid_from(&format!("{}|board|{item}", self.project.name)))])
+    }
+
+    /// KiCad's name of a net; copper on a net the schematic does not have keeps its name.
+    fn name<'a>(&'a self, net: &'a str) -> &'a str {
+        self.names.get(net).map_or(net, String::as_str)
     }
 
     /// `(net code)`; code 0 is "no net".
@@ -365,70 +437,57 @@ impl Ctx<'_> {
         node("stackup", items)
     }
 
-    /// A drawing of the board itself. KiCad has the same shapes as in a footprint under other names.
-    fn drawing_nodes(&self, d: &Drawing) -> Vec<Sexpr> {
-        let (kind, back) = match d.layer.as_str() {
-            "silk-top" => ("silk", false),
-            "silk-bottom" => ("silk", true),
-            other => (other, false),
-        };
-        let id = |part: usize| self.uuid(&format!("drawing|{}|{part}", d.id));
-        if let Graphic::Text { x, y, text, size, anchor, .. } = &d.shape {
-            let layer = match (kind, back) {
-                ("silk", false) => "F.SilkS",
-                ("silk", true) => "B.SilkS",
-                ("fab", _) => "F.Fab",
-                _ => return Vec::new(),
-            };
-            let mut effects = vec![node("font", vec![nums("size", &[r6(*size), r6(*size)]), nums("thickness", &[r6(d.line_width())])])];
-            // Text on the back is mirrored about its anchor.
-            let mut justify = match anchor.as_str() {
-                "start" => vec![atom("left")],
-                "end" => vec![atom("right")],
-                _ => Vec::new(),
-            };
-            if back {
-                justify.push(atom("mirror"));
+    /// The texts and lines on the board: as KiCad had them where they are unchanged.
+    fn drawing_nodes(&self) -> Vec<Sexpr> {
+        let mut left: Vec<&Drawing> = self.board.drawings.iter().collect();
+        let mut out = Vec::new();
+        for (n, item) in kept::read(&self.board.foreign, kept::DRAWINGS).into_iter().enumerate() {
+            let Some(converted) = drawings::convert(&item) else { continue };
+            let found: Vec<usize> = converted.drawings.iter().filter_map(|d| left.iter().position(|l| drawings::same(l, d))).collect();
+            if found.len() == converted.drawings.len() {
+                let mut i = 0;
+                left.retain(|_| {
+                    i += 1;
+                    !found.contains(&(i - 1))
+                });
+                out.push(self.with_id(&item, &format!("kept drawing|{n}")));
             }
-            if !justify.is_empty() {
-                effects.push(node("justify", justify));
-            }
-            return vec![node("gr_text", vec![string(text), nums("at", &[r6(*x), r6(*y)]), node("layer", vec![string(layer)]), id(0), node("effects", effects)])];
         }
-        // On the board itself nothing is flipped: only the layer is the one of the back.
-        let g = FootprintGraphic { layer: kind.to_string(), width: Some(d.line_width()), shape: d.shape.clone() };
-        let place = Placement { back: false, angle: 0.0 };
-        let rename = |s: Sexpr| match s {
-            Sexpr::List(items) => Sexpr::List(
-                items
-                    .into_iter()
-                    .map(|i| match i {
-                        Sexpr::Atom(a) if a.starts_with("fp_") => Sexpr::Atom(a.replacen("fp_", "gr_", 1)),
-                        Sexpr::List(l) if back && l.first() == Some(&atom("layer")) => node("layer", vec![string("B.SilkS")]),
-                        other => other,
-                    })
-                    .collect(),
-            ),
-            other => other,
-        };
-        graphic_nodes(&g, &place, id).into_iter().map(rename).collect()
+        for d in left {
+            out.extend(drawings::nodes(d, |part| self.uuid(&format!("drawing|{}|{part}", d.id))));
+        }
+        out
     }
 
-    fn footprint_node(&self, comp: &BoardComponent, part: Option<&electura_core::netlist::Component>) -> Sexpr {
+    /// A kept item with an id of its own.
+    fn with_id(&self, item: &Sexpr, id: &str) -> Sexpr {
+        let mut items = item.items().to_vec();
+        items.push(self.uuid(id));
+        Sexpr::List(items)
+    }
+
+    /// A kept item with the nets it names as numbers, as KiCad 8 wants them.
+    fn with_net_codes(&self, item: &Sexpr) -> Sexpr {
+        let change = |i: Sexpr| match (i.tag(), i.arg_text(0)) {
+            (Some("net"), Some(name)) => Some(self.net_code(name)),
+            _ => Some(i),
+        };
+        kept::rewrite(item, &change).unwrap_or_else(|| item.clone())
+    }
+
+    fn footprint_node(&self, comp: &BoardComponent, part: Option<&Component>) -> Sexpr {
         let empty = Footprint::default();
         let fp = self.project.footprints.get(&comp.footprint).unwrap_or(&empty);
         let back = comp.side == BoardSide::Bottom;
         // See the table in the module documentation.
         let angle = r6(norm_deg(if back { 180.0 - comp.rot } else { -comp.rot }));
-        let place = Placement { back, angle };
+        let place = Place { x: comp.x, y: comp.y, angle, back };
         let seed = format!("fp|{}", comp.reference);
-        let side = |front: &'static str, behind: &'static str| if back { behind } else { front };
-
         let mut items = vec![string(&kicad_footprint_name(&comp.footprint))];
         if comp.locked {
             items.push(yes_no("locked", true));
         }
-        items.push(node("layer", vec![string(side("F.Cu", "B.Cu"))]));
+        items.push(node("layer", vec![string(if back { "B.Cu" } else { "F.Cu" })]));
         items.push(self.uuid(&seed));
         let mut at = vec![r6(comp.x), r6(comp.y)];
         if angle != 0.0 {
@@ -439,43 +498,92 @@ impl Ctx<'_> {
             items.push(node("descr", vec![string(&fp.description)]));
         }
 
-        // Reference above the footprint and value below it, as seen in the footprint's own frame.
-        let extent = footprint_box(fp).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
-        let text = |name: &str, value: &str, y: f64, layer: &str| text_property(name, value, &place, y, layer, self.uuid(&format!("{seed}|{name}")));
-        items.push(text("Reference", &comp.reference, extent[1] - 1.2, side("F.SilkS", "B.SilkS")));
-        items.push(text("Value", part.map_or("", |p| p.value.as_str()), extent[3] + 1.2, side("F.Fab", "B.Fab")));
+        let own = kept::read(&comp.foreign, kept::KICAD);
+        let fields = fields(self.project, comp, fp, part, &place, |name| self.uuid(&format!("{seed}|{name}")));
+        let kept_field = |name: &str| own.iter().find(|i| i.tag() == Some("property") && i.arg_text(0) == Some(name));
+        for field in &fields {
+            // Where KiCad had the text, with what it says now.
+            items.push(match field.arg_text(0).and_then(kept_field) {
+                Some(kept) if part.is_none() && field.arg_text(0) == Some("Value") => self.with_id(&place.to_board(kept), &format!("{seed}|Value")),
+                Some(kept) => self.with_id(&with_value(&place.to_board(kept), field.arg_text(1).unwrap_or("")), &format!("{seed}|{}", field.arg_text(0).unwrap_or(""))),
+                None => field.clone(),
+            });
+        }
+        let others = own.iter().filter(|i| i.tag() == Some("property") && !fields.iter().any(|f| f.arg_text(0) == i.arg_text(0)));
+        items.extend(others.map(|i| self.with_id(&place.to_board(i), &format!("{seed}|{}", i.arg_text(0).unwrap_or("")))));
         if let Some(path) = schematic_path(self.project, comp) {
             items.push(node("path", vec![string(&path)]));
         }
 
-        let mut attr = Vec::new();
-        if fp.pads.iter().any(|p| p.kind == PadKind::Through) {
-            attr.push(atom("through_hole"));
-        } else if fp.pads.iter().any(|p| p.kind == PadKind::Smd) {
-            attr.push(atom("smd"));
-        }
-        if comp.free {
-            attr.extend(["board_only", "exclude_from_pos_files", "exclude_from_bom"].map(atom));
-        }
-        if part.is_some_and(|p| p.dnp) {
-            attr.push(atom("dnp"));
+        let kept_attr = own.iter().find(|i| i.tag() == Some("attr"));
+        let mut attr = kept_attr.map_or_else(|| attributes(fp, comp.free), |a| a.args().iter().filter_map(|w| w.text()).map(str::to_string).collect());
+        if let Some(part) = part {
+            attr.retain(|w| w != "dnp");
+            if part.dnp {
+                attr.push("dnp".to_string());
+            }
         }
         if !attr.is_empty() {
-            items.push(node("attr", attr));
+            items.push(node("attr", attr.iter().map(|w| atom(w)).collect()));
         }
 
-        for (gi, g) in fp.graphics.iter().enumerate() {
-            items.extend(graphic_nodes(g, &place, |part: usize| self.uuid(&format!("{seed}|g{gi}|{part}"))));
+        if let Some(source) = part.and_then(|p| p.sources().into_iter().next()) {
+            items.extend(variant_nodes(self.variants.iter(), &source));
         }
-        for (pi, pad) in fp.pads.iter().enumerate() {
-            let net = self.pad_net.get(&(comp.reference.clone(), pad.number.clone())).filter(|n| !n.is_empty());
-            let net = net.and_then(|name| self.nets.get(name).map(|code| (*code, name.as_str())));
-            items.extend(pad_nodes(pad, &place, net, |part: usize| {
-                self.uuid(&if part == 0 { format!("{seed}|pad{pi}") } else { format!("{seed}|pad{pi}|{part}") })
-            }));
-        }
+
+        let different = comp.foreign.contains_key(kept::FOOTPRINT).then(|| kept::read(&comp.foreign, kept::FOOTPRINT));
+        items.extend(contents(
+            fp,
+            different,
+            &place,
+            |number| {
+                let net = self.pad_net.get(&(comp.reference.clone(), number.to_string())).filter(|n| !n.is_empty());
+                net.and_then(|name| self.nets.get(name).map(|code| (*code, self.name(name))))
+            },
+            |what| self.uuid(&format!("{seed}|{what}")),
+        ));
         node("footprint", items)
     }
+}
+
+/// The texts every component has in KiCad: the reference above the footprint and the value below
+/// it, as seen in the footprint's own frame. Components that are not in the schematic have no
+/// printed name. The other fields are there without being shown.
+pub(crate) fn fields(project: &Project, comp: &BoardComponent, fp: &Footprint, part: Option<&Component>, place: &Place, uuid: impl Fn(&str) -> Sexpr) -> Vec<Sexpr> {
+    let extent = footprint_box(fp).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
+    let side = |front: &'static str, behind: &'static str| if place.back { behind } else { front };
+    let mut out = vec![
+        text_property("Reference", &comp.reference, place, extent[1] - 1.2, side("F.SilkS", "B.SilkS"), comp.free, uuid("Reference")),
+        text_property("Value", part.map_or("", |p| p.value.as_str()), place, extent[3] + 1.2, side("F.Fab", "B.Fab"), false, uuid("Value")),
+    ];
+    let first = part.and_then(|c| c.units.first()).and_then(|u| project.sheet(&u.sheet)?.parts.iter().find(|p| p.id == u.part));
+    for (name, value) in first.map(|p| other_fields(p, project.symbols.get(&p.symbol))).unwrap_or_default().into_iter().filter(|(_, v)| !v.is_empty()) {
+        out.push(text_property(&name, &value, place, 0.0, side("F.Fab", "B.Fab"), true, uuid(&name)));
+    }
+    out
+}
+
+/// A property with another value.
+fn with_value(property: &Sexpr, value: &str) -> Sexpr {
+    let mut items = property.items().to_vec();
+    if let Some(v) = items.get_mut(2) {
+        *v = string(value);
+    }
+    Sexpr::List(items)
+}
+
+/// KiCad's attributes of a component: those of its footprint, and what says that it is not in the
+/// schematic.
+pub(crate) fn attributes(fp: &Footprint, free: bool) -> Vec<String> {
+    let mut words = crate::footprint::attributes(fp);
+    if free {
+        for w in ["board_only", "exclude_from_pos_files", "exclude_from_bom"] {
+            if !words.iter().any(|x| x == w) {
+                words.push(w.to_string());
+            }
+        }
+    }
+    words
 }
 
 /// The KiCad `Library:Name` of a footprint id. Electura ids of footprints taken from KiCad
@@ -506,41 +614,21 @@ fn schematic_path(project: &Project, comp: &BoardComponent) -> Option<String> {
     Some(path)
 }
 
-/// Where a footprint sits, as far as its contents are concerned.
-pub(crate) struct Placement {
-    pub back: bool,
-    /// The footprint's angle in the file, degrees counter-clockwise.
-    pub angle: f64,
-}
-
-impl Placement {
-    /// A footprint on the back is stored flipped top to bottom.
-    fn y(&self, y: f64) -> f64 {
-        if self.back {
-            -y
-        } else {
-            y
-        }
-    }
-
-    fn xy(&self, tag: &str, x: f64, y: f64) -> Sexpr {
-        nums(tag, &[r6(x), r6(self.y(y))])
-    }
-}
-
 /// The reference or value of a footprint, centred at height `y` of its own frame.
-pub(crate) fn text_property(name: &str, value: &str, place: &Placement, y: f64, layer: &str, uuid: Sexpr) -> Sexpr {
+pub(crate) fn text_property(name: &str, value: &str, place: &Place, y: f64, layer: &str, hide: bool, uuid: Sexpr) -> Sexpr {
     let mut effects = vec![node("font", vec![nums("size", &[1.0, 1.0]), nums("thickness", &[0.15])])];
     if place.back {
         effects.push(node("justify", vec![atom("mirror")]));
     }
-    node(
-        "property",
-        vec![string(name), string(value), nums("at", &[0.0, r6(place.y(y))]), node("layer", vec![string(layer)]), uuid, node("effects", effects)],
-    )
+    let mut items = vec![string(name), string(value), nums("at", &[0.0, r6(place.flip(y))]), node("layer", vec![string(layer)])];
+    if hide {
+        items.push(yes_no("hide", true));
+    }
+    items.extend([uuid, node("effects", effects)]);
+    node("property", items)
 }
 
-pub(crate) fn graphic_nodes(g: &FootprintGraphic, place: &Placement, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
+pub(crate) fn graphic_nodes(g: &FootprintGraphic, place: &Place, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
     let layer = match (g.layer.as_str(), place.back) {
         ("silk", false) => "F.SilkS",
         ("silk", true) => "B.SilkS",
@@ -563,7 +651,7 @@ pub(crate) fn graphic_nodes(g: &FootprintGraphic, place: &Placement, uuid: impl 
     match &g.shape {
         Graphic::Line { pts, closed, fill: f, .. } => {
             if *closed && pts.len() >= 3 {
-                let pts: Vec<[f64; 2]> = pts.iter().map(|p| [p[0], place.y(p[1])]).collect();
+                let pts: Vec<[f64; 2]> = pts.iter().map(|p| [p[0], place.flip(p[1])]).collect();
                 vec![finish("fp_poly", vec![points(&pts)], Some(fill(f)), 0)]
             } else {
                 // KiCad has no open polyline: one line per segment.
@@ -592,7 +680,7 @@ pub(crate) fn graphic_nodes(g: &FootprintGraphic, place: &Placement, uuid: impl 
 
 /// A pad, followed by the openings of its paste when that is split into windows (KiCad has these
 /// as pads without copper). `uuid` gives the id of each part.
-pub(crate) fn pad_nodes(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
+pub(crate) fn pad_nodes(pad: &Pad, place: &Place, net: Option<(usize, &str)>, uuid: impl Fn(usize) -> Sexpr) -> Vec<Sexpr> {
     let mut out = vec![pad_node(pad, place, net, uuid(0))];
     let windows = pad.paste_windows();
     if windows.len() > 1 {
@@ -618,10 +706,10 @@ pub(crate) fn pad_nodes(pad: &Pad, place: &Placement, net: Option<(usize, &str)>
 }
 
 /// `(at x y angle)` for something at `x`, `y` of the footprint that is turned with the pad.
-fn pad_at(pad: &Pad, place: &Placement, x: f64, y: f64) -> Sexpr {
+fn pad_at(pad: &Pad, place: &Place, x: f64, y: f64) -> Sexpr {
     // The angle in the file includes the footprint's; on the back the pad's own angle is negated.
     let angle = r6(norm_deg(if place.back { place.angle + pad.rot } else { place.angle - pad.rot }));
-    let mut at = vec![r6(x), r6(place.y(y))];
+    let mut at = vec![r6(x), r6(place.flip(y))];
     if angle != 0.0 {
         at.push(angle);
     }
@@ -642,7 +730,26 @@ fn anchor(pad: &Pad) -> ([f64; 2], f64) {
     (at, (2.0 * room(at) * 0.98).max(0.01))
 }
 
-fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexpr) -> Sexpr {
+/// How much of a pad its own paste covers. Paste in several windows is written as openings of their
+/// own, see [`pad_nodes`].
+fn own_paste(pad: &Pad) -> f64 {
+    pad.paste.map_or(1.0, |p| if pad.shape != PadShape::Polygon && p.cols.max(1) * p.rows.max(1) > 1 { 0.0 } else { p.coverage })
+}
+
+/// The layers a pad is on, in a footprint that is on the back or not.
+pub(crate) fn pad_layers(pad: &Pad, back: bool) -> &'static [&'static str] {
+    match pad.kind {
+        PadKind::Smd => match ((pad.side == BoardSide::Bottom) != back, own_paste(pad) > 0.0) {
+            (true, true) => &["B.Cu", "B.Paste", "B.Mask"],
+            (true, false) => &["B.Cu", "B.Mask"],
+            (false, true) => &["F.Cu", "F.Paste", "F.Mask"],
+            (false, false) => &["F.Cu", "F.Mask"],
+        },
+        PadKind::Through | PadKind::Npth => &["*.Cu", "*.Mask"],
+    }
+}
+
+fn pad_node(pad: &Pad, place: &Place, net: Option<(usize, &str)>, uuid: Sexpr) -> Sexpr {
     let kind = match pad.kind {
         PadKind::Smd => "smd",
         PadKind::Through => "thru_hole",
@@ -672,18 +779,7 @@ fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexp
             None => items.push(nums("drill", &[r6(drill)])),
         }
     }
-    // Paste in several windows is written as openings of their own, see [`pad_nodes`].
-    let coverage = pad.paste.map_or(1.0, |p| if pad.shape != PadShape::Polygon && p.cols.max(1) * p.rows.max(1) > 1 { 0.0 } else { p.coverage });
-    let layers: &[&str] = match pad.kind {
-        PadKind::Smd => match ((pad.side == BoardSide::Bottom) != place.back, coverage > 0.0) {
-            (true, true) => &["B.Cu", "B.Paste", "B.Mask"],
-            (true, false) => &["B.Cu", "B.Mask"],
-            (false, true) => &["F.Cu", "F.Paste", "F.Mask"],
-            (false, false) => &["F.Cu", "F.Mask"],
-        },
-        PadKind::Through | PadKind::Npth => &["*.Cu", "*.Mask"],
-    };
-    items.push(node("layers", layers.iter().map(|l| string(l)).collect()));
+    items.push(node("layers", pad_layers(pad, place.back).iter().map(|l| string(l)).collect()));
     if pad.shape == PadShape::RoundRect {
         items.push(nums("roundrect_rratio", &[r6(pad.radius.unwrap_or(0.25).clamp(0.0, 0.5))]));
     }
@@ -695,13 +791,14 @@ fn pad_node(pad: &Pad, place: &Placement, net: Option<(usize, &str)>, uuid: Sexp
     if let Some(margin) = pad.mask_margin {
         items.push(nums("solder_mask_margin", &[r6(margin)]));
     }
+    let coverage = own_paste(pad);
     if pad.kind == PadKind::Smd && custom.is_none() && coverage > 0.0 && coverage < 1.0 {
         items.push(nums("solder_paste_margin_ratio", &[r6((coverage.sqrt() - 1.0) / 2.0)]));
     }
     if let Some((p, _)) = custom {
         items.push(node("options", vec![node("clearance", vec![atom("outline")]), node("anchor", vec![atom("circle")])]));
         let outline = |poly: &Vec<[f64; 2]>| {
-            let pts: Vec<[f64; 2]> = poly.iter().map(|q| [q[0] - p[0], place.y(q[1] - p[1])]).collect();
+            let pts: Vec<[f64; 2]> = poly.iter().map(|q| [q[0] - p[0], place.flip(q[1] - p[1])]).collect();
             node("gr_poly", vec![points(&pts), nums("width", &[0.0]), yes_no("fill", true)])
         };
         items.push(node("primitives", pad.polygons.iter().filter(|poly| poly.len() >= 3).map(outline).collect()));

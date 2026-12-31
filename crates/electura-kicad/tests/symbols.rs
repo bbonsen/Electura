@@ -12,7 +12,7 @@ fn demo() -> Vec<electura_core::Symbol> {
 #[test]
 fn imports_a_simple_symbol() {
     let syms = demo();
-    assert_eq!(syms.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Res", "Res_1k_0603", "DualGate", "GND", "DrivenFlag"]);
+    assert_eq!(syms.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Res", "Res_1k_0603", "DualGate", "DualGate (De Morgan)", "GND", "DrivenFlag"]);
     let r = &syms[0];
     assert_eq!(r.id, "kicad:demo:Res");
     assert_eq!(r.category, "demo");
@@ -63,7 +63,7 @@ fn imports_units_pin_styles_and_graphics() {
     assert_eq!(g.units, 3);
     assert_eq!(g.description, "Two inverting gates with a shared supply unit (old description key)");
     assert!(!g.hide_pin_names && !g.hide_pin_numbers);
-    // The De Morgan body (style 2) of unit 1 is dropped: its pin "2" appears once only.
+    // The De Morgan body (style 2) of unit 1 is a symbol of its own: pin "2" appears once only.
     assert_eq!(g.pins.iter().map(|p| p.number.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "5", "6", "7", "8", "4"]);
     let pin = |n: &str| g.pins.iter().find(|p| p.number == n).unwrap();
     assert!(pin("1").clock && !pin("1").inverted);
@@ -107,7 +107,7 @@ fn imports_units_pin_styles_and_graphics() {
 #[test]
 fn recognises_power_symbols() {
     let syms = demo();
-    let gnd = &syms[3];
+    let gnd = &syms[4];
     assert!(gnd.power && gnd.hide_pin_names && gnd.hide_pin_numbers);
     assert_eq!(gnd.prefix, "#PWR");
     assert_eq!(gnd.props.get("value").map(String::as_str), Some("GND"));
@@ -116,7 +116,7 @@ fn recognises_power_symbols() {
     // A closed outline: first point repeated at the end in KiCad.
     assert!(matches!(&gnd.graphics[1], Graphic::Line { pts, closed: true, fill: Fill::Solid, .. } if pts.len() == 3));
     // A power-flagged symbol with a power output pin (like KiCad's PWR_FLAG) names no net.
-    let flag = &syms[4];
+    let flag = &syms[5];
     assert!(!flag.power);
     assert_eq!(flag.prefix, "#FLG");
 }
@@ -153,4 +153,34 @@ fn rejects_other_files() {
     assert!(import_symbol_lib(orphan, "x").unwrap_err().contains("Missing"));
     let cycle = r#"(kicad_symbol_lib (symbol "A" (extends "B")) (symbol "B" (extends "A")))"#;
     assert!(import_symbol_lib(cycle, "x").unwrap_err().contains("circular"));
+}
+
+#[test]
+fn alternate_body_styles_are_symbols_of_their_own() {
+    let syms = demo();
+    let of = |id: &str| syms.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no {id} in {:?}", syms.iter().map(|s| &s.id).collect::<Vec<_>>()));
+    let (normal, morgan) = (of("kicad:demo:DualGate"), of("kicad:demo:DualGate/2"));
+    assert_eq!((morgan.name.as_str(), morgan.units, &morgan.props, &morgan.description), ("DualGate (De Morgan)", normal.units, &normal.props, &normal.description));
+    assert!(morgan.pins.iter().any(|p| p.unit == 1) && morgan.pins != normal.pins);
+    // One symbol in KiCad again, which old versions read as well.
+    let text = export_symbol_lib(&syms);
+    assert!(text.contains("\"DualGate_1_2\"") && !text.contains("De Morgan") && !text.contains("body_styles"), "{text}");
+    // Without the symbol it belongs to, it is one like any other.
+    let alone = import_symbol_lib(&export_symbol_lib(std::slice::from_ref(morgan)), "x").unwrap();
+    assert_eq!((alone.len(), alone[0].id.as_str(), &alone[0].pins), (1, "kicad:x:DualGate_(De_Morgan)", &morgan.pins));
+
+    // Styles with names, KiCad 10.
+    let lib = r#"(kicad_symbol_lib (version 20251024) (generator "t")
+      (symbol "S" (body_styles "Round" "Square" "Bare") (property "Reference" "X" (at 0 0 0)) (property "Value" "S" (at 0 0 0))
+        (symbol "S_0_0" (pin passive line (at 0 2.54 270) (length 2.54) (name "A") (number "1")))
+        (symbol "S_0_1" (circle (center 0 0) (radius 1.27) (stroke (width 0) (type default)) (fill (type none))))
+        (symbol "S_0_2" (rectangle (start -1.27 1.27) (end 1.27 -1.27) (stroke (width 0) (type default)) (fill (type none)))))
+      (symbol "T" (extends "S") (property "Reference" "X" (at 0 0 0))))"#;
+    let syms = import_symbol_lib(lib, "l").unwrap();
+    let names: Vec<(&str, &str)> = syms.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
+    assert_eq!(names, [("kicad:l:S", "S"), ("kicad:l:S/2", "S (Square)"), ("kicad:l:S/3", "S (Bare)"), ("kicad:l:T", "T"), ("kicad:l:T/2", "T (Square)"), ("kicad:l:T/3", "T (Bare)")]);
+    assert!(syms.iter().all(|s| s.pins.len() == 1), "what is common to the styles is in each");
+    let text = export_symbol_lib(&syms);
+    assert!(text.contains(r#"(body_styles "Round" "Square" "Bare")"#), "{text}");
+    assert_eq!(import_symbol_lib(&text, "l").unwrap(), syms);
 }

@@ -43,7 +43,7 @@ export class El {
   scrollIntoView() {}
   focus() {}
   /** A canvas that measures text and takes every drawing call without painting. */
-  getContext() { return new Proxy({ measureText: (t) => ({ width: String(t).length }) }, { get: (own, key) => own[key] ?? (() => {}) }); }
+  getContext() { return new Proxy({ measureText: (t) => ({ width: String(t).length }), getTransform: () => ({ a: 1 }) }, { get: (own, key) => own[key] ?? (() => {}) }); }
   showModal() { this.open = true; }
   close() { this.open = false; this.dispatch('close'); }
 }

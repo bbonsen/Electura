@@ -64,6 +64,31 @@ export async function openTextFiles(description, ext) {
   });
 }
 
+/** What a folder may hold for the page to read it: more than any KiCad library or project of one's own. */
+const FOLDER_LIMIT = 64e6;
+
+/**
+ * The text files in a folder and those below it whose names end in one of `ext`. Returns
+ * [{ name: 'folder/inside/file.ext', text }], or null when no folder was chosen.
+ */
+export async function openTextFolder(description, ext) {
+  if (tauri) return await tauri.invoke('open_text_folder', { description, extensions: ext });
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.webkitdirectory = true;
+    input.onchange = async () => {
+      try {
+        const files = [...input.files].filter((f) => ext.some((e) => f.name.endsWith('.' + e)));
+        if (files.reduce((sum, f) => sum + f.size, 0) > FOLDER_LIMIT) throw new Error('This folder holds too much to read at once. Choose a single library or project.');
+        resolve(await Promise.all(files.map(async (f) => ({ name: f.webkitRelativePath || f.name, text: await f.text() }))));
+      } catch (err) { reject(err); }
+    };
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
 /**
  * Save text. With `path` (desktop) the file is overwritten in place; otherwise the user picks a
  * location (desktop) or the browser downloads it. Returns the path or name written, or null.

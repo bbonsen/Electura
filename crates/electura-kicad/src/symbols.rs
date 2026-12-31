@@ -11,8 +11,15 @@
 //!
 //! ## What is kept
 //!
-//! Body style 1 (and the style-independent style 0) of every unit; the alternate De Morgan body
-//! style 2 is dropped. `(extends …)` symbols are resolved into complete symbols.
+//! `(extends …)` symbols are resolved into complete symbols.
+//!
+//! ## Body styles
+//!
+//! A KiCad symbol can be drawn in several ways: the 74xx gates also have their De Morgan form.
+//! Electura has one drawing per symbol, so every further body style becomes a symbol of its own,
+//! `kicad:74xx:74LS00/2` named `74LS00 (De Morgan)`, with the units and fields of the first. The
+//! exporters put them together again when the symbol they belong to is there as well. Styles with
+//! names of their own exist since KiCad 10, and only that version opens a file with them.
 
 use crate::util::{
     atom, effects, is_blank, is_hidden, kicad_field_name, mm_to_units, node, norm_deg, nums, prop_key, quadrant, ref_prefix,
@@ -20,7 +27,7 @@ use crate::util::{
 };
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{Fill, Graphic, Pin, PinDir, PinType, Symbol, MM_PER_UNIT};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// File format version written by the exporters: KiCad 8.0, which KiCad 8, 9 and 10 all open.
 pub(crate) const SYMBOL_LIB_VERSION: &str = "20231120";
@@ -30,6 +37,10 @@ pub(crate) const TEXT_MM: f64 = 1.27;
 const BEZIER_SEGMENTS: usize = 16;
 /// Longest accepted `extends` chain (KiCad itself only allows one level).
 const MAX_EXTENDS_DEPTH: usize = 16;
+/// What the second body style is called when the file gives it no name.
+const DE_MORGAN: &str = "De Morgan";
+/// Property with the name of a body style, on symbols whose styles have names of their own.
+const STYLE_PROP: &str = "body_style";
 
 // ---------------------------------------------------------------------------------------------
 // Import
@@ -39,7 +50,8 @@ const MAX_EXTENDS_DEPTH: usize = 16;
 /// become `kicad:<lib_name>:<symbol name>` and the category is `lib_name`.
 ///
 /// Symbols are returned in file order. Derived symbols (`extends`) are returned as complete
-/// symbols: the parent's graphics and pins with the child's properties.
+/// symbols: the parent's graphics and pins with the child's properties. Alternate body styles
+/// follow the symbol they belong to, see the module documentation.
 pub fn import_symbol_lib(text: &str, lib_name: &str) -> Result<Vec<Symbol>, String> {
     let root = sexpr::parse(text).map_err(|e| format!("symbol library '{lib_name}': {e}"))?;
     if root.tag() != Some("kicad_symbol_lib") {
@@ -59,6 +71,11 @@ pub fn import_symbol_lib(text: &str, lib_name: &str) -> Result<Vec<Symbol>, Stri
 /// * `lib_name = None`: the nodes come from a schematic's `lib_symbols`, where names already
 ///   carry the nickname (`Device:R`); ids are `kicad:<name as written>`.
 pub fn convert_symbols(nodes: &[&Sexpr], lib_name: Option<&str>) -> Result<Vec<Symbol>, String> {
+    Ok(convert_with_styles(nodes, lib_name)?.into_iter().flatten().collect())
+}
+
+/// [`convert_symbols`] with the body styles of each node together, the normal one first.
+pub(crate) fn convert_with_styles(nodes: &[&Sexpr], lib_name: Option<&str>) -> Result<Vec<Vec<Symbol>>, String> {
     let mut by_name: HashMap<&str, &Sexpr> = HashMap::with_capacity(nodes.len());
     for n in nodes {
         if let Some(name) = n.arg_text(0) {
@@ -66,7 +83,7 @@ pub fn convert_symbols(nodes: &[&Sexpr], lib_name: Option<&str>) -> Result<Vec<S
         }
     }
     // Bodies are parsed once per base symbol and shared by all symbols derived from it.
-    let mut bodies: HashMap<&str, Body> = HashMap::new();
+    let mut bodies: HashMap<&str, Vec<Body>> = HashMap::new();
     let mut out = Vec::with_capacity(nodes.len());
     for n in nodes {
         let name = n.arg_text(0).ok_or_else(|| "a symbol without a name".to_string())?;
@@ -87,9 +104,9 @@ pub fn convert_symbols(nodes: &[&Sexpr], lib_name: Option<&str>) -> Result<Vec<S
         }
         let base_name = top.arg_text(0).unwrap_or(name);
         if !bodies.contains_key(base_name) {
-            bodies.insert(base_name, parse_body(top));
+            bodies.insert(base_name, parse_bodies(top));
         }
-        let body = bodies.get(base_name).ok_or_else(|| format!("symbol '{name}': internal error"))?;
+        let styles = bodies.get(base_name).ok_or_else(|| format!("symbol '{name}': internal error"))?;
         // Properties: the base's first, overridden by each more derived symbol.
         let mut props: Vec<(&str, &str)> = Vec::new();
         for sym in chain.iter().rev() {
@@ -101,19 +118,19 @@ pub fn convert_symbols(nodes: &[&Sexpr], lib_name: Option<&str>) -> Result<Vec<S
                 }
             }
         }
-        out.push(assemble(name, lib_name, body, &props));
+        out.push(styles.iter().map(|body| assemble(name, lib_name, body, &props)).collect());
     }
     Ok(out)
 }
 
-/// Convert one stand-alone KiCad `(symbol …)` node, as found in a library or in a schematic's
+/// Convert one stand-alone KiCad `(symbol …)` node in its normal body style, as found in a library or in a schematic's
 /// `lib_symbols`. See [`convert_symbols`] for `lib_name`. Fails for a derived symbol
 /// (`extends`), which needs its parent: use [`convert_symbols`] for those.
 pub fn convert_symbol(symbol: &Sexpr, lib_name: Option<&str>) -> Result<Symbol, String> {
     if symbol.tag() != Some("symbol") {
         return Err("expected a '(symbol …)' node".to_string());
     }
-    convert_symbols(&[symbol], lib_name)?.pop().ok_or_else(|| "no symbol converted".to_string())
+    convert_symbols(&[symbol], lib_name)?.into_iter().next().ok_or_else(|| "no symbol converted".to_string())
 }
 
 /// Find the parent of a derived symbol. In a schematic's `lib_symbols` the parent may be written
@@ -128,6 +145,9 @@ fn lookup_parent<'a>(by_name: &HashMap<&str, &'a Sexpr>, parent: &str) -> Option
 /// Everything of a symbol that derived symbols inherit unchanged.
 #[derive(Default)]
 struct Body {
+    /// Body style, from 1, and its name where the file gives one.
+    style: u32,
+    style_name: Option<String>,
     units: u32,
     /// The symbol carries KiCad's `(power)` flag.
     power_flag: bool,
@@ -147,22 +167,34 @@ impl Body {
     }
 }
 
-fn parse_body(symbol: &Sexpr) -> Body {
-    let mut body = Body { units: 1, ..Default::default() };
+/// The body of a symbol in each of its styles: at least the normal one.
+fn parse_bodies(symbol: &Sexpr) -> Vec<Body> {
+    let units = || symbol.children("symbol").map(|s| unit_and_style(s.arg_text(0).unwrap_or("")));
+    let named = symbol.child("body_styles").filter(|s| !s.has_flag("demorgan"));
+    let names: Vec<&str> = named.map(|n| n.args().iter().filter_map(|a| a.text()).collect()).unwrap_or_default();
+    let declared = if symbol.child("body_styles").is_some() { names.len().max(2 * usize::from(named.is_none())) as u32 } else { 1 };
+    let mut styles: BTreeSet<u32> = units().map(|(_, style)| style).filter(|s| *s > 1).collect();
+    styles.extend(1..=declared.max(1));
+    let count = units().map(|(unit, _)| unit).fold(1, u32::max);
+    let parse = |style| Body { units: count, style_name: names.get(style as usize - 1).map(|n| n.to_string()), ..parse_body(symbol, style) };
+    styles.into_iter().map(parse).collect()
+}
+
+fn parse_body(symbol: &Sexpr, wanted: u32) -> Body {
+    let mut body = Body { style: wanted, ..Default::default() };
     for child in symbol.args() {
         match child.tag() {
             Some("power") => body.power_flag = true,
             Some("pin_names") => body.hide_pin_names = is_hidden(child),
             Some("pin_numbers") => body.hide_pin_numbers = is_hidden(child),
+            Some("body_styles") => {}
             Some("symbol") => {
                 let (unit, style) = unit_and_style(child.arg_text(0).unwrap_or(""));
-                body.units = body.units.max(unit);
-                // Style 0 is shared by all body styles, 1 is the normal one; 2 is De Morgan.
-                if style > 1 {
-                    continue;
-                }
-                for item in child.args() {
-                    convert_item(item, unit, &mut body);
+                // Style 0 is shared by all body styles.
+                if style == 0 || style == wanted {
+                    for item in child.args() {
+                        convert_item(item, unit, &mut body);
+                    }
                 }
             }
             // Very old files may hold drawing items directly in the symbol.
@@ -205,6 +237,14 @@ fn assemble(name: &str, lib_name: Option<&str>, body: &Body, props: &[(&str, &st
         graphics: body.graphics.clone(),
         ..Default::default()
     };
+    if let Some(style) = &body.style_name {
+        sym.props.insert(STYLE_PROP.to_string(), style.clone());
+    }
+    if body.style > 1 {
+        let name = body.style_name.clone().unwrap_or_else(|| if body.style == 2 { DE_MORGAN.to_string() } else { format!("style {}", body.style) });
+        sym.id = format!("{}/{}", sym.id, body.style);
+        sym.name = format!("{} ({name})", sym.name);
+    }
     for (key, value) in props {
         match *key {
             "Reference" => {
@@ -505,13 +545,15 @@ fn pin(item: &Sexpr, unit: u32) -> Option<Pin> {
 /// open). Symbol names come from [`Symbol::name`], made unique and free of characters KiCad
 /// does not allow.
 pub fn export_symbol_lib(symbols: &[Symbol]) -> String {
+    let ids: BTreeMap<&str, &Symbol> = symbols.iter().map(|s| (s.id.as_str(), s)).collect();
+    let known = |id: &str| ids.contains_key(id);
     let mut items = vec![
         node("version", vec![atom(SYMBOL_LIB_VERSION)]),
         node("generator", vec![string("electura")]),
         node("generator_version", vec![string(env!("CARGO_PKG_VERSION"))]),
     ];
     let mut used: BTreeSet<String> = BTreeSet::new();
-    for sym in symbols {
+    for sym in symbols.iter().filter(|s| style_of(&s.id, &known).is_none()) {
         let wanted = if sym.name.trim().is_empty() { sym.id.rsplit(':').next().unwrap_or("symbol") } else { &sym.name };
         let base = sanitize_name(wanted);
         let mut name = base.clone();
@@ -520,9 +562,18 @@ pub fn export_symbol_lib(symbols: &[Symbol]) -> String {
             name = format!("{base}_{n}");
             n += 1;
         }
-        items.push(symbol_node(sym, &name, &name));
+        let styles: Vec<(u32, &Symbol)> = symbols.iter().filter_map(|s| style_of(&s.id, &known).filter(|(base, _)| *base == sym.id).map(|(_, n)| (n, s))).collect();
+        items.push(symbol_node(sym, &styles, &name, &name));
     }
     sexpr::to_string(&node("kicad_symbol_lib", items))
+}
+
+/// The symbol another one is an alternate body style of, with the number of the style, when the
+/// project or library has both.
+pub(crate) fn style_of<'a>(id: &'a str, known: &dyn Fn(&str) -> bool) -> Option<(&'a str, u32)> {
+    let (base, style) = id.rsplit_once('/')?;
+    let style = style.parse().ok().filter(|n| *n > 1)?;
+    known(base).then_some((base, style))
 }
 
 /// Replace the characters KiCad does not accept in symbol and library names.
@@ -605,11 +656,11 @@ fn property(name: &str, value: &str, x_mm: f64, y_mm: f64, hide: bool) -> Sexpr 
     node("property", vec![string(name), string(value), nums("at", &[x_mm, y_mm, 0.0]), effects(TEXT_MM, &[], hide)])
 }
 
-/// Build the KiCad `(symbol …)` node of an Electura symbol.
+/// Build the KiCad `(symbol …)` node of an Electura symbol and its alternate body `styles`.
 ///
 /// `name` is the name written on the symbol itself (`R` in a library, `Device:R` inside a
 /// schematic's `lib_symbols`); `unit_base` is the prefix of the unit sub-symbols (`R`).
-pub(crate) fn symbol_node(sym: &Symbol, name: &str, unit_base: &str) -> Sexpr {
+pub(crate) fn symbol_node(sym: &Symbol, styles: &[(u32, &Symbol)], name: &str, unit_base: &str) -> Sexpr {
     let mut items = vec![string(name)];
     // References that start with `#` are KiCad's "virtual" parts (power symbols, flags): they
     // carry the power flag and stay out of the BOM and off the board.
@@ -626,6 +677,15 @@ pub(crate) fn symbol_node(sym: &Symbol, name: &str, unit_base: &str) -> Sexpr {
         pin_names.push(atom("hide"));
     }
     items.push(node("pin_names", pin_names));
+    // Unnamed styles need no list: a second one is the De Morgan form.
+    if sym.props.contains_key(STYLE_PROP) || styles.iter().any(|(n, s)| *n > 2 || s.props.contains_key(STYLE_PROP)) {
+        let last = styles.iter().map(|(n, _)| *n).fold(1, u32::max);
+        let name = |n: u32| {
+            let symbol = if n == 1 { Some(sym) } else { styles.iter().find(|(i, _)| *i == n).map(|(_, s)| *s) };
+            string(&symbol.and_then(|s| s.props.get(STYLE_PROP).cloned()).unwrap_or_else(|| format!("Style {n}")))
+        };
+        items.push(node("body_styles", (1..=last).map(name).collect()));
+    }
     items.push(yes_no("exclude_from_sim", false));
     items.push(yes_no("in_bom", !is_virtual));
     items.push(yes_no("on_board", !is_virtual));
@@ -644,7 +704,7 @@ pub(crate) fn symbol_node(sym: &Symbol, name: &str, unit_base: &str) -> Sexpr {
         items.push(property("ki_keywords", &sym.keywords, 0.0, 0.0, true));
     }
     for (key, value) in &sym.props {
-        if matches!(key.as_str(), "value" | "footprint" | "datasheet") || is_reserved_field(key) {
+        if matches!(key.as_str(), "value" | "footprint" | "datasheet" | STYLE_PROP) || is_reserved_field(key) {
             continue;
         }
         items.push(property(&kicad_field_name(key), value, 0.0, 0.0, true));
@@ -652,16 +712,18 @@ pub(crate) fn symbol_node(sym: &Symbol, name: &str, unit_base: &str) -> Sexpr {
 
     // One sub-symbol per unit that has content; every unit of a multi-unit symbol gets one so
     // that the unit count survives.
-    let units = sym.units.max(1);
-    let highest = sym.pins.iter().map(|p| p.unit).chain(sym.graphics.iter().map(Graphic::unit)).fold(units, u32::max);
-    for unit in 0..=highest {
-        let mut sub: Vec<Sexpr> = sym.graphics.iter().filter(|g| g.unit() == unit).map(graphic_node).collect();
-        sub.extend(sym.pins.iter().filter(|p| p.unit == unit).map(|p| pin_node(p, sym.power)));
-        if sub.is_empty() && (unit == 0 || units == 1) {
-            continue;
+    for (style, sym) in std::iter::once((1, sym)).chain(styles.iter().copied()) {
+        let units = sym.units.max(1);
+        let highest = sym.pins.iter().map(|p| p.unit).chain(sym.graphics.iter().map(Graphic::unit)).fold(units, u32::max);
+        for unit in 0..=highest {
+            let mut sub: Vec<Sexpr> = sym.graphics.iter().filter(|g| g.unit() == unit).map(graphic_node).collect();
+            sub.extend(sym.pins.iter().filter(|p| p.unit == unit).map(|p| pin_node(p, sym.power)));
+            if sub.is_empty() && (unit == 0 || units == 1) {
+                continue;
+            }
+            sub.insert(0, string(&format!("{unit_base}_{unit}_{style}")));
+            items.push(node("symbol", sub));
         }
-        sub.insert(0, string(&format!("{unit_base}_{unit}_1")));
-        items.push(node("symbol", sub));
     }
     node("symbol", items)
 }

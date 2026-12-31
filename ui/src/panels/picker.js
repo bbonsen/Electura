@@ -2,9 +2,9 @@
 
 import { register } from '../shell.js';
 import { nextFrame } from '../frame.js';
-import { h, toast, fail } from '../ui.js';
+import { h, icon, toast, fail } from '../ui.js';
 import { call } from '../core.js';
-import { fetchJson, openTextFiles } from '../platform.js';
+import { confirm, fetchJson, openTextFiles } from '../platform.js';
 import * as lib from '../library.js';
 import { renderPreview } from '../render.js';
 
@@ -108,7 +108,8 @@ function renderCats() {
   const row = (name, count, value, user) => h('div', {
     class: 'row' + (st.category === value ? ' active' : ''),
     onclick: () => { st.category = value; st.active = 0; refresh(); },
-  }, h('span', { class: 'name' }, name), user ? h('span', { class: 'tag' }, 'mine') : null, h('span', { class: 'count' }, count));
+  }, h('span', { class: 'name', title: name }, name), user && st.category !== value ? h('span', { class: 'tag' }, 'mine') : null, h('span', { class: 'count' }, count),
+  user && st.category === value ? h('button', { class: 'icon small', title: `Delete the library ${name}`, 'aria-label': `Delete the library ${name}`, onclick: (e) => { e.stopPropagation(); removeLibrary(name, count); } }, icon('trash')) : null);
   els.cats.append(row('All', lib.libraryCount(), null));
   for (const c of lib.categories()) els.cats.append(row(c.name, c.count, c.name, c.user));
 }
@@ -174,9 +175,36 @@ function renderDetail() {
       h('button', { class: 'primary', onclick: placeCurrent }, 'Place'),
       st.mode === 'library' && !sym.power ? h('button', {
         title: sym.id.startsWith('user:') ? '' : 'Make your own version of this component', onclick: () => { dialog.close(); onNew(sym); },
-      }, sym.id.startsWith('user:') ? 'Edit…' : 'Edit a copy…') : null),
+      }, sym.id.startsWith('user:') ? 'Edit…' : 'Edit a copy…') : null,
+      st.mode === 'library' && isMine(sym._lib) ? h('button', { title: 'Take this component out of your library', onclick: () => removeComponent(sym) }, 'Delete…') : null),
   );
   nextFrame(() => renderPreview(canvas, sym));
+}
+
+const isMine = (name) => lib.categories().some((c) => c.name === name && c.user);
+
+/** What a design uses it has a copy of: taking it out of the library changes no design. */
+async function removeComponent(sym) {
+  if (!await confirm(`Delete ${sym.name} from ${sym._lib}? This cannot be undone. Designs that use it keep it.`)) return;
+  await remove(() => lib.removeSymbols(sym._lib, [sym.id]), `${sym.name} is no longer in your library.`);
+}
+
+async function removeLibrary(name, count) {
+  if (!await confirm(`Delete the library ${name} with ${count === 1 ? 'its one component' : `its ${count} components`}? This cannot be undone. Designs that use them keep them.`)) return;
+  await remove(() => lib.removeLibrary(name), `The library ${name} is deleted.`);
+}
+
+async function remove(run, done) {
+  try {
+    await run();
+    toast(done);
+  } catch (err) {
+    fail(err);
+  }
+  if (!lib.categories().some((c) => c.name === st.category)) st.category = null;
+  st.results = lib.search(st.query, st.category);
+  st.active = Math.max(0, Math.min(st.active, st.results.length - 1));
+  refresh();
 }
 
 function placeCurrent() {

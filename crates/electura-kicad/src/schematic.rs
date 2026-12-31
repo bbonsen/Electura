@@ -35,6 +35,7 @@ mod import;
 
 use electura_core::Wire;
 
+pub(crate) use export::{file_safe, other_fields};
 pub use export::export_schematic;
 pub use import::{import_schematic, ImportResult};
 

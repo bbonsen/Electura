@@ -397,11 +397,13 @@ fn check(m: &Maker, name: &str, share: f64, apart: f64) -> (Vec<String>, Vec<Boa
     let b = project.board.as_ref().unwrap();
     let count = b.stackup.copper.len();
     let (w, h) = (b.outline.iter().map(|p| p[0]).fold(0.0, f64::max), b.outline.iter().map(|p| p[1]).fold(0.0, f64::max));
+    // The fills are by the names KiCad gives the nets.
+    let names = electura_kicad::net_names::net_names(project);
     println!("{name}:");
     for z in pour(project) {
         let layer = if z.layer == 0 { "F.Cu".to_string() } else if z.layer + 1 == count { "B.Cu".into() } else { format!("In{}.Cu", z.layer) };
         let empty = Vec::new();
-        let theirs = judged.fills.get(&(z.net.clone(), layer.clone())).unwrap_or(&empty);
+        let theirs = judged.fills.get(&(names.get(&z.net).unwrap_or(&z.net).clone(), layer.clone())).unwrap_or(&empty);
         let c = compare(&z, theirs, &pads, w, h);
         println!(
             "  {} on {layer}: {} pieces, {:.2} mm² (KiCad: {} pieces, {:.2} mm²), {:+.3} %; in one only {:.3} %, away from own pads {:.4} %",

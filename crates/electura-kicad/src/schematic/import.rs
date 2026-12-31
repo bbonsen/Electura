@@ -1,9 +1,11 @@
 //! KiCad schematic → Electura project.
 
 use super::{flip_rotation, orientation_from_kicad, strictly_inside, EPS};
-use crate::symbols::convert_symbols;
+use crate::symbols::convert_with_styles;
 use crate::text::name_from_kicad;
 use crate::util::{is_blank, mm_to_units, prop_key, quadrant};
+use crate::variants::{configuration, note, said, Said};
+use electura_core::netlist::netlist;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{
     path_key, Block, BlockPin, Id, Label, LabelKind, NoConnect, Part, PortDir, Project, Sheet, Side, Symbol, Text, Wire,
@@ -77,6 +79,8 @@ struct PartInstances {
     uuid: String,
     /// `(KiCad instance path, reference)`.
     by_path: Vec<(String, String)>,
+    /// What variants say about it, by the same path.
+    variants: Vec<(String, Said)>,
     /// The symbol's own Reference property: used when no instance data matches.
     fallback: String,
 }
@@ -239,33 +243,30 @@ impl Importer<'_> {
         let mut ids = HashMap::new();
         let Some(lib) = root.child("lib_symbols") else { return ids };
         let nodes: Vec<&Sexpr> = lib.children("symbol").collect();
-        let symbols: Vec<Symbol> = match convert_symbols(&nodes, None) {
+        let symbols: Vec<Vec<Symbol>> = match convert_with_styles(&nodes, None) {
             Ok(s) => s,
             Err(e) => {
                 self.warn(format!("Embedded symbols could not be read: {e}"));
                 return ids;
             }
         };
-        for (node, mut sym) in nodes.iter().zip(symbols) {
+        for (node, mut styles) in nodes.iter().zip(symbols) {
             let kicad_name = node.arg_text(0).unwrap_or("").to_string();
             // The same name with a different drawing (an outdated copy in another sheet file)
-            // gets an id of its own.
-            let base = sym.id.clone();
+            // gets an id of its own, together with its other body styles.
+            let base = styles[0].id.clone();
+            let suffixes: Vec<String> = styles.iter().map(|s| s.id[base.len()..].to_string()).collect();
             let mut n = 1;
-            loop {
-                match self.project.symbols.get(&sym.id) {
-                    Some(existing) if *existing == sym => break,
-                    Some(_) => {
-                        n += 1;
-                        sym.id = format!("{base}~{n}");
-                    }
-                    None => {
-                        self.project.symbols.insert(sym.id.clone(), sym.clone());
-                        break;
-                    }
+            while styles.iter().any(|s| self.project.symbols.get(&s.id).is_some_and(|known| known != s)) {
+                n += 1;
+                for (sym, suffix) in styles.iter_mut().zip(&suffixes) {
+                    sym.id = format!("{base}~{n}{suffix}");
                 }
             }
-            ids.insert(kicad_name, sym.id);
+            ids.insert(kicad_name, styles[0].id.clone());
+            for sym in styles {
+                self.project.symbols.insert(sym.id.clone(), sym);
+            }
         }
         ids
     }
@@ -299,7 +300,16 @@ impl Importer<'_> {
             dnp: item.child_text("dnp") == Some("yes"),
             ..Default::default()
         };
-        let body_style = item.child_f64("body_style").or_else(|| item.child_f64("convert")).unwrap_or(1.0);
+        // An alternate body style is a symbol of its own.
+        let body_style = item.child_f64("body_style").or_else(|| item.child_f64("convert")).unwrap_or(1.0) as u32;
+        if body_style > 1 {
+            let id = format!("{}/{body_style}", part.symbol);
+            if self.project.symbols.contains_key(&id) {
+                part.symbol = id;
+            } else {
+                self.warn(format!("Symbol '{lib_id}' has no body style {body_style}, which a part uses; it is drawn with the standard body."));
+            }
+        }
         let lib_description = self.project.symbols.get(&part.symbol).map(|s| s.description.clone()).unwrap_or_default();
         let mut fallback = String::new();
         for p in item.children("property") {
@@ -317,18 +327,13 @@ impl Importer<'_> {
                 }
             }
         }
-        if body_style > 1.0 {
-            self.warn(format!(
-                "{fallback} uses the alternate (De Morgan) body style, which is not imported: \
-                 it is drawn with the standard body and its pins may not line up with the wires."
-            ));
-        }
-        let mut by_path = Vec::new();
+        let (mut by_path, mut variants) = (Vec::new(), Vec::new());
         if let Some(instances) = item.child("instances") {
             for project in instances.children("project") {
                 for p in project.children("path") {
                     if let (Some(path), Some(reference)) = (p.arg_text(0), p.child_text("reference")) {
                         by_path.push((path.to_string(), reference.to_string()));
+                        variants.extend(said(p).into_iter().map(|v| (path.to_string(), v)));
                     }
                 }
             }
@@ -339,7 +344,7 @@ impl Importer<'_> {
         }
         part.reference = fallback.clone();
         let uuid = item.child_text("uuid").unwrap_or("").to_string();
-        Some((part, PartInstances { uuid, by_path, fallback }))
+        Some((part, PartInstances { uuid, by_path, variants, fallback }))
     }
 
     /// A KiCad sheet symbol → block, loading the child file when it is new.
@@ -471,6 +476,8 @@ impl Importer<'_> {
         }
         let root_prefix = format!("/{}", self.root_uuid);
         let mut seen = vec![false; self.files.len()];
+        // Variant → component → fitted; and the parts variants say more about.
+        let (mut variants, mut more): (BTreeMap<String, BTreeMap<String, bool>>, BTreeSet<String>) = Default::default();
         for (index, uuid_path, blocks) in &visits {
             let first = !std::mem::replace(&mut seen[*index], true);
             // KiCad 6 keyed instances by the path without the root sheet's uuid.
@@ -488,12 +495,30 @@ impl Importer<'_> {
                 if first {
                     part.reference = reference.clone();
                 }
+                for (_, v) in inst.variants.iter().filter(|(p, _)| p == uuid_path) {
+                    let fitted = variants.entry(v.name.clone()).or_default();
+                    if let Some(dnp) = v.dnp.filter(|dnp| *dnp != part.dnp) {
+                        fitted.insert(format!("{}|{}", path_key(blocks), part.id), !dnp);
+                    }
+                    if v.more {
+                        more.insert(reference.clone());
+                    }
+                }
                 refs.insert(part.id.clone(), reference);
             }
             if count[*index] > 1 && !refs.is_empty() {
                 self.project.instance_refs.insert(path_key(blocks), refs);
             }
         }
+        if !variants.is_empty() {
+            // KiCad says it of every unit; one key is enough for a component.
+            let further: BTreeSet<String> = netlist(&self.project).components.iter().flat_map(|c| c.sources().into_iter().skip(1)).collect();
+            for (name, mut fitted) in variants {
+                fitted.retain(|source, _| !further.contains(source));
+                configuration(&mut self.project, &name).fitted = fitted;
+            }
+        }
+        self.warnings.extend(note(&more));
     }
 }
 

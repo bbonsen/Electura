@@ -2,7 +2,8 @@
 // design rule check along the bottom, and the footprint chooser.
 
 import { register, entries, openDialog } from '../shell.js';
-import { h, icon, toast } from '../ui.js';
+import { h, icon, toast, fail } from '../ui.js';
+import { confirm } from '../platform.js';
 import { nextFrame } from '../frame.js';
 import { state, on, emit, mutate, findBoard, selectBoard, setBoardTool, setMode, goTo, select } from '../store.js';
 import * as M from './model.js';
@@ -591,8 +592,9 @@ function chooserEntries() {
   const add = (fp, category) => {
     if (fp?.id && !entries.has(fp.id)) entries.set(fp.id, { id: fp.id, name: short(fp.name || fp.id), description: fp.description || '', category, pads: new Set((fp.pads || []).map((p) => p.number).filter(Boolean)).size });
   };
-  for (const fp of Object.values(state.project.footprints || {})) add(fp, fp.id?.startsWith('user:') ? 'My footprints' : 'In this project');
-  for (const fp of lib.allFootprints()) add(fp, fp.id?.startsWith('user:') ? 'My footprints' : 'Imported parts');
+  const inLibrary = (fp) => (fp.id.startsWith('user:') ? 'My footprints' : lib.footprintLibrary(fp.id) || 'Imported parts');
+  for (const fp of Object.values(state.project.footprints || {})) if (fp?.id) add(fp, lib.findFootprint(fp.id) ? inLibrary(fp) : 'In this project');
+  for (const fp of lib.allFootprints()) add(fp, inLibrary(fp));
   return [...entries.values()];
 }
 
@@ -618,6 +620,23 @@ export function openFreeChooser(ref = null) {
   drawChooser();
   openDialog('footprints');
   $('footprints').querySelector('input')?.focus();
+}
+
+/** Take footprints out of the library, after asking: one, or those of the library `library`. */
+async function removeFootprints(ids, library = '') {
+  const names = [...new Set(ids.flatMap((id) => lib.usersOfFootprint(id)))];
+  const what = library ? `the footprint library ${library} with ${ids.length === 1 ? 'its one footprint' : `its ${ids.length} footprints`}` : short(lib.findFootprint(ids[0]).name || ids[0]);
+  const users = names.length ? ` ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} in your library ${names.length === 1 ? 'uses' : 'use'} ${ids.length === 1 ? 'it' : 'them'} and will have no footprint on a new board.` : '';
+  if (!await confirm(`Delete ${what} from your library? This cannot be undone. Boards that use ${ids.length === 1 ? 'it' : 'them'} keep ${ids.length === 1 ? 'it' : 'them'}.${users}`)) return;
+  try {
+    await lib.removeFootprints(ids);
+    toast(library ? `The footprint library ${library} is deleted.` : 'The footprint is no longer in your library.');
+  } catch (err) {
+    fail(err);
+  }
+  if (!footprintByName(chooser.pick)) chooser.pick = null;
+  if (chooser.category === library || !chooserEntries().some((e) => e.category === chooser.category)) chooser.category = 'All';
+  drawChooser();
 }
 
 function drawChooser() {
@@ -694,6 +713,9 @@ function drawChooser() {
     h('div', { class: 'dialog-foot' },
       h('button', { class: 'outline', onclick: () => draw(null) }, 'New footprint…'),
       h('button', { class: 'outline', disabled: !fp, onclick: () => draw(fp) }, pick?.startsWith('user:') ? 'Edit…' : 'Edit a copy…'),
+      pick && lib.findFootprint(pick) ? h('button', { class: 'outline', title: 'Take this footprint out of your library', onclick: () => removeFootprints([pick]) }, 'Delete…') : null,
+      !q && lib.allFootprints().some((f) => lib.footprintLibrary(f.id) === chooser.category)
+        ? h('button', { class: 'outline', title: `Delete the library ${chooser.category}`, onclick: () => removeFootprints(lib.allFootprints().filter((f) => lib.footprintLibrary(f.id) === chooser.category).map((f) => f.id), chooser.category) }, 'Delete library…') : null,
       h('span', { class: 'muted' }, free ? 'Draw a logo of your own with New footprint: lines and areas on the silkscreen.' : 'Check the datasheet of your part before ordering boards.'),
       h('span', { class: 'spacer' }),
       h('button', { class: 'primary', disabled: !fp, onclick: use }, free && !ref ? 'Place it' : 'Use this footprint')),

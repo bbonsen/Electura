@@ -105,6 +105,7 @@ async function importKicad() {
   mutate((p) => {
     p.board = res.project.board;
     p.footprints = res.project.footprints || {};
+    if (res.project.configurations) p.configurations = res.project.configurations;
   });
   learnIds(state.project);
   setMode('board');

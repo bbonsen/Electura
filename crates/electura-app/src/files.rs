@@ -79,6 +79,41 @@ pub async fn open_text_files(app: tauri::AppHandle, description: String, extensi
     Ok(out)
 }
 
+/// What a folder may hold for the page to read it at once.
+const FOLDER_LIMIT: u64 = 64_000_000;
+
+/// The text files with one of these extensions in a folder the user picks and in those below it,
+/// by their path from the folder's own name on. `None` when no folder was picked.
+#[tauri::command]
+pub async fn open_text_folder(app: tauri::AppHandle, description: String, extensions: Vec<String>) -> Result<Option<Vec<OpenedFile>>, String> {
+    let Some(picked) = app.dialog().file().set_title(description).blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let dir = picked.into_path().map_err(|e| e.to_string())?;
+    let (mut out, mut size) = (Vec::new(), 0);
+    read_folder(&dir, &file_name(&dir), &extensions, 0, &mut size, &mut out)?;
+    Ok(Some(out))
+}
+
+fn read_folder(dir: &Path, name: &str, extensions: &[String], depth: usize, size: &mut u64, out: &mut Vec<OpenedFile>) -> Result<(), String> {
+    let list = std::fs::read_dir(dir).map_err(|e| format!("Could not read {}: {e}", dir.display()))?;
+    for entry in list.flatten() {
+        let (path, inside) = (entry.path(), format!("{name}/{}", entry.file_name().to_string_lossy()));
+        // Links are not followed: they may lead anywhere, or round in a circle.
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() && depth < 6 {
+            read_folder(&path, &inside, extensions, depth + 1, size, out)?;
+        } else if kind.is_file() && path.extension().is_some_and(|e| extensions.iter().any(|x| e == x.as_str())) {
+            *size += entry.metadata().map_or(0, |m| m.len());
+            if *size > FOLDER_LIMIT {
+                return Err("This folder holds too much to read at once. Choose a single library or project.".to_string());
+            }
+            out.push(OpenedFile { name: inside, path: None, text: read(&path)? });
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn save_text_file(
     app: tauri::AppHandle,
@@ -137,4 +172,33 @@ pub async fn save_text_files(app: tauri::AppHandle, files: Vec<OutFile>) -> Resu
         write(&dir.join(safe), &f.text)?;
     }
     Ok(files.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_read_with_what_is_below_it() {
+        let dir = std::env::temp_dir().join(format!("electura-folder-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Parts.pretty")).unwrap();
+        for (name, text) in [("Parts.pretty/a.kicad_mod", "A"), ("b.kicad_mod", "B"), ("notes.txt", "x")] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        // A link back to the folder must not lead round in a circle.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&dir, dir.join("round")).unwrap();
+        let read = |limit_used: u64| {
+            let (mut size, mut out) = (limit_used, Vec::new());
+            read_folder(&dir, "top", &["kicad_mod".to_string()], 0, &mut size, &mut out).map(|_| {
+                let mut found: Vec<(String, String)> = out.into_iter().map(|f| (f.name, f.text)).collect();
+                found.sort();
+                found
+            })
+        };
+        let (whole, too_much) = (read(0), read(FOLDER_LIMIT));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(whole.unwrap(), [("top/Parts.pretty/a.kicad_mod".to_string(), "A".to_string()), ("top/b.kicad_mod".to_string(), "B".to_string())]);
+        assert!(too_much.unwrap_err().contains("too much"));
+    }
 }

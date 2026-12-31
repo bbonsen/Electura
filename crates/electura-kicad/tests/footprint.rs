@@ -105,3 +105,20 @@ fn reads_the_kicad_5_form_and_rejects_other_files() {
     assert!(import_footprint("(kicad_sch)", "x").unwrap_err().contains("not a KiCad footprint"));
     assert!(import_footprint("(footprint", "x").is_err());
 }
+
+#[test]
+fn a_folder_gives_its_footprints() {
+    let one = common::fixture("demo_tht.kicad_mod");
+    let files = [
+        ("Parts.pretty/a.kicad_mod", one.clone()),
+        ("all/More.pretty/b.kicad_mod", one.replacen("(footprint \"", "(footprint \"X", 1)),
+        ("loose.kicad_mod", one.clone()),
+        ("Parts.pretty/bad.kicad_mod", "(kicad_sch)".into()),
+        ("Parts.pretty/readme.md", "x".into()),
+    ];
+    let (footprints, notes) = electura_kicad::import_footprints(&files.into_iter().map(|(n, t)| (n.to_string(), t)).collect(), "Mine");
+    let libraries: Vec<&str> = footprints.iter().map(|f| f.id.split(':').nth(1).unwrap()).collect();
+    assert_eq!(libraries, ["Parts", "More", "Mine"]);
+    assert!(footprints[1].name.starts_with('X') && footprints[1].pads == footprints[0].pads);
+    assert!(notes.len() == 1 && notes[0].starts_with("Parts.pretty/bad.kicad_mod: "), "{notes:?}");
+}

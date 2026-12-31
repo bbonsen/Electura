@@ -21,7 +21,7 @@ fn names_are_unique_and_follow_the_pattern() {
 fn commands_of_earlier_versions_are_still_there() {
     let known = [
         "version", "commands", "project.new", "library.builtin", "symbol.box", "netlist", "erc", "annotate", "bom", "board.sync", "board.drc",
-        "export.kicadPcb", "import.kicadPcb", "board.pads", "footprint.generate", "footprint.catalog", "footprint.suggest", "footprint.wizard",
+        "export.kicadPcb", "import.kicadPcb", "export.kicadProject", "import.kicadProject", "import.kicadRules", "import.kicadFootprints", "board.pads", "footprint.generate", "footprint.catalog", "footprint.suggest", "footprint.wizard",
         "footprint.check", "symbol.check", "bus.members", "export.bomCsv", "export.kicadNetlist", "export.kicadSchematic", "export.kicadSymbols",
         "import.kicadSymbols", "import.kicadSchematic", "import.kicadFootprint", "export.kicadFootprint", "import.easyeda", "lcsc.componentUrl",
         "lcsc.searchUrl", "lcsc.parseSearch", "board.pour", "board.renumber", "job.start", "job.step", "job.cancel", "proposal.between", "proposal.apply",

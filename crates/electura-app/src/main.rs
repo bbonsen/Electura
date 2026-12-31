@@ -36,6 +36,7 @@ fn main() {
             ask::ready_to_leave,
             files::open_text_file,
             files::open_text_files,
+            files::open_text_folder,
             files::save_text_file,
             files::write_text_file,
             files::save_text_files,

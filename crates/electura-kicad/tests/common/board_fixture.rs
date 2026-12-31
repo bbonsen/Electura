@@ -42,6 +42,7 @@ pub fn asym3() -> Footprint {
             FootprintGraphic::new("fab", Graphic::Arc { cx: 0.0, cy: 0.6, r: 0.4, a1: 200.0, a2: 340.0, unit: 0 }),
             FootprintGraphic::new("fab", Graphic::Line { pts: vec![[-1.5, 0.0], [-0.9, 0.6], [-1.5, 0.6]], closed: true, fill: Fill::Solid, unit: 0 }),
         ],
+        ..Default::default()
     }
 }
 
@@ -68,6 +69,7 @@ pub fn free_form() -> Footprint {
             FootprintGraphic { width: Some(0.2), ..line("silk", &[[-3.0, -2.6], [3.0, -2.6]]) },
             FootprintGraphic::new("courtyard", Graphic::Rect { x: -3.7, y: -2.9, w: 7.2, h: 5.8, fill: Fill::None, unit: 0 }),
         ],
+        ..Default::default()
     }
 }
 
@@ -96,6 +98,7 @@ pub fn odd() -> Footprint {
             line("fab", &[[-2.8, -2.9], [-2.8, 2.9]]),
             FootprintGraphic::new("courtyard", Graphic::Rect { x: -3.2, y: -3.2, w: 6.4, h: 6.4, fill: Fill::None, unit: 0 }),
         ],
+        ..Default::default()
     }
 }
 
@@ -107,6 +110,7 @@ pub fn test_point() -> Footprint {
         description: String::new(),
         pads: vec![smd("1", PadShape::Round, 0.0, 0.0, 0.8, 0.8, 0.0)],
         graphics: vec![],
+        ..Default::default()
     }
 }
 

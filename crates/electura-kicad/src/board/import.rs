@@ -5,24 +5,30 @@
 //! short segments), vias, copper zones (outline, clearance, priority, thermal bridges), keep-out
 //! areas, and the outline on `Edge.Cuts` with the cut-outs in it. Footprints that are not in the
 //! schematic and have no net (mounting holes, logos) or that KiCad marks as only on the board are
-//! [`BoardComponent::free`], so that updating from the schematic keeps them.
+//! [`BoardComponent::free`], so that updating from the schematic keeps them. Texts and lines on the
+//! silkscreen and on the front fabrication layer become drawings of the board.
 //!
-//! Not read, each reported in a note: texts, dimensions, images, drawings on other layers,
-//! drawings on copper and teardrops. Design rules are not in a board file at all (KiCad keeps
-//! them in the `.kicad_pro`).
+//! What Electura has no counterpart for (dimensions, images, drawings on copper and on other
+//! layers, where the name of a component stands) is kept for the way back, see [`crate::kept`],
+//! and named in a note. Teardrops are not read. Design rules are not in a board file at all (KiCad
+//! keeps them in the `.kicad_pro`, see [`crate::project`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use super::{arc_points, default_layer_name, r6};
-use crate::footprint::{convert, Frame};
-use crate::util::norm_deg;
+use super::{arc_points, default_layer_name, drawings, r6};
+use crate::board::export::{attributes, fields};
+use crate::footprint::{convert, named, Frame};
+use crate::kept::{self, Count, Place};
+use crate::net_names::local_name;
+use crate::util::{atom, is_hidden, node, norm_deg, string};
+use crate::variants::{configuration, has_configuration, names_in, note, said};
 use electura_core::board::pad_nets;
 use electura_core::geom::point_in_polygon;
 use electura_core::netlist::netlist;
 use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{
-    Board, BoardComponent, BoardSide, CopperLayer, Footprint, FootprintGraphic, Graphic, Keepout, Pad, PadShape, Project, Stackup, Thermal, Track, Via, Zone,
+    Board, BoardComponent, BoardSide, CopperLayer, Drawing, Footprint, FootprintGraphic, Graphic, Keepout, Pad, PadShape, Project, Stackup, Thermal, Track, Via, Zone,
 };
 
 /// Read a `.kicad_pcb` into `project.board` (replacing it) and add its footprints to
@@ -32,8 +38,9 @@ use electura_core::{
 /// net its pads are on in the schematic, whatever it is called in KiCad. Footprints get the id
 /// KiCad gives them (`Library:Name`); a footprint the project already has under that id (or
 /// under `kicad:Library:Name`) is reused when it is the same, and added as `Library:Name#2`
-/// when it differs. Name, design rules, what the layout leaves out and the link of each component to its schematic part are kept
-/// from the board that is replaced.
+/// when it differs. Name, design rules, what the layout leaves out and the link of each component
+/// to its schematic part are kept from the board that is replaced. What the file says about KiCad
+/// 10's variants goes to the configurations of the project.
 ///
 /// Returns notes about what could not be carried over.
 pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, String> {
@@ -52,7 +59,17 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
         board.rules = old.rules.clone();
         board.name = old.name.clone();
         board.omitted = old.omitted.clone();
+        for key in [kept::PROJECT, kept::RULES] {
+            if let Some(list) = old.foreign.get(key) {
+                board.foreign.insert(key.to_string(), list.clone());
+            }
+        }
     }
+
+    // Variants the schematic did not give already.
+    let new_variants: Vec<String> = names_in(&root).into_iter().filter(|n| !has_configuration(project, n)).collect();
+    let mut fitted: BTreeMap<String, BTreeMap<String, bool>> = BTreeMap::new();
+    let mut varied: BTreeSet<String> = BTreeSet::new();
 
     let known: BTreeSet<&str> = schematic.components.iter().map(|c| c.reference.as_str()).collect();
 
@@ -62,6 +79,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     let mut variants: BTreeSet<String> = BTreeSet::new();
     // (KiCad net, reference, pad number) of every pad that has a net.
     let mut pad_refs: Vec<(String, String, String)> = Vec::new();
+    let mut kept_here = Count::default();
     for item in root.args().iter().filter(|i| matches!(i.tag(), Some("footprint") | Some("module"))) {
         let lib_name = item.arg_text(0).unwrap_or("").trim();
         let base_id = if lib_name.is_empty() { "footprint".to_string() } else { lib_name.to_string() };
@@ -83,8 +101,17 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
         }
 
         let short = base_id.rsplit(':').next().unwrap_or(&base_id).to_string();
-        let fp = convert(item, base_id.clone(), short, &Frame { angle, back, round: r6 });
+        let place = Place { x, y, angle, back };
+        let mut fp = convert(item, base_id.clone(), short, &Frame { place, round: r6 });
+        let own_items = kept::read(&fp.foreign, kept::KICAD);
+        // The attributes go with the component: they say how it is used on this board.
+        let without_attr = |items: &[Sexpr]| items.iter().filter(|i| i.tag() != Some("attr")).cloned().collect::<Vec<_>>();
+        let own_items = without_attr(&own_items);
+        kept::write(&mut fp.foreign, kept::KICAD, &own_items);
+        let known_before = project.footprints.len();
         let id = intern_footprint(&mut project.footprints, fp, &base_id, &mut variants);
+        let new = project.footprints.len() > known_before;
+        let shared = &project.footprints[&id];
 
         let mut wired = false;
         for pad in item.children("pad") {
@@ -96,9 +123,10 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
         }
         let source = old.as_ref().and_then(|b| b.components.iter().find(|c| c.reference == reference)).map(|c| c.source.clone()).unwrap_or_default();
         let on_board_only = !known.contains(reference.as_str()) && (!wired || item.child("attr").is_some_and(|a| a.has_flag("board_only")));
-        board.components.push(BoardComponent {
+        let part = schematic.components.iter().find(|c| c.reference == reference);
+        let mut component = BoardComponent {
             reference,
-            footprint: id,
+            footprint: id.clone(),
             x: r6(x),
             y: r6(y),
             // See the table in the module documentation of `board`.
@@ -107,7 +135,44 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             locked: is_locked(item),
             source,
             free: on_board_only,
-        });
+            ..Default::default()
+        };
+        for v in said(item) {
+            let source = part.and_then(|p| p.sources().into_iter().next());
+            match (source, v.dnp) {
+                (Some(source), Some(dnp)) if part.is_some_and(|p| p.dnp != dnp) => drop(fitted.entry(v.name).or_default().insert(source, !dnp)),
+                _ => {}
+            }
+            if v.more {
+                varied.insert(component.reference.clone());
+            }
+        }
+        // Keep its name, value and attributes where they are not as Electura writes them.
+        let usual = fields(project, &component, shared, part, &place, |_| atom("-"));
+        let mut own: Vec<Sexpr> = texts_of(item)
+            .filter(|t| !usual.iter().any(|u| u.arg_text(0) == t.arg_text(0) && look_of(u) == look_of(t)))
+            .map(|t| place.to_library(&t))
+            .collect();
+        if let Some(attr) = item.child("attr") {
+            let words: Vec<&str> = attr.args().iter().filter_map(|a| a.text()).collect();
+            let usual = attributes(shared, on_board_only);
+            let dnp = part.is_some_and(|p| p.dnp);
+            let same = words.iter().filter(|w| !(dnp && **w == "dnp")).copied().collect::<BTreeSet<_>>() == usual.iter().map(String::as_str).collect();
+            if !same {
+                own.push(node("attr", words.into_iter().map(atom).collect()));
+            }
+        }
+        kept::write(&mut component.foreign, kept::KICAD, &own);
+        let different = !kept::same(&own_items, &without_attr(&kept::read(&shared.foreign, kept::KICAD)));
+        if new || different {
+            own_items.iter().filter_map(named).for_each(|what| kept_here.add(what));
+        }
+        if different {
+            kept::write(&mut component.foreign, kept::FOOTPRINT, &own_items);
+            // Also when there is nothing: the footprint has something this one has not.
+            component.foreign.entry(kept::FOOTPRINT.to_string()).or_default();
+        }
+        board.components.push(component);
     }
     if !renamed.is_empty() {
         notes.push(format!(
@@ -137,10 +202,18 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
 
     // --- Tracks, vias, zones and drawings ----------------------------------------------------------
     let mut segments: Vec<Segment> = Vec::new();
-    let mut outline_paths: Vec<Path> = Vec::new();
+    let mut edge_items: Vec<Sexpr> = Vec::new();
     let mut skipped: BTreeMap<&'static str, usize> = BTreeMap::new();
-    let mut curved_outline = false;
-    let mut track_arcs = 0usize;
+    let mut arcs: Vec<Sexpr> = Vec::new();
+    let mut drawn: Vec<Drawing> = Vec::new();
+    // Items as KiCad has them: drawings that are simpler here, and what there is no counterpart for.
+    let (mut simpler, mut simpler_items) = (Count::default(), Vec::new());
+    let mut kept_items: Vec<Sexpr> = Vec::new();
+    let mut keep = |item: &Sexpr, what: &'static str, nets: &mut NetMap| {
+        kept_here.add(what);
+        let name = net_names.of(item);
+        kept_items.push(with_net(&kept::clean(item, true), &if name.is_empty() { String::new() } else { nets.name(&name) }));
+    };
     for item in root.args() {
         match item.tag() {
             Some("segment") => {
@@ -153,7 +226,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             Some("arc") => {
                 let (Some(s), Some(m), Some(e)) = (xy(item, "start"), xy(item, "mid"), xy(item, "end")) else { continue };
                 if let Some(layer) = layers.of(item) {
-                    track_arcs += 1;
+                    arcs.push(kept::clean(item, false));
                     let pts = arc_points(s, m, e);
                     segments.extend(pts.windows(2).map(|w| Segment::new(item, &[(w[0][0], w[0][1]), (w[1][0], w[1][1])], layer, &net_names)));
                 }
@@ -207,7 +280,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                 }
                 let on = layers.all_of(item);
                 if on.is_empty() {
-                    *skipped.entry("zones on layers that are not copper layers of the board").or_default() += 1;
+                    keep(item, "areas on layers that are not copper", &mut nets);
                     continue;
                 }
                 let kicad_net = match item.child("net") {
@@ -244,71 +317,108 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                     }
                 }
             }
-            Some(tag @ ("gr_line" | "gr_rect" | "gr_poly" | "gr_arc" | "gr_circle" | "gr_curve" | "gr_bezier")) => {
+            Some("gr_line" | "gr_rect" | "gr_poly" | "gr_arc" | "gr_circle" | "gr_curve" | "gr_bezier") => {
                 let on: Vec<&str> = item.child("layer").map(|l| l.args().iter().filter_map(|a| a.text()).collect()).unwrap_or_default();
                 if on.contains(&"Edge.Cuts") {
-                    curved_outline |= matches!(tag, "gr_arc" | "gr_circle" | "gr_curve" | "gr_bezier");
-                    outline_paths.extend(outline_path(item));
+                    edge_items.push(kept::clean(item, false));
+                } else if let Some(converted) = drawings::convert(item) {
+                    if let Some(what) = converted.simpler {
+                        simpler.add(what);
+                        simpler_items.push(kept::clean(item, false));
+                    }
+                    drawn.extend(converted.drawings);
                 } else if on.iter().any(|l| layers.index.contains_key(*l)) {
-                    *skipped.entry("drawings on copper layers").or_default() += 1;
+                    keep(item, "drawings on copper", &mut nets);
                 } else {
-                    *skipped.entry("drawings on other layers (silkscreen, comments and the like)").or_default() += 1;
+                    keep(item, "drawings on other layers", &mut nets);
                 }
             }
-            Some("gr_text" | "gr_text_box") => *skipped.entry("texts").or_default() += 1,
-            Some("dimension") => *skipped.entry("dimensions").or_default() += 1,
-            Some("image") => *skipped.entry("images").or_default() += 1,
-            Some("table") => *skipped.entry("tables").or_default() += 1,
-            Some("target") => *skipped.entry("alignment targets").or_default() += 1,
+            Some("gr_text") => match drawings::convert(item) {
+                Some(converted) => {
+                    if let Some(what) = converted.simpler {
+                        simpler.add(what);
+                        simpler_items.push(kept::clean(item, false));
+                    }
+                    drawn.extend(converted.drawings);
+                }
+                None if layers.of(item).is_some() => keep(item, "texts on copper", &mut nets),
+                None => keep(item, "texts on other layers", &mut nets),
+            },
+            Some("gr_text_box") => keep(item, "text boxes", &mut nets),
+            Some("dimension") => keep(item, "dimensions", &mut nets),
+            Some("image") => keep(item, "images", &mut nets),
+            Some("table") => keep(item, "tables", &mut nets),
+            Some("target") => keep(item, "alignment targets", &mut nets),
+            Some("group") => *skipped.entry("groups").or_default() += 1,
+            Some("generated") => *skipped.entry("length tuning patterns (their tracks were)").or_default() += 1,
+            Some("embedded_files") => *skipped.entry("embedded files").or_default() += 1,
             _ => {}
         }
     }
     let (tracks, zero_length) = chain_tracks(segments, &mut nets);
     board.tracks = tracks;
+    board.drawings = drawings::join(drawn);
+    for (i, d) in board.drawings.iter_mut().enumerate() {
+        d.id = format!("d{}", i + 1);
+    }
+    kept::write(&mut board.foreign, kept::DRAWINGS, &simpler_items);
+    kept::write(&mut board.foreign, kept::KICAD, &kept_items);
     if zero_length > 0 {
         *skipped.entry("track segments of zero length").or_default() += zero_length;
     }
-    if track_arcs > 0 {
-        notes.push(format!("{track_arcs} curved track segments were approximated by short straight segments."));
+    if !arcs.is_empty() {
+        kept::write(&mut board.foreign, kept::ARCS, &arcs);
+        notes.push(format!("{} curved track segments were approximated by short straight segments.", arcs.len()));
     }
 
     // --- Outline --------------------------------------------------------------------------------
-    let (mut loops, open) = close_loops(outline_paths);
-    loops.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
-    let mut loops = loops.into_iter().map(|l| l.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect::<Vec<_>>());
-    let mut rest = 0;
-    match loops.next() {
-        Some(outline) => {
-            board.outline = outline;
-            let (inside, outside): (Vec<_>, Vec<_>) = loops.partition(|l| l.iter().all(|p| point_in_polygon(*p, &board.outline)));
-            board.cutouts = inside;
-            rest = outside.len();
-            if curved_outline {
-                notes.push("Curves on the Edge.Cuts layer were approximated by short straight segments.".to_string());
-            }
-        }
-        None => notes.push("The board has no closed outline on the Edge.Cuts layer.".to_string()),
+    let edges = Edges::read(&edge_items);
+    if edges.outline.is_empty() {
+        notes.push("The board has no closed outline on the Edge.Cuts layer.".to_string());
+    } else if edges.curved {
+        notes.push("Curves on the Edge.Cuts layer were approximated by short straight segments.".to_string());
     }
-    if rest > 0 {
-        notes.push(format!("{rest} closed shapes on the Edge.Cuts layer lie outside the board outline (other boards) and were not imported; the largest shape is the outline."));
+    if edges.outside > 0 {
+        notes.push(format!("{} closed shapes on the Edge.Cuts layer lie outside the board outline (other boards) and are not part of the board here; the largest shape is the outline.", edges.outside));
     }
-    if open > 0 {
-        notes.push(format!("{open} lines on the Edge.Cuts layer do not form a closed shape and were not imported."));
+    if edges.open > 0 {
+        notes.push(format!("{} lines on the Edge.Cuts layer do not form a closed shape and are not part of the board here.", edges.open));
     }
+    if edge_items.iter().any(|i| i.tag() != Some("gr_poly")) || edges.curved || edges.outside > 0 {
+        kept::write(&mut board.foreign, kept::EDGES, &edge_items);
+    }
+    (board.outline, board.cutouts) = (edges.outline, edges.cutouts);
 
+    if let Some(list) = simpler.list() {
+        notes.push(format!("Texts and lines on the board are shown in a simpler form: {list}. KiCad gets them back as they were unless they are changed here."));
+    }
+    if let Some(list) = kept_here.list() {
+        notes.push(format!("Kept for the way back to KiCad, but not shown, checked or manufactured here: {list}."));
+    }
+    let layered = root.args().iter().filter(|i| matches!(i.tag(), Some("footprint"))).flat_map(|f| f.children("pad")).filter(|p| p.child("padstack").is_some()).count();
+    if layered > 0 {
+        *skipped.entry("pads with another shape on other layers (all layers got the shape of the front)").or_default() += layered;
+    }
     for (what, count) in &skipped {
         notes.push(format!("Not imported: {count} {what}."));
     }
     notes.extend(nets.notes());
     notes.push(if old.is_some() {
-        "Design rules are not part of a KiCad board file: the project's rules were kept.".to_string()
+        format!("{RULES_KEPT}: the project's rules were kept.")
     } else {
-        "Design rules are not part of a KiCad board file: the default rules are used.".to_string()
+        format!("{RULES_KEPT}: the default rules are used.")
     });
 
+    for name in &new_variants {
+        configuration(project, name).fitted = fitted.remove(name).unwrap_or_default();
+    }
+    notes.extend(note(&varied));
     project.board = Some(board);
     Ok(notes)
 }
+
+/// How the note about design rules starts: who imports the project file as well has no use for it.
+pub(crate) const RULES_KEPT: &str = "Design rules are not part of a KiCad board file";
 
 /// Up to eight names, then how many more.
 fn list<'a>(names: impl Iterator<Item = &'a str>) -> String {
@@ -321,13 +431,13 @@ fn list<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-fn xy(parent: &Sexpr, tag: &str) -> Option<(f64, f64)> {
+pub(crate) fn xy(parent: &Sexpr, tag: &str) -> Option<(f64, f64)> {
     let n = parent.child(tag)?;
     Some((n.arg_f64(0)?, n.arg_f64(1)?))
 }
 
 /// `(locked yes)` (KiCad 8 and later) or the bare `locked` flag before that.
-fn is_locked(item: &Sexpr) -> bool {
+pub(crate) fn is_locked(item: &Sexpr) -> bool {
     item.has_flag("locked") || item.child_text("locked") == Some("yes")
 }
 
@@ -337,6 +447,51 @@ fn reference_of(footprint: &Sexpr) -> Option<String> {
     let property = footprint.children("property").find(|p| p.arg_text(0) == Some("Reference")).and_then(|p| p.arg_text(1));
     let text = || footprint.children("fp_text").find(|t| t.arg_text(0) == Some("reference")).and_then(|t| t.arg_text(1));
     property.or_else(text).map(str::to_string)
+}
+
+/// The texts of a footprint that are fields, without the empty ones and those KiCad fills in from
+/// the schematic. Before KiCad 8 the name and value were an `fp_text`.
+fn texts_of(footprint: &Sexpr) -> impl Iterator<Item = Sexpr> + '_ {
+    footprint.args().iter().filter_map(|i| {
+        let (name, value) = match (i.tag()?, i.arg_text(0)?) {
+            ("property", name) => (name, i.arg_text(1)?),
+            ("fp_text", "reference") => ("Reference", i.arg_text(1)?),
+            ("fp_text", "value") => ("Value", i.arg_text(1)?),
+            _ => return None,
+        };
+        // KiCad 6 and 7 had other fields as `(property "name" "value")`, which are not texts.
+        if matches!(name, "Sheetname" | "Sheetfile" | "Sheet name" | "Sheet file") || i.child("at").is_none() || (value.is_empty() && !matches!(name, "Reference" | "Value")) {
+            return None;
+        }
+        let item = kept::clean(i, false);
+        let hidden = is_hidden(&item) || item.child("effects").is_some_and(is_hidden);
+        let mut items = vec![string(name), string(value)];
+        items.extend(item.args().iter().skip(2).filter(|x| x.tag() != Some("hide") && x.text() != Some("hide")).cloned());
+        if hidden {
+            items.push(node("hide", vec![atom("yes")]));
+        }
+        Some(node("property", items))
+    })
+}
+
+/// What a field looks like: its place, layer, size, justification and whether it is shown.
+fn look_of(text: &Sexpr) -> (Vec<i64>, Option<&str>, BTreeSet<&str>, bool) {
+    let grid = |v: f64| (v * 1e4).round() as i64;
+    let at = text.child("at");
+    let effects = text.child("effects");
+    let font = effects.and_then(|e| e.child("font"));
+    let mut numbers: Vec<i64> = (0..2).map(|i| grid(at.and_then(|a| a.arg_f64(i)).unwrap_or(0.0))).collect();
+    numbers.push(grid(norm_deg(at.and_then(|a| a.arg_f64(2)).unwrap_or(0.0))));
+    numbers.extend((0..2).map(|i| grid(font.and_then(|f| f.child("size")).and_then(|s| s.arg_f64(i)).unwrap_or(1.0))));
+    numbers.push(grid(font.and_then(|f| f.child_f64("thickness")).unwrap_or(0.15)));
+    let words = effects.and_then(|e| e.child("justify")).map(|j| j.args().iter().filter_map(|a| a.text()).collect()).unwrap_or_default();
+    (numbers, text.child_text("layer"), words, is_hidden(text) || effects.is_some_and(is_hidden))
+}
+
+/// An item with its net, when it has one, called `name`.
+fn with_net(item: &Sexpr, name: &str) -> Sexpr {
+    let items = item.items().iter().filter(|i| i.tag() != Some("net_name")).map(|i| if i.tag() == Some("net") { node("net", vec![string(name)]) } else { i.clone() });
+    Sexpr::List(items.collect())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -504,7 +659,7 @@ impl NetMap {
             }
             None => {
                 self.unmatched.insert(kicad_net.to_string());
-                kicad_net.strip_prefix('/').unwrap_or(kicad_net).to_string()
+                local_name(kicad_net)
             }
         }
     }
@@ -761,10 +916,34 @@ fn chain_tracks(segments: Vec<Segment>, nets: &mut NetMap) -> (Vec<Track>, usize
 // Outlines
 // ---------------------------------------------------------------------------------------------
 
+/// What the items on `Edge.Cuts` make.
+pub(crate) struct Edges {
+    pub outline: Vec<[f64; 2]>,
+    pub cutouts: Vec<Vec<[f64; 2]>>,
+    /// Closed shapes outside the outline.
+    pub outside: usize,
+    /// Items that do not form a closed shape.
+    pub open: usize,
+    /// Some of them are curves.
+    pub curved: bool,
+}
+
+impl Edges {
+    pub(crate) fn read(items: &[Sexpr]) -> Edges {
+        let curved = items.iter().any(|i| matches!(i.tag(), Some("gr_arc" | "gr_circle" | "gr_curve" | "gr_bezier")) || i.child("pts").is_some_and(|p| p.child("arc").is_some()));
+        let (mut loops, open) = close_loops(items.iter().filter_map(outline_path).collect());
+        loops.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+        let mut loops = loops.into_iter().map(|l| l.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect::<Vec<_>>());
+        let outline = loops.next().unwrap_or_default();
+        let (cutouts, outside): (Vec<_>, Vec<_>) = loops.partition(|l| l.iter().all(|p| point_in_polygon(*p, &outline)));
+        Edges { outline, cutouts, outside: outside.len(), open, curved }
+    }
+}
+
 /// A piece of the board outline: an open run of points, or a shape that is closed by itself.
-struct Path {
-    pts: Vec<[f64; 2]>,
-    closed: bool,
+pub(crate) struct Path {
+    pub pts: Vec<[f64; 2]>,
+    pub closed: bool,
 }
 
 /// The points of `(pts (xy x y) (arc (start …) (mid …) (end …)) …)`, arcs as short segments.
@@ -793,7 +972,7 @@ fn polygon_points(pts: &Sexpr) -> Vec<[f64; 2]> {
 }
 
 /// The outline piece a drawing on `Edge.Cuts` stands for.
-fn outline_path(item: &Sexpr) -> Option<Path> {
+pub(crate) fn outline_path(item: &Sexpr) -> Option<Path> {
     match item.tag()? {
         "gr_line" => {
             let (s, e) = (xy(item, "start")?, xy(item, "end")?);

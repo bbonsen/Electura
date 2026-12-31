@@ -299,6 +299,7 @@ fn kicad_gerbers_have_every_pad_where_electura_puts_it() {
         assert_eq!(gerbers.iter().map(|g| g.layer).collect::<Vec<_>>(), (0..layers).collect::<Vec<_>>(), "one Gerber per copper layer");
 
         let pads = placed_pads(&project, &netlist(&project));
+        let names = electura_kicad::net_names(&project);
         let (mut checked, mut worst) = (0usize, 0.0f64);
         for gerber in &gerbers {
             let expected: Vec<&PlacedPad> = pads.iter().filter(|p| p.kind != PadKind::Npth && p.first_layer <= gerber.layer && gerber.layer <= p.last_layer).collect();
@@ -312,7 +313,7 @@ fn kicad_gerbers_have_every_pad_where_electura_puts_it() {
                 let off = (flash.x - pad.x).abs().max((flash.y - pad.y).abs());
                 worst = worst.max(off);
                 assert!(off < 2e-6, "layer {}: {} pad {} is at ({}, {}) in KiCad, ({}, {}) in Electura", gerber.layer, pad.reference, pad.number, flash.x, flash.y, pad.x, pad.y);
-                assert_eq!(flash.net, pad.net, "{} pad {}", pad.reference, pad.number);
+                assert_eq!(Some(&flash.net), names.get(&pad.net).or(Some(&pad.net)), "{} pad {}", pad.reference, pad.number);
                 let drawn = flash.outline.as_ref().unwrap_or_else(|| panic!("{} pad {}: unknown aperture", pad.reference, pad.number));
                 let ours = pad_outline(pad);
                 assert!(drawn.same(&ours, 2e-5), "layer {}: {} pad {} is {drawn:?} in KiCad, {ours:?} in Electura", gerber.layer, pad.reference, pad.number);
@@ -377,6 +378,9 @@ fn kicad_resaved_board_imports_the_same() {
         assert_eq!(board_difference(&project, &back, 1e-4, false), None);
         assert_eq!(back.footprints.len(), project.footprints.len(), "no footprint was taken for a new one: {:?}", back.footprints.keys());
         assert_eq!(notes.len(), 1, "{notes:?}");
+        // Nothing of what KiCad adds is taken for something the component had.
+        let own: Vec<_> = back.board.as_ref().unwrap().components.iter().filter(|c| !c.foreign.is_empty()).map(|c| (&c.reference, &c.foreign)).collect();
+        assert!(own.is_empty(), "{own:?}");
         // Polyline tracks come back as polylines.
         let (before, after) = (project.board.as_ref().unwrap(), back.board.as_ref().unwrap());
         assert_eq!(after.tracks.len(), before.tracks.len());
@@ -585,4 +589,141 @@ fn kicad_template_boards_import_with_pads_where_kicad_has_them() {
         files.len()
     );
     assert!(flashes > 500 && back_side >= 10 && library_matches >= 10);
+}
+
+// ---------------------------------------------------------------------------------------------
+// KiCad's own templates
+// ---------------------------------------------------------------------------------------------
+
+/// What KiCad's design rule check finds on a board: every finding with the items it names, in any
+/// order, and how often. Zones are filled first.
+fn findings(board: &Path) -> BTreeMap<String, usize> {
+    let report = board.with_extension("findings.json");
+    common::run_cli(&cli(), &["pcb", "drc", "--format", "json", "--severity-all", "--refill-zones", "-o", report.to_str().unwrap(), board.to_str().unwrap()]);
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&report).expect("read DRC report")).expect("DRC report is JSON");
+    let mut out = BTreeMap::new();
+    let word = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    for v in ["violations", "unconnected_items"].iter().flat_map(|k| json[k].as_array().cloned().unwrap_or_default()) {
+        let mut items: Vec<String> = v["items"].as_array().into_iter().flatten().map(|i| i["description"].as_str().unwrap_or("").to_string()).collect();
+        items.sort();
+        *out.entry(format!("{} {}: {} [{}]", word(&v["severity"]), word(&v["type"]), word(&v["description"]), items.join(" | "))).or_default() += 1;
+    }
+    out
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("create folder");
+    for e in std::fs::read_dir(from).expect("read folder").filter_map(|e| e.ok()) {
+        let target = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_folder(&e.path(), &target);
+        } else {
+            std::fs::copy(e.path(), target).expect("copy");
+        }
+    }
+}
+
+/// Every template project of the installed KiCad, imported and exported again: KiCad finds exactly what it found on the original.
+#[test]
+#[ignore]
+fn template_boards_give_kicad_the_same_findings_after_a_round_trip() {
+    let share = common::kicad_share().expect("KiCad is not installed (set KICAD_SHARE)");
+    let dir = common::scratch_dir("template-boards");
+    let mut boards: Vec<PathBuf> = Vec::new();
+    for folder in std::fs::read_dir(share.join("template")).expect("read templates").filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()) {
+        boards.extend(std::fs::read_dir(&folder).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "kicad_pcb")));
+    }
+    boards.sort();
+    assert!(!boards.is_empty());
+    let one = |board: &PathBuf| -> Result<usize, String> {
+        let name = board.file_stem().and_then(|s| s.to_str()).unwrap().to_string();
+        let (before, after) = (dir.join(&name).join("before"), dir.join(&name).join("after"));
+        copy_folder(board.parent().unwrap(), &before);
+        // Of the original only the libraries of the project stay beside what is exported.
+        std::fs::create_dir_all(&after).unwrap();
+        for e in std::fs::read_dir(board.parent().unwrap()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()) {
+            let file = e.file_name().unwrap();
+            if e.extension().is_some_and(|x| x == "pretty") {
+                copy_folder(&e, &after.join(file));
+            } else if file.to_string_lossy().ends_with("-lib-table") {
+                std::fs::copy(&e, after.join(file)).unwrap();
+            }
+        }
+        let mut project = match std::fs::read_to_string(board.with_extension("kicad_sch")) {
+            Ok(text) => {
+                let folder = board.parent().unwrap().to_path_buf();
+                electura_kicad::import_schematic(&text, &name, &move |f| std::fs::read_to_string(folder.join(f)).ok())?.project
+            }
+            Err(_) => Project::new(&name),
+        };
+        import_board(&std::fs::read_to_string(board).unwrap(), &mut project)?;
+        electura_kicad::import_project_file(&std::fs::read_to_string(board.with_extension("kicad_pro")).unwrap(), &mut project)?;
+        electura_kicad::import_custom_rules("", &mut project)?;
+        for (file, text) in electura_kicad::export_project(&project)? {
+            std::fs::write(after.join(file), text).unwrap();
+        }
+        let file = board.file_name().unwrap();
+        let (was, is) = (findings(&before.join(file)), findings(&after.join(file)));
+        let differ: Vec<String> = was.keys().chain(is.keys()).filter(|k| was.get(*k) != is.get(*k)).map(|k| format!("  {:?} -> {:?}: {k}", was.get(k), is.get(k))).collect();
+        if differ.is_empty() { Ok(was.values().sum()) } else { Err(format!("{name}:\n{}", differ.join("\n"))) }
+    };
+    // KiCad takes seconds for each: a few at a time.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: Vec<Result<usize, String>> = std::thread::scope(|s| {
+        let work = || {
+            let mut done = Vec::new();
+            while let Some(b) = boards.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                done.push(one(b));
+            }
+            done
+        };
+        let threads: Vec<_> = (0..4).map(|_| s.spawn(work)).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    let failed: Vec<&String> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+    assert!(failed.is_empty(), "{failed:#?}");
+    println!("{} template boards, {} findings: the same before and after", boards.len(), results.iter().flatten().sum::<usize>());
+}
+
+/// The rules of an exported project are the ones KiCad checks: each thing that breaks one is found,
+/// with the number of the rule.
+#[test]
+#[ignore]
+fn kicad_checks_the_exported_rules() {
+    use electura_core::{DiffPair, LengthRule, NetClass};
+    let dir = common::scratch_dir("board-rules");
+    let mut project = Project::new("rules");
+    let mut board = electura_core::Board { outline: vec![[0.0, 0.0], [60.0, 0.0], [60.0, 60.0], [0.0, 60.0]], ..Default::default() };
+    let mut track = |net: &str, y: f64, to: f64, width: f64| {
+        board.tracks.push(electura_core::Track { id: format!("t{}", board.tracks.len()), net: net.into(), layer: 0, width, pts: vec![[5.0, y], [to, y]], ..Default::default() });
+    };
+    // Apart from each other by 0.5: too near for the class, not for the others.
+    track("HOT", 5.0, 30.0, 0.4);
+    track("A", 5.6, 30.0, 0.2);
+    track("B", 6.3, 30.0, 0.2);
+    track("THIN", 10.0, 30.0, 0.1);
+    track("EDGE", 0.4, 30.0, 0.2);
+    track("L1", 20.0, 25.0, 0.2);
+    track("L2", 22.0, 35.0, 0.2);
+    track("L3", 24.0, 25.0, 0.2);
+    track("L4", 26.0, 35.0, 0.2);
+    let r = &mut board.rules;
+    (r.clearance, r.min_track_width, r.edge_clearance) = (0.21, 0.15, 0.35);
+    r.classes.insert("Power".into(), NetClass { nets: vec!["HO*".into()], clearance: Some(0.45), track_width: Some(0.4), current: None });
+    r.lengths = vec![LengthRule { nets: vec!["L1".into(), "L2".into()], target: Some(30.0), tolerance: 1.0 }, LengthRule { nets: vec!["L3".into(), "L4".into()], target: None, tolerance: 2.0 }];
+    // The class of the pair says nothing of clearance: that of the net's own class stays.
+    r.pairs = vec![DiffPair { name: "Hot".into(), nets: ["HOT".into(), "B".into()], width: 0.2, gap: 0.3 }];
+    project.board = Some(board);
+    for (name, text) in electura_kicad::export_project(&project).unwrap() {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let found = findings(&dir.join("rules.kicad_pcb"));
+    let of = |kind: &str| found.keys().filter(|k| k.contains(&format!(" {kind}: "))).cloned().collect::<Vec<_>>();
+    let clearance = of("clearance");
+    assert!(clearance.len() == 1 && clearance[0].contains("netclass 'Power' clearance 0.4500 mm; actual 0.3000 mm"), "{clearance:?}");
+    assert!(of("track_width").len() == 1 && of("track_width")[0].contains("0.1500"));
+    assert!(of("copper_edge_clearance").len() == 1 && of("copper_edge_clearance")[0].contains("0.3500"));
+    assert!(of("length_out_of_range").len() == 1 && of("length_out_of_range")[0].contains("min length 29.0000 mm; actual 20.0000 mm"));
+    assert!(of("skew_out_of_range").len() == 1 && of("skew_out_of_range")[0].contains("max skew 2.0000 mm"));
+    println!("clearance of a net class, track width, distance to the edge, length and difference in length: KiCad finds each");
 }

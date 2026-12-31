@@ -6,7 +6,7 @@ use common::board_fixture::{asym3, board_difference, odd, routed_project, PLACEM
 use electura_core::board::{pad_nets, placed_pads, sync};
 use electura_core::netlist::netlist;
 use electura_core::sexpr;
-use electura_core::{Block, Board, BoardComponent, BoardSide, Footprint, Keepout, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Thermal, Zone};
+use electura_core::{Block, Board, BoardComponent, BoardSide, Drawing, Fill, Footprint, Graphic, Keepout, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Thermal, Zone};
 use electura_kicad::{export_board, export_schematic, import_board};
 
 const TOL: f64 = 1e-4;
@@ -122,7 +122,7 @@ fn footprints_that_differ_get_their_own_id() {
     assert_eq!(other.footprints.len(), project.footprints.len() + 1);
 }
 
-/// Areas, zone settings and a mounting hole; text and lines are not read back yet.
+/// Areas, zone settings and a mounting hole.
 #[test]
 fn areas_zone_settings_and_holes_round_trip() {
     let mut project = routed_project("Areas", &[asym3()], 2);
@@ -250,12 +250,9 @@ fn imports_a_board_in_the_kicad_10_form() {
         "1 components on the board are not in the schematic, so their pads have no net: TP2_2.",
         "1 curved track segments were approximated by short straight segments.",
         "Curves on the Edge.Cuts layer were approximated by short straight segments.",
-        "1 lines on the Edge.Cuts layer do not form a closed shape and were not imported.",
-        "Not imported: 1 dimensions.",
-        "Not imported: 1 drawings on copper layers.",
-        "Not imported: 1 drawings on other layers (silkscreen, comments and the like).",
+        "1 lines on the Edge.Cuts layer do not form a closed shape and are not part of the board here.",
+        "Kept for the way back to KiCad, but not shown, checked or manufactured here: 1 dimensions, 1 drawings on copper.",
         "Not imported: 1 teardrops.",
-        "Not imported: 1 texts.",
         "1 nets have copper on the board but no pad the schematic knows; their tracks, vias and zones keep the KiCad net name: Net-(X1-Pad1).",
         "Design rules are not part of a KiCad board file: the default rules are used.",
     ];
@@ -388,4 +385,142 @@ fn footprints_point_at_the_symbols_of_the_exported_schematic() {
     assert_eq!(path_of("R2").as_ref(), expected.get("R2"));
     assert_eq!(path_of("R2").unwrap().matches('/').count(), 2, "sheet block, then symbol");
     assert_eq!(path_of("R3"), None, "a component that names no part has no path");
+}
+
+/// Everything that can be drawn on a board comes back as it was, on both sides.
+#[test]
+fn texts_and_lines_round_trip() {
+    let mut project = Project::new("Drawn");
+    let line = |pts: &[[f64; 2]], closed: bool, fill: Fill| Graphic::Line { pts: pts.to_vec(), closed, fill, unit: 0 };
+    let text = |x: f64, y: f64, anchor: &str| Graphic::Text { x, y, text: format!("Rev \"A\" {anchor}"), size: 1.5, anchor: anchor.into(), unit: 0 };
+    let shapes = vec![
+        line(&[[1.0, 1.0], [5.0, 1.0], [5.0, 4.0]], false, Fill::None),
+        line(&[[1.0, 6.0], [5.0, 6.0], [5.0, 9.0]], true, Fill::Solid),
+        Graphic::Rect { x: 8.0, y: 1.0, w: 3.0, h: 2.0, fill: Fill::None, unit: 0 },
+        Graphic::Circle { cx: 15.0, cy: 3.0, r: 1.5, fill: Fill::Solid, unit: 0 },
+        Graphic::Arc { cx: 20.0, cy: 5.0, r: 2.0, a1: 90.0, a2: 180.0, unit: 0 },
+        text(3.0, 12.0, "start"),
+        text(13.0, 12.0, "middle"),
+        text(33.0, 12.0, "end"),
+    ];
+    let mut board = Board { outline: vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]], ..Default::default() };
+    for (layer, width) in [("silk-top", None), ("silk-bottom", Some(0.2)), ("fab", None)] {
+        for shape in &shapes {
+            board.drawings.push(Drawing { id: format!("d{}", board.drawings.len() + 1), layer: layer.into(), width, shape: shape.clone() });
+        }
+    }
+    project.board = Some(board);
+    let (back, notes) = round_trip(&project, true);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let (was, is) = (&project.board.as_ref().unwrap().drawings, &back.board.as_ref().unwrap().drawings);
+    assert_eq!(is.len(), was.len());
+    for (a, b) in was.iter().zip(is) {
+        assert!((&a.id, &a.layer, a.width) == (&b.id, &b.layer, b.width) && common::graphics_close(&a.shape, &b.shape, 1e-5), "{a:?} vs {b:?}");
+    }
+    assert!(back.board.unwrap().foreign.is_empty());
+}
+
+/// A board with things Electura shows in a simpler form or not at all.
+const RICH: &str = r#"(kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0")
+  (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (footprint "Demo:PART" (layer "B.Cu") (uuid "a") (at 20 10 90) (descr "part") (tags "demo part")
+    (property "Reference" "X1" (at 1 2 270) (layer "B.SilkS") (hide yes) (uuid "b") (effects (font (size 0.8 0.8) (thickness 0.12)) (justify mirror)))
+    (property "Value" "V" (at 0 -1 90) (layer "B.Fab") (uuid "c") (effects (font (size 1 1) (thickness 0.15)) (justify mirror)))
+    (property "MPN" "ABC-1" (at 0 0 90) (layer "B.Fab") (hide yes) (uuid "d") (effects (font (size 1 1) (thickness 0.15)) (justify mirror)))
+    (attr smd exclude_from_bom)
+    (fp_text user "+" (at -2 1 180) (layer "B.SilkS") (uuid "e") (effects (font (size 1 1) (thickness 0.15)) (justify left mirror)))
+    (fp_circle (center 0 0) (end 1 0) (stroke (width 0.1) (type solid)) (fill no) (layer "Cmts.User") (uuid "f"))
+    (fp_line (start -1 -1) (end 1 -1) (stroke (width 0.12) (type solid)) (layer "B.SilkS") (uuid "g"))
+    (pad "1" smd trapezoid (at -1 0 90) (size 1 1) (rect_delta 0.2 0) (layers "B.Cu" "B.Mask" "B.Paste") (uuid "h"))
+    (pad "2" smd rect (at 1 0 90) (size 1 1) (layers "B.Cu" "B.Mask" "B.Paste") (uuid "i"))
+    (model "${KICAD10_3DMODEL_DIR}/part.step" (offset (xyz 0 0 1)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))))
+  (gr_arc (start 0 5) (mid 1.464466 1.464466) (end 5 0) (stroke (width 0.05) (type default)) (layer "Edge.Cuts") (uuid "j"))
+  (gr_line (start 5 0) (end 40 0) (stroke (width 0.05) (type default)) (layer "Edge.Cuts") (uuid "k"))
+  (gr_line (start 40 0) (end 40 20) (stroke (width 0.05) (type default)) (layer "Edge.Cuts") (uuid "l"))
+  (gr_line (start 40 20) (end 0 20) (stroke (width 0.05) (type default)) (layer "Edge.Cuts") (uuid "m"))
+  (gr_line (start 0 20) (end 0 5) (stroke (width 0.05) (type default)) (layer "Edge.Cuts") (uuid "n"))
+  (gr_text "UP" (at 10 10 90) (layer "F.SilkS") (uuid "o") (effects (font (size 1 1) (thickness 0.15)) (justify left)))
+  (gr_text "one\ntwo" (at 10 15) (layer "F.SilkS") (uuid "p") (effects (font (size 1 1) (thickness 0.15))))
+  (gr_line (start 1 18) (end 9 18) (stroke (width 0.12) (type dash)) (layer "F.SilkS") (uuid "q"))
+  (gr_rect (start 30 1) (end 32 2) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.Cu") (net "GND") (uuid "r"))
+  (dimension (type aligned) (layer "Dwgs.User") (uuid "s") (pts (xy 0 0) (xy 40 0)) (height -2))
+  (arc (start 20 5) (mid 21 4) (end 22 5) (width 0.2) (layer "F.Cu") (net "GND") (uuid "t"))
+)"#;
+
+#[test]
+fn what_has_no_counterpart_goes_back_to_kicad() {
+    let mut project = Project::new("Rich");
+    let notes = import_board(RICH, &mut project).unwrap();
+    let board = project.board.clone().unwrap();
+
+    // Shown simply: the turned text stands upright around its middle, two lines are two texts.
+    let texts: Vec<(f64, f64, &str, &str)> = board.drawings.iter().filter_map(|d| match &d.shape { Graphic::Text { x, y, text, anchor, .. } => Some((*x, *y, text.as_str(), anchor.as_str())), _ => None }).collect();
+    assert_eq!(texts, [(10.0, 9.07, "UP", "middle"), (10.0, 14.19, "one", "middle"), (10.0, 15.81, "two", "middle")]);
+    assert!(notes.iter().any(|n| n.contains("simpler form: 1 dashes, 1 texts of several lines, 1 turned text")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("not shown, checked or manufactured here: 1 dimensions, 1 drawings of footprints on other layers, 1 drawings on copper, 1 texts of footprints")), "{notes:?}");
+
+    let text = export_board(&project).unwrap();
+    for needle in [
+        r#"(at 10 10 90)"#, r#""one\ntwo""#, "(type dash)", "(dimension", "(type aligned)", "(rect_delta 0.2 0)", "part.step", r#"(tags "demo part")"#, r#""ABC-1""#, r#"(at 1 2 270)"#, "(hide yes)",
+        "(attr smd exclude_from_bom)", r#"(at -2 1 180)"#, r#""Cmts.User""#, "(mid 1.464466 1.464466)", "(mid 21 4)",
+    ] {
+        assert!(text.contains(needle), "the export lacks {needle}:\n{text}");
+    }
+    let root = sexpr::parse(&text).unwrap();
+    let copper = root.children("gr_rect").next().unwrap();
+    assert_eq!(copper.child("net").unwrap().args(), root.children("net").find(|n| n.arg_text(1) == Some("GND")).unwrap().args()[..1].to_vec(), "the net of copper by its number");
+    // Ids are unique, and a second trip changes nothing.
+    let mut ids = Vec::new();
+    collect_ids(&root, &mut ids);
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+    let mut again = project.clone();
+    import_board(&text, &mut again).unwrap();
+    let parts = |p: &Project| p.board.as_ref().unwrap().components.clone();
+    assert_eq!(parts(&again), parts(&project));
+    assert_eq!(again.board.as_ref().unwrap().foreign, board.foreign);
+    assert_eq!(again.board.as_ref().unwrap().drawings, board.drawings);
+    assert_eq!(again.board, project.board);
+    assert_eq!(again.footprints, project.footprints);
+    assert_eq!(export_board(&again).unwrap(), text);
+
+    // On the other side of the board everything goes along.
+    let mut moved = project.clone();
+    {
+        let c = &mut moved.board.as_mut().unwrap().components[0];
+        (c.side, c.rot, c.reference) = (BoardSide::Top, 0.0, "X7".into());
+    }
+    let text = export_board(&moved).unwrap();
+    let root = sexpr::parse(&text).unwrap();
+    let fp = root.children("footprint").next().unwrap();
+    let reference = fp.children("property").next().unwrap();
+    assert_eq!((reference.arg_text(1), reference.child_text("layer")), (Some("X7"), Some("F.SilkS")));
+    assert_eq!(reference.child("at").unwrap().args().iter().filter_map(|a| a.as_f64()).collect::<Vec<_>>(), [1.0, -2.0]);
+    assert!(fp.child("fp_text").unwrap().child("effects").unwrap().child("justify").unwrap().args().len() == 1);
+
+    // What is changed here is written as it is here.
+    let mut changed = project.clone();
+    let b = changed.board.as_mut().unwrap();
+    b.drawings.retain(|d| !matches!(&d.shape, Graphic::Text { text, .. } if text == "two"));
+    if let Some(Graphic::Text { x, .. }) = b.drawings.iter_mut().map(|d| &mut d.shape).find(|s| matches!(s, Graphic::Text { text, .. } if text == "UP")) {
+        *x += 1.0;
+    }
+    b.outline[0][0] += 1.0;
+    b.tracks[0].pts[3][0] += 0.1;
+    changed.footprints.values_mut().next().unwrap().pads[0].w = 2.0;
+    let text = export_board(&changed).unwrap();
+    for gone in ["(at 10 10 90)", "one\\ntwo", "(rect_delta", "(gr_arc", "(arc"] {
+        assert!(!text.contains(gone), "still {gone}");
+    }
+    assert!(text.contains("(at 11 9.07)") && text.contains("(type dash)") && text.contains(r#"(gr_text "one""#));
+}
+
+fn collect_ids(item: &sexpr::Sexpr, out: &mut Vec<String>) {
+    if item.tag() == Some("uuid") {
+        out.extend(item.arg_text(0).map(str::to_string));
+    }
+    item.items().iter().for_each(|i| collect_ids(i, out));
 }

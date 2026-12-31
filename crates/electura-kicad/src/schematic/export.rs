@@ -1,9 +1,11 @@
 //! Electura project → KiCad schematic files (KiCad 8 format).
 
 use super::{flip_rotation, orientation_to_kicad, strictly_inside, EPS, SCHEMATIC_VERSION};
-use crate::symbols::{is_reserved_field, pin_vector, sanitize_name, symbol_bbox, symbol_node, TEXT_MM};
+use crate::project::{custom_rules, project_file};
+use crate::symbols::{is_reserved_field, pin_vector, sanitize_name, style_of, symbol_bbox, symbol_node, TEXT_MM};
 use crate::text::name_to_kicad;
 use crate::util::{atom, effects, kicad_field_name, node, num, nums, string, stroke, units_to_mm, uuid_from, yes_no};
+use crate::variants::{variant_nodes, variants, Variant};
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{path_key, Block, Id, Label, LabelKind, Part, PortDir, Project, Sheet, Side, Symbol, Wire};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -21,12 +23,14 @@ const CHAR_WIDTH: f64 = 0.9;
 /// Export a project to KiCad.
 ///
 /// Returns `(file name, text)` pairs: `<name>.kicad_sch` for the root sheet (first), one
-/// `.kicad_sch` file per other sheet that is reachable from the root, and a minimal
-/// `<name>.kicad_pro` (last). The files belong in one folder.
+/// `.kicad_sch` file per other sheet that is reachable from the root, and `<name>.kicad_pro` (last)
+/// with the design rules and net classes of the board; rules KiCad has no field for are in
+/// `<name>.kicad_dru` before it. The files belong in one folder.
 ///
 /// The output is deterministic: the same project always gives the same text. Sheets that no
 /// block refers to are not exported. Drawings that lie outside the page (Electura's canvas is
-/// unbounded) are moved onto it, sheet by sheet.
+/// unbounded) are moved onto it, sheet by sheet. Configurations become KiCad's variants, which make
+/// the files need KiCad 10; the others KiCad 8 opens as well.
 pub fn export_schematic(project: &Project) -> Result<Vec<(String, String)>, String> {
     let project = super::flag::to_kicad(project);
     let plan = Plan::new(&project)?;
@@ -34,7 +38,8 @@ pub fn export_schematic(project: &Project) -> Result<Vec<(String, String)>, Stri
     for sheet in &plan.sheets {
         files.push((format!("{}.kicad_sch", plan.file_stem[sheet.id.as_str()]), sheet_text(&plan, sheet)));
     }
-    files.push((format!("{}.kicad_pro", plan.project_name), project_file(&plan)));
+    files.extend(custom_rules(project).map(|text| (format!("{}.kicad_dru", plan.project_name), text)));
+    files.push((format!("{}.kicad_pro", plan.project_name), project_file(project, &plan.project_name, sheet_list(&plan))));
     Ok(files)
 }
 
@@ -60,10 +65,12 @@ struct Plan<'a> {
     sheets: Vec<&'a Sheet>,
     file_stem: HashMap<&'a str, String>,
     instances: HashMap<&'a str, Vec<Instance>>,
-    /// Electura symbol id → (KiCad `Lib:Name`, unit sub-symbol prefix).
+    /// Electura symbol id → (KiCad `Lib:Name`, unit sub-symbol prefix). An alternate body style
+    /// is part of the symbol it belongs to, see [`Plan::style`].
     lib_ids: BTreeMap<&'a str, (String, String)>,
     /// (instance key, part id) → reference of power symbols, which Electura does not annotate.
     power_refs: HashMap<(String, &'a str), String>,
+    variants: Vec<Variant>,
 }
 
 impl<'a> Plan<'a> {
@@ -79,6 +86,7 @@ impl<'a> Plan<'a> {
             instances: HashMap::new(),
             lib_ids: BTreeMap::new(),
             power_refs: HashMap::new(),
+            variants: variants(project),
         };
         let root_path = format!("/{}", plan.root_uuid);
         let mut page = 0;
@@ -99,7 +107,8 @@ impl<'a> Plan<'a> {
 
         // KiCad library ids of the symbols.
         let mut used: BTreeSet<String> = BTreeSet::new();
-        for id in project.symbols.keys() {
+        let own: Vec<&String> = project.symbols.keys().filter(|id| plan.style(id).is_none()).collect();
+        for id in own {
             let (lib, name) = split_symbol_id(id);
             let mut item = name.clone();
             let mut n = 2;
@@ -150,6 +159,11 @@ impl<'a> Plan<'a> {
         }
         stack.pop();
         Ok(())
+    }
+
+    /// The symbol an alternate body style belongs to, and the number of the style.
+    fn style<'b>(&self, symbol: &'b str) -> Option<(&'b str, u32)> {
+        style_of(symbol, &|id| self.project.symbols.contains_key(id))
     }
 
     fn item_uuid(&self, sheet: &Sheet, item: &str) -> String {
@@ -207,7 +221,7 @@ impl<'a> Plan<'a> {
 }
 
 /// A name that is safe as a file name on every platform.
-fn file_safe(name: &str, fallback: &str) -> String {
+pub(crate) fn file_safe(name: &str, fallback: &str) -> String {
     let cleaned: String = name
         .trim()
         .chars()
@@ -303,11 +317,13 @@ fn sheet_text(plan: &Plan, sheet: &Sheet) -> String {
     }
 
     // Library symbols used on this sheet, in id order.
-    let used: BTreeSet<&str> = sheet.parts.iter().map(|p| p.symbol.as_str()).collect();
+    let used: BTreeSet<&str> = sheet.parts.iter().map(|p| plan.style(&p.symbol).map_or(p.symbol.as_str(), |(base, _)| base)).collect();
     let mut lib_symbols = Vec::new();
     for id in used {
         if let (Some(sym), Some((lib_id, base))) = (project.symbols.get(id), plan.lib_ids.get(id)) {
-            lib_symbols.push(symbol_node(sym, lib_id, base));
+            let styles: Vec<(u32, &Symbol)> =
+                project.symbols.values().filter_map(|s| plan.style(&s.id).filter(|(of, _)| *of == id).map(|(_, n)| (n, s))).collect();
+            lib_symbols.push(symbol_node(sym, &styles, lib_id, base));
         }
     }
     items.push(node("lib_symbols", lib_symbols));
@@ -537,7 +553,8 @@ fn field(name: &str, value: &str, at: Sexpr, justify: &[&str], hide: bool) -> Se
 fn part_node(plan: &Plan, sheet: &Sheet, p: &Placed, instances: &[Instance], page: &Page) -> Sexpr {
     let part = p.part;
     let uuid = |item: &str| plan.item_uuid(sheet, &format!("{}|{item}", part.id));
-    let lib_id = plan.lib_ids.get(part.symbol.as_str()).map(|(id, _)| id.clone()).unwrap_or_else(|| {
+    let (symbol, style) = plan.style(&part.symbol).unwrap_or((part.symbol.as_str(), 1));
+    let lib_id = plan.lib_ids.get(symbol).map(|(id, _)| id.clone()).unwrap_or_else(|| {
         let (lib, name) = split_symbol_id(&part.symbol);
         format!("{lib}:{name}")
     });
@@ -552,6 +569,9 @@ fn part_node(plan: &Plan, sheet: &Sheet, p: &Placed, instances: &[Instance], pag
         items.push(node("mirror", vec![atom(axis)]));
     }
     items.push(nums("unit", &[f64::from(part.unit.max(1))]));
+    if style > 1 {
+        items.push(nums("convert", &[f64::from(style)]));
+    }
     items.push(yes_no("exclude_from_sim", false));
     items.push(yes_no("in_bom", !is_virtual));
     items.push(yes_no("on_board", !is_virtual));
@@ -587,14 +607,8 @@ fn part_node(plan: &Plan, sheet: &Sheet, p: &Placed, instances: &[Instance], pag
         _ => footprint,
     };
     items.push(field("Footprint", footprint, hidden_at.clone(), &[], true));
-    items.push(field("Datasheet", prop("datasheet"), hidden_at.clone(), &[], true));
-    let description = part.props.get("Description").map(String::as_str).or(p.symbol.map(|s| s.description.as_str())).unwrap_or("");
-    items.push(field("Description", description, hidden_at.clone(), &[], true));
-    for (key, value) in &part.props {
-        if matches!(key.as_str(), "value" | "footprint" | "datasheet") || is_reserved_field(key) {
-            continue;
-        }
-        items.push(field(&kicad_field_name(key), value, hidden_at.clone(), &[], true));
+    for (name, value) in other_fields(part, p.symbol) {
+        items.push(field(&name, &value, hidden_at.clone(), &[], true));
     }
 
     for (i, pin) in p.pins().enumerate() {
@@ -603,20 +617,29 @@ fn part_node(plan: &Plan, sheet: &Sheet, p: &Placed, instances: &[Instance], pag
     let paths: Vec<Sexpr> = instances
         .iter()
         .map(|inst| {
-            node(
-                "path",
-                vec![
-                    string(&inst.kicad_path),
-                    node("reference", vec![string(&plan.reference(inst, part))]),
-                    nums("unit", &[f64::from(part.unit.max(1))]),
-                ],
-            )
+            let mut path = vec![
+                string(&inst.kicad_path),
+                node("reference", vec![string(&plan.reference(inst, part))]),
+                nums("unit", &[f64::from(part.unit.max(1))]),
+            ];
+            path.extend(variant_nodes(plan.variants.iter(), &format!("{}|{}", inst.key, part.id)));
+            node("path", path)
         })
         .collect();
     let mut project_node = vec![string(&plan.project_name)];
     project_node.extend(paths);
     items.push(node("instances", vec![node("project", project_node)]));
     node("symbol", items)
+}
+
+/// The fields of a part besides reference, value and footprint, under KiCad's names. The board has
+/// them as well, or KiCad finds that the two differ.
+pub(crate) fn other_fields(part: &Part, symbol: Option<&Symbol>) -> Vec<(String, String)> {
+    let description = part.props.get("Description").or(symbol.map(|s| &s.description)).cloned().unwrap_or_default();
+    let mut out = vec![("Datasheet".to_string(), part.props.get("datasheet").cloned().unwrap_or_default()), ("Description".to_string(), description)];
+    let own = part.props.iter().filter(|(key, _)| !matches!(key.as_str(), "value" | "footprint" | "datasheet") && !is_reserved_field(key));
+    out.extend(own.map(|(key, value)| (kicad_field_name(key), value.clone())));
+    out
 }
 
 /// Where to put the visible fields of a part, in sheet coordinates (text centres): beside the
@@ -736,12 +759,11 @@ fn block_node(plan: &Plan, sheet: &Sheet, b: &Block, parent_instances: &[Instanc
 }
 
 // ---------------------------------------------------------------------------------------------
-// Project file
+// Sheets of the project file
 // ---------------------------------------------------------------------------------------------
 
-/// A minimal `.kicad_pro`: enough for KiCad to treat the folder as a project; KiCad fills in
-/// its defaults when it saves.
-fn project_file(plan: &Plan) -> String {
+/// The sheets of the project file: `[uuid, name]`, in the order of their pages.
+fn sheet_list(plan: &Plan) -> Vec<serde_json::Value> {
     let mut sheets = Vec::new();
     for sheet in &plan.sheets {
         for inst in &plan.instances[sheet.id.as_str()] {
@@ -751,16 +773,7 @@ fn project_file(plan: &Plan) -> String {
         }
     }
     sheets.sort_by_key(|(page, _)| *page);
-    let sheets: Vec<serde_json::Value> = sheets.into_iter().map(|(_, v)| v).collect();
-    let doc = serde_json::json!({
-        "meta": { "filename": format!("{}.kicad_pro", plan.project_name), "version": 1 },
-        "schematic": { "legacy_lib_dir": "", "legacy_lib_list": [] },
-        "sheets": sheets,
-        "text_variables": {}
-    });
-    let mut text = serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string());
-    text.push('\n');
-    text
+    sheets.into_iter().map(|(_, v)| v).collect()
 }
 
 #[cfg(test)]

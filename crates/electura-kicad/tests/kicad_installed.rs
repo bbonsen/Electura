@@ -316,6 +316,119 @@ fn handmade_project_has_the_same_nets_in_kicad() {
     }
 }
 
+/// A device with two units and two ground pins, and nets that only pins can name.
+fn unnamed_nets() -> electura_core::Project {
+    use electura_core::{Part, Pin, PinDir, Project, Symbol, Wire};
+    let mut project = Project::new("Unnamed");
+    let pin = |number: &str, name: &str, y: f64, unit: u32| Pin { number: number.into(), name: name.into(), x: -20.0, y, dir: PinDir::Right, length: 10.0, unit, ..Default::default() };
+    let symbol = |id: &str, prefix: &str, units: u32, pins: Vec<Pin>| Symbol { id: format!("t:{id}"), name: id.into(), prefix: prefix.into(), units, pins, ..Default::default() };
+    let dual = symbol("DUAL", "U", 2, vec![pin("1", "OUT", 0.0, 1), pin("2", "~IN", 10.0, 1), pin("4", "GND", 20.0, 1), pin("5", "GND", 30.0, 1), pin("6", "OUT", 0.0, 2), pin("7", "IN/A", 10.0, 2)]);
+    let two = symbol("TWO", "R", 1, vec![pin("1", "", 0.0, 1), pin("2", "~", 10.0, 1), pin("3", "3", 20.0, 1)]);
+    let diode = symbol("DIODE", "D", 1, vec![pin("1", "K", 0.0, 1), pin("2", "A", 10.0, 1)]);
+    let mut wires = Vec::new();
+    let mut parts = Vec::new();
+    // Rows of parts; pins at the same height are joined by a wire to the part on their left.
+    for (i, (id, reference, unit)) in [("TWO", "R1", 1), ("DUAL", "U1", 1), ("DUAL", "U1", 2), ("DIODE", "D1", 1), ("TWO", "R2", 1), ("DIODE", "D10", 1)].into_iter().enumerate() {
+        parts.push(Part { id: format!("p{i}"), symbol: format!("t:{id}"), x: 200.0 + 100.0 * i as f64, y: 200.0, unit, reference: reference.into(), value: id.into(), ..Default::default() });
+    }
+    let mut join = |a: usize, b: usize, y: f64| {
+        let (x1, x2) = (180.0 + 100.0 * a as f64, 180.0 + 100.0 * b as f64);
+        // Below the parts, so that the wire meets no other pin.
+        let under = 300.0 + 10.0 * wires.len() as f64;
+        for (xa, ya, xb, yb) in [(x1, y, x1 - 5.0 * (1.0 + y / 100.0), y), (x1 - 5.0 * (1.0 + y / 100.0), y, x1 - 5.0 * (1.0 + y / 100.0), under), (x1 - 5.0 * (1.0 + y / 100.0), under, x2 - 5.0 * (1.0 + y / 100.0), under), (x2 - 5.0 * (1.0 + y / 100.0), under, x2 - 5.0 * (1.0 + y / 100.0), y), (x2 - 5.0 * (1.0 + y / 100.0), y, x2, y)] {
+            wires.push(Wire { id: format!("w{}", wires.len()), x1: xa, y1: ya, x2: xb, y2: yb, ..Default::default() });
+        }
+    };
+    join(0, 1, 200.0);
+    join(2, 3, 210.0);
+    join(1, 4, 220.0);
+    join(4, 5, 200.0);
+    project.symbols = [dual, two, diode].into_iter().map(|s| (s.id.clone(), s)).collect();
+    project.sheets[0].parts = parts;
+    project.sheets[0].wires = wires;
+    project
+}
+
+/// KiCad's netlist of an exported project has the names [`electura_kicad::net_names`] gives.
+#[test]
+#[ignore]
+fn nets_are_called_what_kicad_calls_them() {
+    let cli = common::kicad_cli().expect("kicad-cli not found (set KICAD_CLI)");
+    let dir = common::scratch_dir("net-names");
+    let mut projects = vec![common::handmade_project().0, unnamed_nets()];
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/examples/blinky.electura");
+    projects.push(serde_json::from_str(&std::fs::read_to_string(example).expect("read example")).expect("example"));
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hier");
+    let read = move |rel: &str| std::fs::read_to_string(folder.join(rel)).ok();
+    projects.push(import_schematic(&common::fixture("hier/hier.kicad_sch"), "hier", &read).expect("import").project);
+    for file in template_schematics() {
+        let name = file.file_stem().and_then(|s| s.to_str()).expect("file stem");
+        projects.push(import_schematic(&std::fs::read_to_string(&file).expect("read template"), name, &|_| None).expect("import").project);
+    }
+    let (mut compared, mut wrong) = (0, Vec::new());
+    for (i, project) in projects.iter().enumerate() {
+        let to = dir.join(i.to_string());
+        let files = export_schematic(project).expect("export");
+        write_files(&to, &files);
+        let kicad = common::kicad_netlist(&cli, &to.join(&files[0].0));
+        let names = electura_kicad::net_names(project);
+        for net in electura_core::netlist::netlist(project).nets.iter().filter(|n| !n.nodes.is_empty()) {
+            let node = (net.nodes[0].reference.clone(), net.nodes[0].pin.clone());
+            let theirs = kicad.nets.iter().find(|n| n.nodes.contains(&node)).map(|n| n.name.as_str());
+            compared += 1;
+            if theirs != names.get(&net.name).map(String::as_str) {
+                wrong.push(format!("{}: {} is {theirs:?} in KiCad, not {:?}", project.name, net.name, names.get(&net.name)));
+            }
+        }
+    }
+    println!("{compared} nets of {} projects compared", projects.len());
+    assert!(wrong.is_empty(), "{} of {compared} names differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Gates of KiCad's own library in their De Morgan form: KiCad reads the exported schematic with
+/// the pins where Electura has them, and gives the same back.
+#[test]
+#[ignore]
+fn body_styles_are_the_same_in_kicad() {
+    let cli = common::kicad_cli().expect("kicad-cli not found (set KICAD_CLI)");
+    let share = common::kicad_share().expect("KiCad is not installed (set KICAD_SHARE)");
+    let dir = common::scratch_dir("body-styles");
+    let library = import_symbol_lib(&std::fs::read_to_string(share.join("symbols/74xx.kicad_sym")).expect("read library"), "74xx").expect("import");
+    let alternates: Vec<_> = library.iter().filter(|s| s.id.ends_with("/2")).collect();
+    assert!(alternates.len() >= 20, "{}", alternates.len());
+    let mut project = electura_core::Project::new("styles");
+    let sheet = &mut project.sheets[0];
+    for (i, alternate) in alternates.iter().enumerate() {
+        let base = library.iter().find(|s| Some(s.id.as_str()) == alternate.id.strip_suffix("/2")).expect("the normal body");
+        let y = 500.0 + 300.0 * i as f64;
+        for (k, symbol) in [base, *alternate].into_iter().enumerate() {
+            let part = electura_core::Part { id: format!("p{i}{k}"), symbol: symbol.id.clone(), x: 500.0 + 400.0 * k as f64, y, unit: 1, reference: format!("U{}", 2 * i + k + 1), value: base.name.clone(), ..Default::default() };
+            // A label on every pin tells the pins apart by where they are.
+            for pin in symbol.pins.iter().filter(|p| p.unit <= 1) {
+                let (x, y) = part.transform(pin.x, pin.y);
+                sheet.labels.push(electura_core::Label { id: format!("l{}", sheet.labels.len()), x, y, rot: 0, text: format!("N{i}_{}", pin.number), kind: electura_core::LabelKind::Local, dir: Default::default() });
+            }
+            sheet.parts.push(part);
+        }
+        project.symbols.insert(base.id.clone(), base.clone());
+        project.symbols.insert(alternate.id.clone(), (*alternate).clone());
+    }
+    let files = export_schematic(&project).expect("export");
+    write_files(&dir, &files);
+    let path = dir.join(&files[0].0);
+    let (kicad, ours) = (common::kicad_netlist(&cli, &path).groups(2), common::electura_groups(&project, 2));
+    assert!(!ours.is_empty() && kicad == ours, "{}", common::group_difference(&kicad, &ours));
+    common::run_cli(&cli, &["sch", "upgrade", "--force", path.to_str().unwrap()]);
+    let resaved = std::fs::read_to_string(&path).expect("read");
+    assert!(resaved.contains("(body_style 2)") && resaved.contains("(body_styles demorgan)"));
+    let back = import_schematic(&resaved, "styles", &|_| None).expect("import");
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    let used = |p: &electura_core::Project| p.sheets[0].parts.iter().map(|p| (p.reference.clone(), p.symbol.clone())).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(used(&back.project), used(&project));
+    assert_eq!(common::electura_groups(&back.project, 2), ours);
+    println!("{} gates in both forms: {} nets the same in KiCad", alternates.len(), ours.len());
+}
+
 /// The premise of `every_orientation_puts_the_pins_where_kicad_does`: in KiCad, every pin of
 /// the orientation fixture is alone on the net named after it — and it still is after an
 /// import and export.

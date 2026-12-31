@@ -23,11 +23,13 @@
 //! to KiCad's design rule check and its Gerber output, and footprints that KiCad flips and turns
 //! come back at the side and rotation the table gives.
 
+mod drawings;
 pub(crate) mod export;
 mod import;
 
 pub use export::export_board;
 pub use import::import_board;
+pub(crate) use import::RULES_KEPT;
 
 /// Round to a nanometre (KiCad's resolution) and normalise `-0.0`.
 pub(crate) fn r6(v: f64) -> f64 {

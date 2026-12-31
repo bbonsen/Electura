@@ -7,8 +7,11 @@ let builtin = [];
 /** name -> [symbols] */
 const userLibs = new Map();
 let index = [];
-/** Footprints that came with imported parts, by id. */
+/** Footprints: those that came with imported parts, one's own, and whole libraries. By id. */
 const footprints = new Map();
+/** Footprint id -> the library it was imported with; '' when it came by itself. */
+const shelf = new Map();
+/** Record of the footprints that came by themselves; a library has one of its own, with its name behind it. */
 const FOOTPRINT_RECORD = '\u0000footprints';
 
 export const LIB_LCSC = 'LCSC';
@@ -60,7 +63,7 @@ export async function initLibrary() {
   builtin = call('library.builtin');
   try {
     for (const lib of await dbAll()) {
-      if (lib.name === FOOTPRINT_RECORD) for (const f of lib.footprints || []) footprints.set(f.id, f);
+      if (lib.name.startsWith(FOOTPRINT_RECORD)) for (const f of lib.footprints || []) shelve(f, lib.name.slice(FOOTPRINT_RECORD.length + 1));
       else userLibs.set(lib.name, lib.symbols);
     }
   } catch (err) {
@@ -116,12 +119,56 @@ export async function removeLibrary(name) {
   await dbWrite((store) => store.delete(name));
 }
 
+/** Take symbols out of one of the user's libraries; an empty library goes as well. */
+export async function removeSymbols(name, ids) {
+  const left = (userLibs.get(name) || []).filter((s) => !ids.includes(s.id));
+  if (!left.length) return removeLibrary(name);
+  userLibs.set(name, left);
+  reindex();
+  await dbWrite((store) => store.put({ name, symbols: left }));
+}
+
 export const findFootprint = (id) => footprints.get(id);
-/** Footprints that came with imported parts (LCSC, KiCad). */
+/** Footprints that came with imported parts (LCSC, KiCad), one's own and those of imported libraries. */
 export const allFootprints = () => [...footprints.values()];
+/** The library a footprint was imported with, or ''. */
+export const footprintLibrary = (id) => shelf.get(id) || '';
+/** Names of the components in the user's libraries that have this footprint. */
+export const usersOfFootprint = (id) => index.filter((e) => userLibs.has(e.lib) && e.sym.props?.footprint === id).map((e) => e.sym.name);
+
+function shelve(fp, library) {
+  footprints.set(fp.id, fp);
+  shelf.set(fp.id, library);
+}
+
+/** Write the records of these libraries as they are now. */
+async function keepFootprints(libraries) {
+  const records = [...new Set(libraries)].map((library) => ({
+    name: library ? `${FOOTPRINT_RECORD}:${library}` : FOOTPRINT_RECORD, symbols: [], footprints: [...footprints.values()].filter((f) => shelf.get(f.id) === library),
+  }));
+  await dbWrite((store) => { for (const r of records) if (r.footprints.length) store.put(r); else store.delete(r.name); });
+}
 
 export async function addFootprint(fp) {
   if (!fp?.id) return;
-  footprints.set(fp.id, fp);
-  await dbWrite((store) => store.put({ name: FOOTPRINT_RECORD, symbols: [], footprints: [...footprints.values()] }));
+  const before = shelf.get(fp.id) ?? '';
+  shelve(fp, '');
+  await keepFootprints(['', before]);
+}
+
+/** Add footprints as the library `library`, in place of what it had. */
+export async function addFootprintLibrary(library, list) {
+  const touched = [library];
+  for (const [id, of] of [...shelf]) if (of === library) { shelf.delete(id); footprints.delete(id); }
+  for (const f of list) {
+    touched.push(shelf.get(f.id) ?? library);
+    shelve(f, library);
+  }
+  await keepFootprints(touched);
+}
+
+export async function removeFootprints(ids) {
+  const touched = ids.map((id) => shelf.get(id)).filter((library) => library !== undefined);
+  for (const id of ids) { footprints.delete(id); shelf.delete(id); }
+  await keepFootprints(touched);
 }
