@@ -1,4 +1,4 @@
-//! Voltage drop through the command surface.
+//! Voltage drop and heat through the command surface.
 
 use electura_api::{call, run_job};
 use serde_json::{json, Value};
@@ -71,4 +71,80 @@ fn bad_arguments_are_said_in_words() {
     let assign = |args: Value| call("sim.assign", &args).unwrap_err();
     assert!(assign(json!({ "project": p, "ref": from })).contains("net"));
     assert!(assign(json!({ "project": p, "ref": from, "net": "+5V", "kind": "battery" })).starts_with("assignment: "));
+}
+
+fn warm(project: &Value, part: &str, more: Value) -> Value {
+    let mut args = json!({ "project": project, "ref": part });
+    args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    call("sim.assignHeat", &args).unwrap()["project"].clone()
+}
+
+fn heat(args: Value) -> Value {
+    let r = run_job("sim.heat", &args, |s| assert!(s["message"].is_string())).unwrap();
+    assert!(r["failed"].is_null(), "{r}");
+    r
+}
+
+/// The example with an outline around everything: until it is placed, what is new lies beside the board.
+fn around() -> (Value, String, String) {
+    let (mut p, a, b) = example();
+    p["board"]["outline"] = json!([[-20.0, -20.0], [220.0, -20.0], [220.0, 120.0], [-20.0, 120.0]]);
+    (p, a, b)
+}
+
+fn kelvin(r: &Value) -> f64 {
+    r["hottest"]["temperature"].as_f64().unwrap() - r["options"]["air"].as_f64().unwrap()
+}
+
+#[test]
+fn parts_and_copper_warm_the_board() {
+    let (plain, from, to) = around();
+    assert!(call("job.start", &json!({ "cmd": "sim.heat", "args": { "project": plain } })).unwrap_err().starts_with("Nothing on this board gives heat yet"));
+    let p = warm(&plain, "U1", json!({ "power": 0.4, "rth": 20 }));
+    let given = call("sim.heatParts", &json!({ "project": p })).unwrap();
+    assert_eq!((&given["parts"][0]["ref"], &given["parts"][0]["power"], &given["parts"][0]["rth"]), (&json!("U1"), &json!(0.4), &json!(20.0)));
+    let r = heat(json!({ "project": p, "air": 40, "cooling": "upright", "speed": null }));
+    assert_eq!((&r["options"]["air"], &r["options"]["cooling"], &r["hottest"]["causes"][0]["name"]), (&json!(40.0), &json!("upright"), &json!("U1")));
+    let part = &r["parts"][0];
+    assert!((part["inside"].as_f64().unwrap() - part["board"].as_f64().unwrap() - 8.0).abs() < 1e-9);
+    let said = r["assumptions"].to_string();
+    assert!(said.contains("stands upright in still air of 40 °C") && said.contains("No dissipation is given for"), "{said}");
+    assert_eq!(r["fields"].as_array().unwrap().len(), 2);
+    // With a current in +5V it gets warmer, and both are named.
+    let both = give(&give(&p, &from, json!("source"), 5.0, Value::Null), &to, json!("load"), 1.0, Value::Null);
+    let more = heat(json!({ "project": both, "air": 40, "cooling": "upright" }));
+    assert!(more["power"]["copper"].as_f64().unwrap() > 0.0 && more["nets"][0]["net"] == "+5V");
+    assert!(more["mean"].as_f64() > r["mean"].as_f64());
+    // Taken away again, the project is what it was; what is not named stays.
+    assert_eq!(call("sim.heatParts", &json!({ "project": warm(&p, "U1", json!({ "power": 0 })) })).unwrap()["parts"][0]["rth"], 20.0);
+    assert_eq!(warm(&p, "U1", json!({ "power": 0, "rth": 0 })), call("board.sync", &json!({ "project": plain })).unwrap()["project"]);
+}
+
+#[test]
+fn what_is_not_fitted_gives_no_heat() {
+    let (plain, _, to) = around();
+    let mut p = warm(&warm(&plain, "U1", json!({ "power": 0.4 })), &to, json!({ "power": 0.3 }));
+    let source = p["board"]["components"].as_array().unwrap().iter().find(|c| c["ref"] == "U1").unwrap()["source"].as_str().unwrap().to_string();
+    p["configurations"] = json!([{ "id": "bare", "name": "Bare", "fitted": { source: false } }]);
+    let (all, bare) = (heat(json!({ "project": p })), heat(json!({ "project": p, "config": "bare" })));
+    assert!((all["power"]["parts"].as_f64().unwrap() - 0.7).abs() < 1e-9 && (bare["power"]["parts"].as_f64().unwrap() - 0.3).abs() < 1e-9);
+    assert!(kelvin(&bare) > 0.0 && bare["mean"].as_f64() < all["mean"].as_f64());
+    let not = bare["findings"].as_array().unwrap().iter().find(|f| f["code"] == "not-fitted").unwrap();
+    assert_eq!(not["message"], "U1 is not fitted, so its 400 mW are left out.");
+    assert_eq!(call("sim.heatParts", &json!({ "project": p, "config": "bare" })).unwrap()["notFitted"][0]["ref"], "U1");
+}
+
+#[test]
+fn bad_heat_is_said_in_words() {
+    let (p, ..) = example();
+    let beside = heat(json!({ "project": warm(&p, "U1", json!({ "power": 0.4 })) }));
+    assert_eq!((&beside["findings"][0]["code"], &beside["findings"][0]["severity"], kelvin(&beside)), (&json!("part-not-on-board"), &json!("error"), 0.0));
+    let assign = |args: Value| call("sim.assignHeat", &args).unwrap_err();
+    assert!(assign(json!({ "project": p, "ref": "U99", "power": 1 })).contains("no part U99"));
+    assert!(assign(json!({ "project": p, "ref": "U1", "power": -1 })).contains("not below zero"));
+    assert!(assign(json!({ "project": p, "ref": "U1", "power": 1, "pins": ["99"] })).contains("no pin 99"));
+    let p = warm(&p, "U1", json!({ "power": 0.4 }));
+    let start = |args: Value| call("job.start", &json!({ "cmd": "sim.heat", "args": args })).unwrap_err();
+    assert!(start(json!({ "project": p, "cooling": "ice" })).starts_with("options: "));
+    assert!(start(json!({ "project": p, "air": 900 })).contains("temperature of the air has to be from"));
 }
