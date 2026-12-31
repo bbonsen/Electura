@@ -855,6 +855,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 name = "electura-api"
 version = "0.1.0"
 dependencies = [
+ "electura-autoroute",
  "electura-core",
  "electura-easyeda",
  "electura-fab",
@@ -879,6 +880,18 @@ dependencies = [
  "tauri-plugin-dialog",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "electura-autoroute"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
+ "electura-footprints",
+ "electura-kicad",
+ "electura-library",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

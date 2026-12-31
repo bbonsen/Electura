@@ -14,5 +14,6 @@ electura-footprints.workspace = true
 electura-fab.workspace = true
 electura-place.workspace = true
 electura-sim.workspace = true
+electura-autoroute.workspace = true
 serde.workspace = true
 serde_json.workspace = true

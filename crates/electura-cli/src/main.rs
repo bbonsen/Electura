@@ -31,6 +31,7 @@ areas! {
     board,
     place,
     sim,
+    autoroute,
     kicad,
     fab,
     call,

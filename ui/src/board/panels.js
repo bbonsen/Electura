@@ -260,7 +260,11 @@ const act = (label, iconName, fn, cls = '') => h('button', { class: 'outline ' +
 function edit(key, fn) {
   mutate(() => {
     const hit = findBoard(key);
-    if (hit) fn(hit.item);
+    if (!hit) return;
+    const locked = hit.item.locked;
+    fn(hit.item);
+    // The autorouter leaves alone what a person changed; locking says so by itself.
+    if (hit.item.locked === locked) delete hit.item.auto;
   });
 }
 
@@ -467,7 +471,7 @@ function multiView(items) {
   if (tracks.length) {
     const same = tracks.every((s) => s.item.width === tracks[0].item.width);
     out.push(h('div', { class: 'fields' }, numberField('Track width', same ? tracks[0].item.width : null,
-      (v) => mutate(() => { for (const s of tracks) { const hit = findBoard(s.key); if (hit) hit.item.width = v; } }), { unit: 'mm', min: 0.01, placeholder: 'mixed' })));
+      (v) => mutate(() => { for (const s of tracks) { const hit = findBoard(s.key); if (hit) { hit.item.width = v; delete hit.item.auto; } } }), { unit: 'mm', min: 0.01, placeholder: 'mixed' })));
   }
   return out;
 }

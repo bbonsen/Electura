@@ -458,6 +458,9 @@ function follow(list, keepOffset) {
   }
 }
 
+/** What a person moves or reshapes is no longer the autorouter's to change. */
+const byHand = (...items) => items.forEach((item) => { delete item.auto; });
+
 function movable(items) {
   return items.filter((s) => !s.item.locked || s.kind === 'outline');
 }
@@ -529,6 +532,7 @@ function nudge(dx, dy) {
     const vias = new Set(items.filter((s) => s.kind === 'via').map((s) => s.item));
     const tracks = new Set(items.filter((s) => s.kind === 'track').map((s) => s.item));
     const att = attachments(comps, vias, tracks);
+    byHand(...vias, ...tracks);
     for (const c of comps) { c.x = M.tidy(c.x + dx); c.y = M.tidy(c.y + dy); }
     for (const v of vias) { v.x = M.tidy(v.x + dx); v.y = M.tidy(v.y + dy); }
     for (const s of items) {
@@ -591,6 +595,7 @@ function beginMove() {
   const vias = new Set(fresh.filter((s) => s.kind === 'via').map((s) => s.item));
   const tracks = new Set(fresh.filter((s) => s.kind === 'track').map((s) => s.item));
   drag.att = attachments(comps, vias, tracks);
+  byHand(...vias, ...tracks);
   drag.orig = [
     ...[...comps].map((c) => ({ o: c, x: c.x, y: c.y })),
     ...[...vias].map((v) => ({ o: v, x: v.x, y: v.y })),
@@ -647,7 +652,7 @@ function onPointerDown(e) {
   if (handle) {
     if (e.altKey && handle.index != null) {
       const min = handle.open ? 2 : 3;
-      if (handle.pts.length > min) mutate(() => { handle.pts.splice(handle.index, 1); });
+      if (handle.pts.length > min) mutate(() => { handle.pts.splice(handle.index, 1); byHand(selectedItems()[0].item); });
       return;
     }
     drag = { type: 'handle', handle, x0: mouse.x, y0: mouse.y, started: false };
@@ -682,6 +687,7 @@ function onPointerMove(e) {
       beginGesture();
       // Find the same points again in the project the gesture works on.
       drag.pts = M.pointsOf(selectedItems()[0]);
+      byHand(selectedItems()[0].item);
       drag.orig = drag.pts.map((p) => [...p]);
       drag.started = true;
     }

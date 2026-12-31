@@ -1,0 +1,16 @@
+[package]
+name = "electura-autoroute"
+description = "Automatic routing of the open connections of an Electura board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+electura-library.workspace = true
+electura-footprints.workspace = true
+electura-kicad.workspace = true
