@@ -106,6 +106,18 @@ fn a_copy_that_was_not_changed_changes_nothing() {
 }
 
 #[test]
+fn properties_are_called_what_the_interface_calls_them() {
+    let base = example();
+    let mut now = base.clone();
+    let props = &mut part(&mut now, "R1").props;
+    props.insert("digikey".into(), "X-1".into());
+    props.insert("power".into(), "0.5".into());
+    let d = compare(base, now);
+    let all = format!("{:?}", d.changes);
+    assert!(all.contains("Digi-Key number X-1") && all.contains("power in W 0.5"), "{all}");
+}
+
+#[test]
 fn different_facets_of_one_part_go_together() {
     let base = example();
     let (mut mine, mut theirs) = (base.clone(), base.clone());
