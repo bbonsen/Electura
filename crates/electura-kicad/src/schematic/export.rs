@@ -38,8 +38,8 @@ pub fn export_schematic(project: &Project) -> Result<Vec<(String, String)>, Stri
     for sheet in &plan.sheets {
         files.push((format!("{}.kicad_sch", plan.file_stem[sheet.id.as_str()]), sheet_text(&plan, sheet)));
     }
-    files.extend(custom_rules(project).map(|text| (format!("{}.kicad_dru", plan.project_name), text)));
-    files.push((format!("{}.kicad_pro", plan.project_name), project_file(project, &plan.project_name, sheet_list(&plan))));
+    files.extend(custom_rules(&project).map(|text| (format!("{}.kicad_dru", plan.project_name), text)));
+    files.push((format!("{}.kicad_pro", plan.project_name), project_file(&project, &plan.project_name, sheet_list(&plan))));
     Ok(files)
 }
 
