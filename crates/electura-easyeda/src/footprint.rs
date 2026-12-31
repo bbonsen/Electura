@@ -276,8 +276,7 @@ pub(crate) fn convert_footprint(pkg: &Value, warnings: &mut Vec<String>) -> Resu
         id: format!("lcsc:{name}"),
         name: name.clone(),
         description: format!("{name} (EasyEDA/LCSC library)"),
-        pads: Vec::new(),
-        graphics: Vec::new(),
+        ..Default::default()
     };
     let mut skipped = Skipped::default();
     let mut body = Bbox::new();

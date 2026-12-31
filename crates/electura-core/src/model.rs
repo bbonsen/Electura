@@ -585,6 +585,10 @@ pub struct Footprint {
     pub pads: Vec<Pad>,
     #[serde(default)]
     pub graphics: Vec<FootprintGraphic>,
+    /// Parts of an imported file that have no counterpart here, as text by file format (`kicad`),
+    /// so that they go back into a file of that format. Nothing in Electura shows or makes them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub foreign: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -800,6 +804,9 @@ pub struct Board {
     /// Schematic components this layout leaves out on purpose, by [`BoardComponent::source`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub omitted: Vec<String>,
+    /// See [`Footprint::foreign`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub foreign: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -943,6 +950,9 @@ pub struct BoardComponent {
     /// Not from the schematic: a mounting hole, a logo.
     #[serde(default, skip_serializing_if = "is_false")]
     pub free: bool,
+    /// See [`Footprint::foreign`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub foreign: BTreeMap<String, Vec<String>>,
 }
 
 impl BoardComponent {

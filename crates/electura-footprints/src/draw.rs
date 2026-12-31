@@ -328,7 +328,7 @@ impl B {
     }
 
     pub fn finish(self, id: &str, name: &str) -> Footprint {
-        Footprint { id: id.to_string(), name: name.to_string(), description: self.description, pads: self.pads, graphics: self.graphics }
+        Footprint { id: id.to_string(), name: name.to_string(), description: self.description, pads: self.pads, graphics: self.graphics, ..Default::default() }
     }
 }
 
