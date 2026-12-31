@@ -963,6 +963,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "electura-mcp"
+version = "0.1.0"
+dependencies = [
+ "electura-api",
+ "electura-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "electura-place"
 version = "0.1.0"
 dependencies = [
