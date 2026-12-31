@@ -273,7 +273,7 @@ function factsOf(hit) {
     ...(hit.notes || []).map((t) => h('p', { class: 'warn' }, t)),
     webAddress('Datasheet', hit.datasheet), webAddress(`At ${s.name}`, hit.page),
     h('p', {}, `From ${s.name}, ${suppliers.day(hit.date)}.`),
-  ];
+  ].filter(Boolean);
 }
 
 /** The desktop app opens no web pages, so there the address is shown to be copied. */

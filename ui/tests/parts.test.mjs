@@ -85,6 +85,8 @@ test('one search, results by source; a source without a key says how to get one'
   assert.match(picker.textContent, /LCSC1 found/);
   assert.match(picker.textContent, /Mouser wants a key of your own/);
   assert.equal(sent.length, 1, 'only LCSC is asked');
+  await wait();
+  assert.doesNotMatch(picker.textContent, /null|undefined|NaN/);
   button(picker, 'How to get one').click();
   await wait();
   const dialog = $('supplier-key');

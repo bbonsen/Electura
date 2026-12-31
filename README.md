@@ -30,7 +30,10 @@ way there, in work packages.
   * **New component** from a pin table, or paste a pin list.
   * **Symbol editor** — draw pins, lines, shapes and text freely, with several units per part, or
     start from a copy of a built-in symbol.
-  * **LCSC / JLCPCB search** — find a part, get its symbol and footprint.
+  * **Search at suppliers** — one search at LCSC / JLCPCB, Mouser and Digi-Key, with stock and price
+    steps. LCSC parts bring their symbol and footprint; for the others Electura shows what fits in the
+    library and why, and you choose. Mouser and Digi-Key need a free key of your own, which the
+    desktop app keeps in the system's key store. Neither has been tried with a real key yet.
   * **KiCad** symbol libraries (`.kicad_sym`), footprints (`.kicad_mod`) and whole footprint
     folders (`.pretty`).
 * **KiCad interchange** — open a KiCad project from its folder and save one: schematic with its
@@ -44,6 +47,10 @@ way there, in work packages.
   git repository, go back to any of them, work on branches, get what others did and push your own.
   Nothing is sent before you press Push. Needs the program `git`.
 * **Bill of materials** — CSV, generic or in JLCPCB's assembly format.
+* **Cost of the parts** (Tools ▸ Cost of the parts…) — what a number of boards costs per configuration,
+  with prices from the suppliers or from a price list of your own: price steps, smallest quantities,
+  what is short in stock and what has no price. Different currencies are never added up. Prices are
+  not kept in the project.
 * **Board editor** (the Board tab, `F2`) — the board is made from the schematic and follows it:
   * **Update from schematic** adds new components, removes the ones that are gone and follows
     footprint changes, keeping what you placed and routed.
@@ -124,7 +131,7 @@ way there, in work packages.
   services yet.
 * **For outside agents** — a Model Context Protocol server with the same tools, for the one project
   file you name: see [Connect an agent](#connect-an-agent).
-* **Command line** — `electura check | netlist | bom | annotate | find | plot | board | config |
+* **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
   diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
 
@@ -251,6 +258,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
+| `crates/electura-parts` | Part suppliers: requests, replies, prices, and what a design costs |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
 | `crates/electura-sim` | Voltage drop, current and loss in the copper of a net; temperature of the board and its parts |
@@ -266,11 +274,20 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `ui/` | The interface: plain ES modules and a canvas, no build step. New features go in `ui/src/features/` |
 | `hosts.json` | The hosts the app may reach |
 
-## Part data from LCSC
+## Part data
 
-Part search uses the public jlcsearch index. Symbols and footprints are fetched from the
+Electura asks a supplier only when you search or ask for prices, and sends it the words or part
+numbers, and to Digi-Key the country and currency you want prices for. A key goes only to the
+supplier it is for.
+
+LCSC part search uses the public jlcsearch index. Symbols and footprints are fetched from the
 EasyEDA / JLCEDA library when you ask for a part and are converted on your machine; they remain
 subject to EasyEDA's terms. Electura ships none of that data.
+
+Mouser and Digi-Key answer with your own key, under the terms you agreed to there. Prices from
+Mouser are shown but left out of saved files, as its terms seem not to allow storing them. DigiKey's
+agreement allows use for your own purchasing: do not publish a list with its prices. Octopart (Nexar)
+is prepared but switched off, because its terms exclude use in competing software.
 
 ## Licence
 

@@ -119,7 +119,7 @@ function side() {
     h('section', {}, h('h3', {}, 'Ask for prices'), suppliers.sources().map(sourceRow),
       now.asking ? h('button', { class: 'outline', onclick: () => now.asking?.abort(new Error('Stopped.')) }, 'Stop')
         : h('button', { class: 'primary', disabled: !any, onclick: act(askPrices) }, 'Ask for prices'),
-      h('p', { class: 'muted' }, 'The part numbers of the design go to the suppliers you tick, nothing else.')),
+      h('p', { class: 'muted' }, 'Only the part numbers of the design go to the suppliers you tick, and to Digi-Key the country and currency set there.')),
     h('section', {}, h('h3', {}, 'Your own prices'),
       h('p', { class: 'muted' }, 'A CSV file with the columns mpn, quantity and price. It can also have currency, supplier, number, minimum, multiple and stock.'),
       list ? h('p', {}, `${list.message}: ${count(list.n, 'offer')}.`) : null,
