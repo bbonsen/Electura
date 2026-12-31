@@ -1,6 +1,9 @@
 //! Small schematics in the text form of Altium, written here by hand.
 #![allow(dead_code)]
 
+pub mod judge;
+pub mod pads;
+
 use electura_altium::{import_project, File, ImportResult};
 use electura_core::netlist::netlist;
 use electura_core::Project;

@@ -856,6 +856,8 @@ name = "electura-altium"
 version = "0.1.0"
 dependencies = [
  "electura-core",
+ "electura-kicad",
+ "serde_json",
 ]
 
 [[package]]

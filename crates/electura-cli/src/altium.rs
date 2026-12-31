@@ -9,14 +9,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-pub const VERBS: &[Verb] = &[Verb {
-    name: "import-altium",
-    usage: &[
-        ("<design.PrjPcb> [-o file]", "Convert an Altium design: its sheets and its board"),
-        ("<sheet.SchDoc|board.PcbDoc> [-o file]", "Convert one sheet with those below it, or a board alone"),
-    ],
-    run: import,
-}];
+pub const VERBS: &[Verb] = &[
+    Verb {
+        name: "import-altium",
+        usage: &[
+            ("<design.PrjPcb> [-o file]", "Convert an Altium design: its sheets and its board"),
+            ("<sheet.SchDoc|board.PcbDoc> [-o file]", "Convert one sheet with those below it, or a board alone"),
+        ],
+        run: import,
+    },
+    Verb { name: "export-altium", usage: &[("<project> [--config name] [-o directory]", "Write a project for Altium: sheets and board")], run: export },
+];
 
 /// The endings of the files that a design is made of.
 const WANTED: [&str; 4] = ["prjpcb", "schdoc", "pcbdoc", "harness"];
@@ -32,6 +35,21 @@ fn import(args: &Args) -> Outcome {
     let res = call("import.altiumProject", &json!({ "files": files, "root": name }))?;
     print_notes(&res);
     args.emit(&pretty(&res["project"])?)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn export(args: &Args) -> Outcome {
+    let res = call("export.altiumProject", &args.request(json!({}))?)?;
+    print_notes(&res);
+    let dir = Path::new(args.output.as_deref().unwrap_or("."));
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    for f in res["files"].as_array().into_iter().flatten() {
+        // File names come from the project; keep them inside the chosen folder.
+        let safe = Path::new(f["name"].as_str().unwrap_or("")).file_name().ok_or("bad file name in export")?;
+        let path = dir.join(safe);
+        std::fs::write(&path, base64::decode(f["data"].as_str().unwrap_or(""))?).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        println!("{}", path.display());
+    }
     Ok(ExitCode::SUCCESS)
 }
 

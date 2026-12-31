@@ -5,6 +5,7 @@ use super::raw::Pcb;
 use crate::notes::Notes;
 use crate::record::Props;
 use electura_core::{DesignRules, DiffPair, NetClass, Thermal};
+use std::collections::BTreeMap;
 
 /// What a query is about.
 #[derive(PartialEq)]
@@ -13,6 +14,7 @@ enum About<'a> {
     Class(&'a str),
     Net(&'a str),
     Polygons,
+    Polygon(&'a str),
     Other,
 }
 
@@ -32,6 +34,8 @@ fn about(query: &str) -> About<'_> {
         About::Class(c)
     } else if let Some(n) = name("InNet") {
         About::Net(n)
+    } else if let Some(n) = name("InNamedPolygon") {
+        About::Polygon(n)
     } else if ["InPolygon", "InPoly", "IsPolygon", "IsPoly"].iter().any(|p| q.eq_ignore_ascii_case(p)) {
         About::Polygons
     } else {
@@ -44,11 +48,13 @@ pub struct Read {
     pub rules: DesignRules,
     pub polygon_clearance: Option<f64>,
     pub thermal: Option<Thermal>,
+    /// The same for polygons with a rule of their own, by name.
+    pub named: BTreeMap<String, (Option<f64>, Option<Thermal>)>,
 }
 
 /// `net` gives the name in Electura of a net of the board.
 pub fn read(pcb: &Pcb, notes: &mut Notes, mut net: impl FnMut(&str) -> String) -> Read {
-    let mut out = Read { rules: DesignRules::default(), polygon_clearance: None, thermal: None };
+    let mut out = Read { rules: DesignRules::default(), polygon_clearance: None, thermal: None, named: BTreeMap::new() };
     // Classes of nets.
     for c in pcb.classes.iter().filter(|c| c.int("KIND") == 0 && !c.yes("SUPERCLASS")) {
         let members = (0..100_000).map_while(|i| c.get(&format!("M{i}")));
@@ -85,6 +91,10 @@ pub fn read(pcb: &Pcb, notes: &mut Notes, mut net: impl FnMut(&str) -> String) -
                     }
                     (About::Polygons, About::All, Some(g)) | (About::All, About::Polygons, Some(g)) if first(&mut done, "polygons") => {
                         out.polygon_clearance = Some(g);
+                        true
+                    }
+                    (About::Polygon(n), About::All, Some(g)) | (About::All, About::Polygon(n), Some(g)) => {
+                        out.named.entry(n.to_string()).or_default().0.get_or_insert(g);
                         true
                     }
                     (About::Class(c), About::All, Some(g)) | (About::All, About::Class(c), Some(g)) => class(&mut out.rules, c).is_some_and(|c| {
@@ -143,16 +153,22 @@ pub fn read(pcb: &Pcb, notes: &mut Notes, mut net: impl FnMut(&str) -> String) -
                 out.rules.silk_clearance = mm("MINSILKSCREENTOMASKGAP");
                 true
             }
-            "PolygonConnect" if matches!(one, About::All) && first(&mut done, "connect") => {
+            "PolygonConnect" if one == About::All && (matches!(two, About::Polygon(_)) || two == About::All && first(&mut done, "connect")) => {
                 let (gap, bridge) = (mm("AIRGAPWIDTH").unwrap_or(0.254), mm("RELIEFCONDUCTORWIDTH").unwrap_or(0.254));
-                out.thermal = Some(match r.text("CONNECTSTYLE") {
+                let how = match r.text("CONNECTSTYLE") {
                     "Direct" => Thermal { gap: 0.0, bridge: 0.0 },
                     "NoConnect" => Thermal { gap, bridge: 0.0 },
                     _ => Thermal { gap, bridge },
-                });
+                };
+                match two {
+                    About::Polygon(n) => {
+                        out.named.entry(n.to_string()).or_default().1.get_or_insert(how);
+                    }
+                    _ => out.thermal = Some(how),
+                }
                 true
             }
-            "DiffPairsRouting" if first(&mut done, "pairs") => {
+            "DiffPairsRouting" if one == About::All && first(&mut done, "pairs") => {
                 pair_gap = mm("PREFERREDGAP").or_else(|| mm("PREFEREDGAP")).or_else(|| mm("GAP")).or_else(|| mm("MINLIMIT"));
                 pair_width = mm("PREFERREDWIDTH").or_else(|| mm("PREFEREDWIDTH")).or_else(|| mm("MINWIDTH"));
                 true

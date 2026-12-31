@@ -10,6 +10,7 @@ mod touch;
 pub(crate) use bank::{clean, prefix, symbol, Drawing, Shape};
 pub(crate) use shapes::{graphics, Frame, RawPin};
 pub(crate) use sheet::values;
+pub(crate) use touch::on_line;
 
 use crate::notes::Notes;
 use doc::{kind, Document};

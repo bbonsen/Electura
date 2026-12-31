@@ -7,6 +7,7 @@
 
 mod board;
 pub mod cfb;
+mod export;
 mod inflate;
 mod library;
 mod notes;
@@ -52,4 +53,12 @@ pub struct Library {
 /// Read a library of symbols (.SchLib) or of footprints (.PcbLib).
 pub fn import_library(file: &File) -> Result<Library, String> {
     library::import(file)
+}
+
+pub use export::Exported;
+
+/// Write a project as files of Altium Designer. `find` gives footprints that the project does not
+/// have itself.
+pub fn export_project(project: &Project, find: &dyn Fn(&str) -> Option<Footprint>) -> Exported {
+    export::project(project, find)
 }

@@ -462,7 +462,8 @@ fn polygons(pcb: &Pcb, layers: &Layers, board_outline: &[P], read: &rules::Read,
         let priority = (last - p.int("POURINDEX").clamp(0, last)) as u32;
         let split = is_plane(layers.order[on]);
         let net = nets.name(&net_of(p));
-        add_zone(board, net, on, outline, if split { priority + 1 } else { priority }, read.polygon_clearance, read.thermal);
+        let own = read.named.get(&polygon_name(p.text("NAME"))).copied().unwrap_or_default();
+        add_zone(board, net, on, outline, if split { priority + 1 } else { priority }, own.0.or(read.polygon_clearance), own.1.or(read.thermal));
     }
     for (on, l) in layers.order.iter().enumerate().filter(|(_, l)| is_plane(**l)) {
         let name = pcb.board.text(&format!("PLANE{}NETNAME", l - layer::FIRST_PLANE + 1)).trim();
@@ -471,6 +472,12 @@ fn polygons(pcb: &Pcb, layers: &Layers, board_outline: &[P], read: &rules::Read,
             add_zone(board, net, on, board_outline.to_vec(), 0, None, read.thermal);
         }
     }
+}
+
+/// The name of a polygon, which may be written as the numbers of its characters.
+fn polygon_name(text: &str) -> String {
+    let codes: Option<Vec<u16>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
+    codes.map_or_else(|| text.to_string(), |c| String::from_utf16_lossy(&c))
 }
 
 fn add_zone(board: &mut Board, net: String, layer: usize, outline: Vec<P>, priority: u32, clearance: Option<f64>, thermal: Option<electura_core::Thermal>) {
