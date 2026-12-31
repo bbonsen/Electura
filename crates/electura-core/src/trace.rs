@@ -80,6 +80,7 @@ pub fn arc_points(s: (f64, f64), m: (f64, f64), e: (f64, f64)) -> Vec<[f64; 2]> 
 }
 
 /// A piece of the board outline: an open run of points, or a shape that is closed by itself.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Path {
     pub pts: Vec<[f64; 2]>,
     pub closed: bool,

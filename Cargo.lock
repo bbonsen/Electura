@@ -915,6 +915,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "electura-eagle"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
+ "electura-footprints",
+ "electura-library",
+ "serde_json",
+]
+
+[[package]]
 name = "electura-easyeda"
 version = "0.1.0"
 dependencies = [
