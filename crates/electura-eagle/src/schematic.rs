@@ -198,10 +198,10 @@ impl<'a> Importer<'a, '_> {
         self.name_parts(&scopes);
         self.notes.about("The file has no library entry for these parts, so they are left out: ", &std::mem::take(&mut self.missing), ".");
         if self.removed > 0 {
-            self.notes.say(format!("{} lines touch a net they do not belong to, which Eagle allows. They were taken out, and labels keep the connection.", self.removed));
+            self.notes.say(format!("Lines that touch a net they do not belong to, which Eagle allows: {}. They were taken out, and labels keep the connection.", self.removed));
         }
         if self.added > 0 {
-            self.notes.say(format!("{} labels were added: Electura connects what touches or has the same label, Eagle also what only has the same name.", self.added));
+            self.notes.say(format!("Labels that were added: {}. Electura connects what touches or has the same label, Eagle also what only has the same name.", self.added));
         }
         let list = netlist(self.project);
         self.variants(schematic, &scopes, &list);
@@ -559,7 +559,9 @@ impl<'a> Importer<'a, '_> {
         let mut labels: Vec<(usize, [f64; 2], i32)> = Vec::new();
         for (net, p, rot) in std::mem::take(&mut page.labels) {
             if let Some((group, spot)) = page.wiring.label_at(&groups[net], net, p) {
-                labelled.insert((net, group));
+                let first = labelled.insert((net, group));
+                let end = page.wiring.end_near(&groups[net][group], net, spot).filter(|_| first);
+                let (spot, rot) = end.unwrap_or((spot, rot));
                 if !labels.iter().any(|l| l.0 == net && l.1 == spot) {
                     labels.push((net, spot, rot));
                 }

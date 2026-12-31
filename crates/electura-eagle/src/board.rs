@@ -86,7 +86,7 @@ pub(crate) fn read(drawing: &Element, board: &Element, project: &mut Project, pa
         out.outline = loops.swap_remove(largest);
         let (inside, outside): (Vec<_>, Vec<_>) = loops.into_iter().partition(|l| l.iter().all(|p| point_in_polygon(*p, &out.outline)));
         if !outside.is_empty() {
-            notes.say(format!("{} closed shapes on Eagle's layer for the outline are outside the largest one, which is the board. They are left out.", outside.len()));
+            notes.say(format!("Closed shapes on Eagle's layer for the outline that are outside the largest one, which is the board: {}. They are left out.", outside.len()));
         }
         out.cutouts = inside;
     } else {
@@ -349,7 +349,8 @@ impl Reader<'_> {
             net: net.to_string(),
             x: p[0],
             y: p[1],
-            diameter: e.num("diameter").filter(|d| *d > 0.0).map_or_else(|| drc.via_diameter(drill), |d| r6(d.max(drill))),
+            // What the file gives is the least: Eagle makes it larger until the ring of its rules fits.
+            diameter: r6(e.num("diameter").unwrap_or(0.0).max(drc.via_diameter(drill))),
             drill,
             from: from.min(to),
             to: from.max(to),

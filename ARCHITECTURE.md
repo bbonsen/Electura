@@ -166,7 +166,7 @@ IEC 61508.
 |---|---|---|
 | Project linked to a GitHub repository: commit, push, pull, branches, history, compare (desktop app; not in the browser build yet, and not yet tried with GitHub itself) | ◐ | `E1` |
 | KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
-| Eagle: schematic, board, library | ○ | `G1` |
+| Eagle: schematic, board, library, in and out (the XML files of Eagle 6 and later; checked against KiCad's import, not yet opened in Eagle or Fusion) | ◐ | `G1` |
 | Altium: schematic, board, library | ○ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
@@ -215,7 +215,7 @@ Electura/
 │   ├── electura-footprints/  standard packages, package wizard
 │   ├── electura-kicad/       KiCad, all file types
 │   ├── electura-easyeda/     LCSC / EasyEDA components
-│   ├── electura-eagle/       Eagle                                            planned  G1
+│   ├── electura-eagle/       Eagle: schematic, board, library, in and out
 │   ├── electura-altium/      Altium                                           planned  G2
 │   ├── electura-parts/       Digi-Key, Mouser, Octopart: requests and replies  planned  B3
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths
@@ -716,6 +716,20 @@ every request stands on its own, and serves clients of earlier revisions that be
 
 **Other formats** (`G1`, `G2`). A reader and a writer per format, each returning the project plus
 notes on everything that could not be carried over. Nothing is dropped silently.
+
+* **What the file states decides.** An Eagle file says what is connected by name; Electura looks at what
+  touches. The reader draws the lines as they are, takes out those that touch a foreign net, adds
+  labels where a net would fall apart, and then holds the net list it gets against the one in the file.
+* **Eagle's modules** become blocks with a sheet, with the names Eagle gives their parts (`AMP1:R3`, or
+  `R103` with an offset). On the way out a block becomes a module only when its parts have such names;
+  otherwise its sheet is written once for each place it is shown.
+* **What Electura does not show** (dimensions, texts on other layers, places of names, the original design
+  rules) stays in `foreign` of the footprint, board or component as it was, and goes back unchanged.
+* **A file is not trusted.** The XML reader is the crate's own: no entities but the five of XML, no
+  document type of the file, limits on size, depth and number of elements; then limits on sheets,
+  instances of modules and tracks. Old binary files are recognised and refused with the way out.
+* **In the interface** a format is one description in `ui/src/features/formats/`; the menu entries,
+  the questions and the list of notes are the same for all.
 
 ---
 

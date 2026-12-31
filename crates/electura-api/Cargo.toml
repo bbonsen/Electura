@@ -9,6 +9,7 @@ license.workspace = true
 electura-core.workspace = true
 electura-library.workspace = true
 electura-kicad.workspace = true
+electura-eagle.workspace = true
 electura-easyeda.workspace = true
 electura-footprints.workspace = true
 electura-fab.workspace = true

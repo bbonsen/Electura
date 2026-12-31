@@ -30,7 +30,7 @@ fn every_net_is_as_the_files_say() {
     assert_eq!(differences(&board_nets(BRD), &p), Vec::<String>::new());
     assert!(!has(&notes, "quite the same") && !has(&notes, "do not agree"), "{notes:#?}");
     // The end of a line of DIV is on N$2.
-    assert!(has(&notes, "1 lines touch a net they do not belong to"), "{notes:#?}");
+    assert!(has(&notes, "touch a net they do not belong to, which Eagle allows: 1."), "{notes:#?}");
     let vcc = netlist(&p).nets.into_iter().find(|n| n.name == "VCC").unwrap();
     assert!(vcc.nodes.iter().any(|n| n.reference == "IC1" && n.pin == "8"));
     assert!(has(&notes, "supply pins of these parts are on no sheet") && has(&notes, "IC1"));
@@ -68,7 +68,7 @@ fn parts_keep_what_they_are() {
     assert_eq!(p.configurations.len(), 1);
     assert_eq!((p.configurations[0].name.as_str(), p.configurations[0].fitted.get(&format!("/|{}", r1.id))), ("SMALL", Some(&false)));
     assert_eq!(p.sheets[0].texts.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["Two dividers\nand a buffer"]);
-    assert!(has(&notes, "1 lines and shapes drawn on schematic sheets"), "{notes:#?}");
+    assert!(has(&notes, "1 × lines and shapes drawn on schematic sheets"), "{notes:#?}");
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn the_board_is_all_there() {
     assert_eq!((r.clearance, r.track_width, r.min_track_width, r.via_drill, r.edge_clearance, r.hole_clearance), (0.1524, 0.2, 0.15, 0.3, 0.3, Some(0.25)));
     assert_eq!((r.classes["power"].nets.clone(), r.classes["power"].track_width, r.classes["power"].clearance), (vec!["VCC".to_string()], Some(0.6), Some(0.25)));
     assert_eq!(b.stackup.thickness, 1.6);
-    assert!(has(&notes, "1 curved tracks") && has(&notes, "1 dimensions") && has(&notes, "1 texts on other layers"), "{notes:#?}");
+    assert!(has(&notes, "1 × curved tracks") && has(&notes, "1 × dimensions") && has(&notes, "1 × texts on other layers"), "{notes:#?}");
     assert_eq!(p.footprints["eagle:test:PIN2"].pads.iter().map(|p| (p.number.as_str(), p.shape, p.w)).collect::<Vec<_>>(), [("1", PadShape::Rect, 1.8), ("2", PadShape::Oval, 3.0), ("M1", PadShape::Polygon, 2.4), ("M2", PadShape::Polygon, 2.4)]);
 }
 

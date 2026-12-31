@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-/// How many of what: `3 texts, 1 dimensions`.
+/// How many of what: `3 × texts, 1 × dimensions`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Count(BTreeMap<String, usize>);
 
@@ -18,7 +18,7 @@ impl Count {
     }
 
     fn list(&self) -> String {
-        self.0.iter().map(|(what, n)| format!("{n} {what}")).collect::<Vec<_>>().join(", ")
+        self.0.iter().map(|(what, n)| format!("{n} × {what}")).collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -103,7 +103,7 @@ mod tests {
         n.about::<&str>("Nothing ", &[], "");
         n.lost.add("buses");
         n.lost.many("texts", 3);
-        assert_eq!(n.done(), ["A", "Parts R1, R2, R3, R4, R5, R6, R7, R8 and 2 more differ.", "Not carried over: 1 buses, 3 texts."]);
+        assert_eq!(n.done(), ["A", "Parts R1, R2, R3, R4, R5, R6, R7, R8 and 2 more differ.", "Not carried over: 1 × buses, 3 × texts."]);
     }
 
     #[test]

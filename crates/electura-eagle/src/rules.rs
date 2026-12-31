@@ -212,8 +212,9 @@ fn kept(board: &Board) -> Option<Element> {
     board.foreign.get(RULES).and_then(|l| l.first()).and_then(|t| xml::parse(t).ok())
 }
 
-/// `<designrules>` of a board: those it came with, with what Electura has now.
-pub(crate) fn element(board: &Board) -> Element {
+/// `<designrules>` of a board: those it came with, with what Electura has now. `pads` are the drill
+/// and the smallest size of the pads with a hole.
+pub(crate) fn element(board: &Board, pads: &[(f64, f64)]) -> Element {
     let mut e = kept(board).unwrap_or_else(|| Element::new("designrules").with("name", "Electura"));
     let r = &board.rules;
     let size = |v: f64| format!("{}mm", number(v));
@@ -275,6 +276,18 @@ pub(crate) fn element(board: &Board) -> Element {
             set(&mut e, "rlMaxViaOuter", size(ring));
         }
     }
+    // Eagle makes a pad or a via larger when its ring is smaller than by these rules: then they give way.
+    let vias: Vec<(f64, f64)> = board.vias.iter().map(|v| (v.drill, v.diameter)).collect();
+    for (what, part, least, items) in [("Pad", "rvPadTop", "rlMinPadTop", pads), ("Via", "rvViaOuter", "rlMinViaOuter", &vias[..])] {
+        let now = Drc::read(Some(&e));
+        if items.iter().any(|(drill, size)| now.ring(*drill, what) > size + 1e-6) {
+            let smallest = items.iter().map(|(drill, size)| (size - drill) / 2.0).fold(f64::INFINITY, f64::min).max(0.0);
+            set(&mut e, part, "0".to_string());
+            if now.get(least, f64::INFINITY) > smallest {
+                set(&mut e, least, size(r6(smallest)));
+            }
+        }
+    }
     e
 }
 
@@ -322,13 +335,13 @@ mod tests {
         assert_eq!((board.rules.clearance, board.rules.min_track_width), (0.2032, 0.1524));
         assert_eq!(notes.done().len(), 1);
         board.foreign.insert(RULES.into(), vec![xml::to_text(&e)]);
-        assert_eq!(element(&board), e);
+        assert_eq!(element(&board, &[]), e);
         board.rules.clearance = 0.3;
-        let changed = Drc::read(Some(&element(&board)));
+        let changed = Drc::read(Some(&element(&board, &[])));
         assert_eq!([changed.text("mdWireWire"), changed.text("mdWireVia"), changed.text("msWidth")], [Some("0.3mm"), Some("0.3mm"), Some("6mil")]);
         // A board that never was in Eagle gives rules that say the same.
         let fresh = Board::default();
-        let drc = Drc::read(Some(&element(&fresh)));
+        let drc = Drc::read(Some(&element(&fresh, &[])));
         let back = rules(&drc, &[], &mut Notes::default());
         assert_eq!((back.clearance, back.min_drill, back.edge_clearance, back.min_annular_ring), (fresh.rules.clearance, fresh.rules.min_drill, fresh.rules.edge_clearance, fresh.rules.min_annular_ring));
         assert_eq!(Copper(vec![1, 16]).stackup(&drc, &BTreeMap::new()).thickness, 1.6);

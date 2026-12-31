@@ -96,6 +96,33 @@ fn compare(kicad: &[Pad], p: &Project) -> Vec<String> {
     out
 }
 
+/// The sizes of the vias and of the pads with one hole: `via 0.60/0.30`, and how many there are.
+fn sizes_of_kicad(folder: &Path, name: &str) -> BTreeMap<String, usize> {
+    let board = parse(&std::fs::read_to_string(folder.join(format!("{name}.kicad_pcb"))).unwrap()).unwrap();
+    let mut out = BTreeMap::new();
+    for v in board.children("via") {
+        *out.entry(format!("via {:.2}/{:.2}", v.child_f64("size").unwrap(), v.child_f64("drill").unwrap())).or_default() += 1;
+    }
+    for p in board.children("footprint").flat_map(|f| f.children("pad")).filter(|p| p.arg_text(1) == Some("thru_hole")) {
+        let size = p.child("size").unwrap();
+        let least = size.arg_f64(0).unwrap().min(size.arg_f64(1).unwrap());
+        *out.entry(format!("pad {least:.2}/{:.2}", p.child_f64("drill").unwrap_or(0.0))).or_default() += 1;
+    }
+    out
+}
+
+fn our_sizes(p: &Project) -> BTreeMap<String, usize> {
+    let board = p.board.as_ref().unwrap();
+    let mut out = BTreeMap::new();
+    for v in &board.vias {
+        *out.entry(format!("via {:.2}/{:.2}", v.diameter, v.drill)).or_default() += 1;
+    }
+    for pad in board.components.iter().flat_map(|c| &p.footprints[&c.footprint].pads).filter(|p| p.kind == electura_core::PadKind::Through) {
+        *out.entry(format!("pad {:.2}/{:.2}", pad.w.min(pad.h), pad.drill.unwrap_or(0.0))).or_default() += 1;
+    }
+    out
+}
+
 fn check(name: &str, brd: &str, p: &Project) -> Vec<String> {
     let folder = std::env::temp_dir().join(format!("electura-eagle-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -104,6 +131,14 @@ fn check(name: &str, brd: &str, p: &Project) -> Vec<String> {
     let mut wrong: Vec<String> = compare(&pads_of_kicad(&folder, "original", brd), &alone).into_iter().map(|w| format!("{name}: {w}")).collect();
     let written = electura_eagle::export_project(p, &|_| None).files;
     wrong.extend(compare(&pads_of_kicad(&folder, "written", &written[1].1), p).into_iter().map(|w| format!("{name}, as written: {w}")));
+    // Where a file gives a diameter that is too small for the ring of its rules, Eagle takes the ring
+    // it calculates, and KiCad the smallest that is allowed. In our files there is no such size.
+    for file in ["original", "written"] {
+        let (theirs, ours) = (sizes_of_kicad(&folder, file), our_sizes(p));
+        let differ: Vec<String> = theirs.keys().chain(ours.keys()).collect::<BTreeSet<_>>().into_iter().filter(|k| theirs.get(*k) != ours.get(*k)).map(|k| format!("{k}: KiCad {:?}, Electura {:?}", theirs.get(k), ours.get(k))).collect();
+        println!("  {file}: {} sizes of vias and pads, {} differ {differ:?}", ours.len(), differ.len());
+        wrong.extend(differ.into_iter().filter(|_| file == "written").map(|d| format!("{name}, as written: {d}")));
+    }
     std::fs::remove_dir_all(&folder).unwrap();
     wrong
 }

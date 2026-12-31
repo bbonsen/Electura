@@ -38,6 +38,7 @@ areas! {
     autoroute,
     autoboard,
     kicad,
+    eagle,
     fab,
     solid,
     call,
@@ -54,7 +55,7 @@ fn usage() -> String {
             out += &format!("  {call}  {about}\n");
         }
     }
-    out + "\nWithout -o, output goes to standard output (or the current directory for export-kicad).\nA configuration goes by its name or its id; without --config it is the first layout, with what the parts say."
+    out + "\nWithout -o, output goes to standard output (or the current directory for export-kicad and export-eagle).\nA configuration goes by its name or its id; without --config it is the first layout, with what the parts say."
 }
 
 fn now_ms() -> f64 {

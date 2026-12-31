@@ -153,7 +153,7 @@ pub(crate) fn footprint(package: &Element, id: String, drc: &Drc, notes: &mut No
         match e.name.as_str() {
             "pad" => {
                 let drill = e.n("drill").abs();
-                let d = e.num("diameter").filter(|d| *d > 0.0).map_or_else(|| drc.pad_diameter(drill), |d| d.max(drill));
+                let d = e.num("diameter").unwrap_or(0.0).max(drc.pad_diameter(drill));
                 pad.kind = PadKind::Through;
                 pad.drill = Some(r6(drill));
                 (pad.w, pad.h) = (r6(d), r6(d));
@@ -766,7 +766,7 @@ mod tests {
         assert_eq!((fp.pads[0].shape, fp.pads[0].polygons.len(), fp.pads[0].w, fp.pads[0].h), (PadShape::Polygon, 3, 3.5, 4.0));
         assert_eq!(fp.pads[1].shape, PadShape::Rect);
         assert_eq!(fp.foreign[EAGLE].len(), 1);
-        assert!(notes.iter().any(|n| n.contains("1 drawings on copper")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.contains("1 × drawings on copper")), "{notes:?}");
     }
 
     #[test]

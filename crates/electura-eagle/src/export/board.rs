@@ -165,6 +165,8 @@ pub(super) fn write(shared: &mut Shared) -> Option<Element> {
     }
     named.sort_by(|a, b| natural_cmp(&a.0, &b.0));
     let signals = named.into_iter().map(|(name, class, items)| Element::new("signal").with("name", name).with_opt("class", (class > 0).then(|| class.to_string())).inside(items));
+    let placed = board.components.iter().filter_map(|c| project.footprints.get(&c.footprint)).flat_map(|f| &f.pads);
+    let holes: Vec<(f64, f64)> = placed.filter(|p| p.kind == PadKind::Through).map(|p| (p.drill.unwrap_or(0.0), p.w.min(p.h))).collect();
     let variants = project.configurations.iter().map(|c| Element::new("variantdef").with("name", tidy(&c.name, &c.id)));
     let autorouter = kept(board.foreign.get(RULES)).into_iter().find(|e| e.name == "autorouter");
     let mut out = Element::new("board").inside([
@@ -173,7 +175,7 @@ pub(super) fn write(shared: &mut Shared) -> Option<Element> {
         Element::new("attributes"),
         Element::new("variantdefs").inside(variants),
         shared.classes_element(),
-        rules::element(board),
+        rules::element(board, &holes),
     ]);
     out.children.extend(autorouter);
     out.children.extend([Element::new("elements").inside(parts), Element::new("signals").inside(signals)]);

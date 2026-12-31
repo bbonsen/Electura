@@ -175,19 +175,33 @@ impl Wiring {
         spots.into_iter().find(|(_, _, p)| self.is_free(*p, net)).map(|(_, g, p)| (g, p))
     }
 
-    /// A place for a label Eagle does not show, and how it is turned: at a loose end, on the
-    /// longest line, or at a pin.
-    pub fn new_label(&self, group: &Group, net: usize) -> Option<([f64; 2], i32)> {
-        let mut spots: Vec<([f64; 2], i32)> = Vec::new();
+    /// The ends of lines where nothing is, and how a label there is turned.
+    fn loose_ends(&self, group: &Group) -> Vec<([f64; 2], i32)> {
+        let mut out = Vec::new();
         let ends = |p: [f64; 2]| group.lines.iter().filter(|i| self.lines[**i].has(p)).count();
         for l in group.lines.iter().map(|i| &self.lines[*i]) {
             for (p, from) in [(l.a, l.b), (l.b, l.a)] {
                 if ends(p) == 1 && !group.contacts.iter().any(|c| same(self.contacts[*c].at, p, NEAR)) {
                     let angle = (p[1] - from[1]).atan2(p[0] - from[0]).to_degrees();
-                    spots.push((p, ((angle / 90.0).round() as i32).rem_euclid(4) * 90));
+                    out.push((p, ((angle / 90.0).round() as i32).rem_euclid(4) * 90));
                 }
             }
         }
+        out
+    }
+
+    /// The loose end nearest to a label. In Eagle a label stands beside its line; here it is what the
+    /// line ends in.
+    pub fn end_near(&self, group: &Group, net: usize, label: [f64; 2]) -> Option<([f64; 2], i32)> {
+        let mut ends = self.loose_ends(group);
+        ends.retain(|(p, _)| self.is_free(*p, net));
+        ends.into_iter().min_by(|a, b| distance(a.0, label).total_cmp(&distance(b.0, label)))
+    }
+
+    /// A place for a label Eagle does not show, and how it is turned: at a loose end, on the
+    /// longest line, or at a pin.
+    pub fn new_label(&self, group: &Group, net: usize) -> Option<([f64; 2], i32)> {
+        let mut spots = self.loose_ends(group);
         let mut lines: Vec<&Line> = group.lines.iter().map(|i| &self.lines[*i]).collect();
         lines.sort_by(|a, b| b.length().total_cmp(&a.length()));
         let upright = |l: &Line| if (l.a[0] - l.b[0]).abs() < NEAR { 270 } else { 0 };

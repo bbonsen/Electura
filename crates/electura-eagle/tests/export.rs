@@ -59,6 +59,19 @@ fn a_library_comes_back_the_same() {
     assert!(notes.is_empty(), "{notes:#?}");
 }
 
+/// Eagle makes pads and vias larger when their ring is smaller than its rules say.
+#[test]
+fn small_rings_stay_small() {
+    let mut p = import_project(Some(SCH), Some(BRD), "module").unwrap().project;
+    p.board.as_mut().unwrap().foreign.clear();
+    p.board.as_mut().unwrap().vias[0].diameter = 0.5;
+    p.footprints.get_mut("eagle:test:PIN2").unwrap().pads[0].w = 1.2;
+    p.footprints.get_mut("eagle:test:PIN2").unwrap().pads[0].h = 1.2;
+    let (q, ..) = there_and_back(&p);
+    assert!(q.board.as_ref().unwrap().vias.iter().any(|v| v.diameter == 0.5 && v.drill == 0.4));
+    assert_eq!(q.footprints["eagle:test:PIN2"].pads, p.footprints["eagle:test:PIN2"].pads);
+}
+
 /// The designs that come with Electura, whose names, symbols and footprints are not from Eagle.
 #[test]
 fn projects_of_electura_come_back_the_same() {
