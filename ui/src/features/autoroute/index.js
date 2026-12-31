@@ -143,13 +143,21 @@ export async function route(options = {}) {
   }
   // Stopped before there was anything to keep, or another project is open by now.
   if (!done.result || at !== opened) return null;
-  const { report, changes } = done.result;
+  return decide(done.result, base);
+}
+
+/**
+ * Show a proposal with `report.open`, and after the decision what stayed open with what is in the way.
+ * Resolves to 'accepted' or 'rejected'. For everything that ends with a routing.
+ */
+export async function decide(result, base) {
+  const { report, changes } = result, at = opened;
   deciding = true;
   stale = false;
   show(report.open);
   let decision;
   try {
-    decision = await showProposal(done.result, { base });
+    decision = await showProposal(result, { base });
   } finally {
     deciding = false;
   }
@@ -198,14 +206,15 @@ function drawLeft(el) {
 
 // ---- over the board ----------------------------------------------------------------------------------
 
-function drawLaid(ctx, { layerVisible, colors }) {
+/** Tracks and vias in the making, as the preview of a job has them. */
+export function drawTracks(ctx, { layerVisible, colors }, { lines, vias }) {
   ctx.lineCap = 'round';
   ctx.globalAlpha = 0.85;
   const top = M.bottomLayer();
   for (let i = top; i >= 0; i--) {
     if (!layerVisible(i)) continue;
     ctx.strokeStyle = layerColor(i);
-    for (const [layer, width, x1, y1, x2, y2] of laid.lines) {
+    for (const [layer, width, x1, y1, x2, y2] of lines) {
       if (layer !== i) continue;
       ctx.lineWidth = width;
       ctx.beginPath();
@@ -215,7 +224,7 @@ function drawLaid(ctx, { layerVisible, colors }) {
     }
   }
   ctx.fillStyle = colors.via;
-  for (const [x, y, diameter] of laid.vias) {
+  for (const [x, y, diameter] of vias) {
     ctx.beginPath();
     ctx.arc(x, y, diameter / 2, 0, Math.PI * 2);
     ctx.fill();
@@ -246,7 +255,7 @@ register({
   dialogs: [{ id: 'autoroute', className: 'sheet-dialog autoroute-dialog', mount() {}, open: fill }],
   panels: [{ id: 'autoroute-left', side: 'right', mode: 'board', title: 'Still open', order: 2, when: () => left.length > 0 && !deciding, on: ['autoroute'], draw: drawLeft }],
   overlays: [
-    { id: 'autoroute', mode: 'board', when: () => !!laid, draw: drawLaid },
+    { id: 'autoroute', mode: 'board', when: () => !!laid, draw: (ctx, view) => drawTracks(ctx, view, laid) },
     { id: 'autoroute-left', mode: 'board', when: () => !!looking && !deciding, draw: drawLooking },
   ],
 });

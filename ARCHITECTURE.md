@@ -103,7 +103,8 @@ components are fitted.
 | Leaves room around parts with many pads, from pad count and pitch | ✓ | |
 | Routes everything still open, and says what it could not route and why | ✓ | `C2` |
 | May redo its own earlier routing; never touches what is locked or drawn by hand | ✓ | `C2` |
-| Moves unlocked components a little when that makes a route possible | ○ | `C3` |
+| Moves unlocked components a little when that makes a route possible | ✓ | `C3` |
+| From a parked board to a placed and routed one in one action | ✓ | `C3` |
 | Shows the result as a proposal: accept, accept in part, or reject; one undo step | ✓ | `C2` |
 
 ### 2.7 Checks
@@ -408,7 +409,7 @@ the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads t
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -545,6 +546,19 @@ What stays open is searched once more through everything, which gives the list o
 The best state so far is kept, so stopping never loses work, and the result does not depend on the
 size of the steps. Nets whose new tracks need each other are one change in the proposal. Pairs and
 length rules (`A2`) are not looked at: route those by hand first, and it leaves them alone.
+
+**Placement and routing together** (`electura-core/src/cooptimise.rs`, `C3`). The core says what a
+placer and a router have to offer (`Places`, `Routes`), and `electura-api` connects the two crates to
+it. What waits beside the board is placed, everything is routed, and routed again while that gives
+more. Where a connection then stays open, the components around it are moved, one after the other: the
+nearest and simplest first, from a quarter of a millimetre up to the distance allowed (2 mm when not
+said), or a few together by the placer with other room between them. Every attempt starts from the
+best board so far and gets a short look by the router first; the full effort goes to them only when no
+short look helped. If nothing does, what was placed is placed again with another seed. A board is
+taken only when fewer connections are open on it, `board.drc` finds no error that was not there, and
+everything that must stay is as it was: locked items, what a person drew with the components it leads
+to (unless allowed), and all that is not a component's place or an automatic track. So the outcome is
+never worse than the start. A move and the tracks that need it are one change in the proposal.
 
 **Fabrication** (`electura-fab`, `F1`). One plotter turns the board into layers of flashes, lines
 and areas; writers turn those into Gerber X2, Excellon and IPC-D-356. A preset is data, one file per

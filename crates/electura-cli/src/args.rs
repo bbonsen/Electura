@@ -40,6 +40,12 @@ impl Args {
         self.flags.iter().any(|f| f == flag)
     }
 
+    /// The number given as `--name=1.5`.
+    pub fn number(&self, name: &str) -> Result<Option<f64>, String> {
+        let given = self.flags.iter().find_map(|f| f.strip_prefix(name)?.strip_prefix('='));
+        given.map(|n| n.parse().map_err(|_| format!("{name} needs a number, not '{n}'"))).transpose()
+    }
+
     /// Positional argument `i`, or a message that says what the verb needs.
     pub fn need(&self, i: usize, what: &str) -> Result<&str, String> {
         self.positional.get(i).map(String::as_str).ok_or_else(|| format!("'{}' needs {what}.\n\n{}", self.verb, crate::usage()))

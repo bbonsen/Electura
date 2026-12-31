@@ -10,6 +10,7 @@ pub mod bus;
 pub mod clip;
 pub mod config;
 pub mod connectivity;
+pub mod cooptimise;
 pub mod drc;
 pub mod edit;
 pub mod erc;

@@ -28,7 +28,7 @@ on('project', () => opened++);
 const movable = () => (M.board()?.components || []).filter((c) => !c.locked && !c.free);
 
 /** Whether a component waits beside the board. */
-function beside(c) {
+export function beside(c) {
   const [x1, y1, x2, y2] = M.componentBox(c);
   return ![[x1, y1], [x2, y1], [x2, y2], [x1, y2], [(x1 + x2) / 2, (y1 + y2) / 2]].some(([x, y]) => M.pointInPolygon(x, y, M.board().outline));
 }
@@ -118,13 +118,13 @@ export async function place(options) {
   return decision;
 }
 
-/** The arrangement so far, over the board. */
-function drawArrangement(ctx, { px, colors }) {
+/** Components at places they do not have yet, [[ref, x, y, rot]], over the board. */
+export function drawPlaces(ctx, { px, colors }, places) {
   const parts = new Map((M.board()?.components || []).map((c) => [c.ref, c]));
   ctx.strokeStyle = colors.select;
   ctx.lineWidth = 1.5 * px;
   ctx.globalAlpha = 0.8;
-  for (const [ref, x, y, rot] of arrangement) {
+  for (const [ref, x, y, rot] of places) {
     const c = parts.get(ref);
     if (!c) continue;
     const b = M.footprintBox(M.footprintOf(c));
@@ -142,5 +142,5 @@ register({
   id: 'place',
   menu: [{ menu: 'tools', group: 'Placement', label: 'Place components…', mode: 'board', action: open }],
   dialogs: [{ id: 'place', className: 'sheet-dialog place-dialog', mount() {}, open: fill }],
-  overlays: [{ id: 'place', mode: 'board', when: () => !!arrangement, draw: drawArrangement }],
+  overlays: [{ id: 'place', mode: 'board', when: () => !!arrangement, draw: (ctx, view) => drawPlaces(ctx, view, arrangement) }],
 });

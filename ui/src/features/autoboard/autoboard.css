@@ -1,0 +1,10 @@
+dialog.autoboard-dialog { width: min(500px, 94vw); }
+.autoboard-body { display: grid; gap: 14px; padding: 14px 16px; }
+.autoboard-field { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; }
+.autoboard-label { color: var(--muted); padding-top: 2px; }
+.autoboard-choices { display: grid; gap: 6px; }
+.autoboard-choices.across { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.autoboard-choices label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.autoboard-choices label.off { opacity: 0.45; cursor: default; }
+.autoboard-choices input { margin: 0; accent-color: var(--accent); }
+.autoboard-note { margin-top: 6px; font-size: 12px; }
