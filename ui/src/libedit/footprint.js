@@ -426,9 +426,10 @@ function build() {
 
 /**
  * Open the editor. `footprint`: one to start from (a copy is edited); `pins`: pin numbers of the
- * symbol it is for; `onSave(footprint)`.
+ * symbol it is for; `spec`: numbers for the wizard to draw from, as footprint.wizard takes them;
+ * `onSave(footprint)`.
  */
-export function openFootprintEditor({ footprint = null, pins = null, name = '', onSave = null } = {}) {
+export function openFootprintEditor({ footprint = null, pins = null, name = '', spec = null, onSave = null } = {}) {
   if (!frame) build();
   const own = footprint?.id?.startsWith('user:');
   const doc = footprint ? clone(footprint) : { name, description: '', pads: [], graphics: [] };
@@ -440,7 +441,11 @@ export function openFootprintEditor({ footprint = null, pins = null, name = '', 
   // On a copy, the wizard may replace the name and the text that came with the original.
   Object.assign(wizard, { made: null, name: footprint && !own ? doc.name : null, description: footprint ? doc.description : null, error: '' });
   tool.showPaste = false;
-  if (!footprint && ctxt.pins) {
+  if (!footprint && spec) {
+    const { kind, ...values } = spec;
+    wizard.kind = kind;
+    wizard.values[kind] = { ...clone(DEFAULTS[kind]), ...values };
+  } else if (!footprint && ctxt.pins) {
     // Start from the number of pins there are.
     const n = ctxt.pins.length;
     wizard.kind = n <= 2 ? 'chip' : 'dual';
@@ -456,4 +461,5 @@ export function openFootprintEditor({ footprint = null, pins = null, name = '', 
     title: footprint ? (own ? 'Edit footprint' : 'New footprint from a copy') : 'New footprint',
     note: ctxt.pins ? `For a symbol with ${ctxt.pins.length} pins. Saved to your library.` : 'Saved to your library.',
   });
+  if (!footprint && spec) runWizard();
 }
