@@ -427,4 +427,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `F1` Fabrication files | done, on `main`; not yet uploaded to the three online viewers, nor saved from the desktop app by hand | `claude/f1-fabrication-42c9fe` |
 | `C1` Automatic placement | done, on `main` | `claude/c1-placement-51872c` |
 | `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
+| `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
 | all others | open | – |

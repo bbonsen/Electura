@@ -4,7 +4,7 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Automatic routing and board analysis are planned:
+Automatic routing and heat analysis are planned:
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
 way there, in work packages.
 
@@ -63,13 +63,18 @@ way there, in work packages.
   placement file as JLCPCB, PCBWay, Eurocircuits or any other board house wants them, with a check
   against the limits of the house, a preview read back from the files, and one set per configuration.
   Electura sends nothing: you upload the files.
+* **Voltage drop** (*Tools → Voltage drop*) — say which part supplies a net and how much current the
+  others draw, and see the voltage, the current density and the loss in its tracks, vias and planes
+  as a map with numbers, with the values under the pointer. Findings in words: the largest drop and
+  where, tracks and vias that carry more than is sensible with the width that would do, loads
+  without a connection. Every result says what it assumes. Sources and loads are kept with the parts.
 * **Assistant** (Tools → Assistant) — ask about the design or have it changed, with a model of your
   choice: Anthropic, OpenAI, OpenRouter, another compatible service, or one on your own computer
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
-* **Command line** — `electura check | netlist | bom | annotate | board | drc | place | fab |
-  import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
+* **Command line** — `electura check | netlist | bom | annotate | board | drc | place | sim |
+  fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
 
 Not there yet on the board side: automatic routing, pushing other tracks aside
 while routing, a 3D view.
@@ -146,6 +151,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
+| `crates/electura-sim` | Voltage drop, current and loss in the copper of a net |
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |

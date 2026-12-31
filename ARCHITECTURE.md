@@ -126,9 +126,9 @@ components are fitted.
 
 | Feature | State | Package |
 |---|---|---|
-| Voltage drop and current density in tracks, vias and planes, as a colour map | ○ | `S1` |
+| Voltage drop, current density and loss in tracks, vias and planes, as a colour map with labelled lines | ✓ | |
 | Heat from copper losses and from components; temperature across the board | ○ | `S2` |
-| Findings in words: "+5V loses 180 mV between J1 and U3; widen this track" | ○ | `S1` `S2` |
+| Findings in words: "+5V loses 180 mV between J1 and U3; widen this track" (for voltage and current; heat is `S2`) | ◐ | `S2` |
 
 ### 2.10 Assistant
 
@@ -202,7 +202,7 @@ Electura/
 │   ├── electura-place/       automatic placement
 │   ├── electura-autoroute/   automatic routing                                planned  C2
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
-│   ├── electura-sim/         voltage drop, heat                               planned  S1 S2
+│   ├── electura-sim/         voltage drop and current; heat is planned (S2)
 │   ├── electura-plot/        sheets as SVG and PDF                            planned  B1
 │   ├── electura-api/         commands and jobs, one module per area
 │   ├── electura-wasm/        the command surface for the interface
@@ -270,7 +270,8 @@ here gives them their function.
 | `DesignRules.lengths: [{nets, target?, tolerance}]` | nets to match in length | `A2` |
 | `DesignRules.holeClearance`, `DesignRules.silkClearance` | further minimum distances | `A1` |
 | `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
-| `Part.props.current` | current a part draws from its supply net, in amperes | `S1` |
+| `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
+| `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
 
 The poured copper of a zone is **not** stored in the file: it follows from the rest of the board
@@ -471,10 +472,20 @@ placement file stand beside it, because every house asks for them separately. Th
 looks at the copper of the zones itself, without knowing how zones are made. The preview reads the files that were written, with a reader that shares no code with
 the writers; the tests compare them with KiCad's through the same reader.
 
-**Analysis** (`electura-sim`, `S1`, `S2`). Copper becomes a mesh per layer, linked by vias. Voltage
-follows from the sources and loads on a net and the resistance of the copper; heat from the losses
-and the dissipation of the components, spread through copper and board material and given off to
-the air. Results are estimates, and the interface says with which assumptions.
+**Analysis** (`electura-sim`, `S1`, `S2`). One net at a time, for direct current. Its copper (tracks,
+pads, poured zones) is united per layer and cut into triangles, small at edges, contacts and bends
+and large in open planes; where a gap runs through a triangle, each side of it is a conductor of its
+own, so that a coarse mesh never connects what the board keeps apart. Plated holes link the layers.
+Sources hold their pads at a voltage, loads draw their current whatever is left. The equations are
+solved by conjugate gradients with algebraic multigrid, which takes about as many rounds for a large
+plane as for a track. A straight track, a plane between two contacts and a via match their formulas
+within 2 %, and half the mesh size changes less than that. The result has the voltage at every
+corner of the mesh, what each track and via carries, the findings, and the assumptions; the current
+that counts as sensible comes from the curve known from IPC-2221, taken from public calculators and
+not from the standard. `Analysis::heat` has the loss of every piece of copper with its place, and
+`Network::equations` takes the temperature by place. `S2` adds the dissipation of the components, and
+spreads heat through copper and board material and gives it off to the air. Results are estimates,
+and the interface says with which assumptions.
 
 **Assistant** (`ui/src/features/assistant`, `D1`). An adapter per protocol, not per vendor: Anthropic
 Messages, OpenAI Responses, and OpenAI Chat Completions, which OpenRouter, Ollama, LM Studio and
