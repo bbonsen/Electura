@@ -49,6 +49,7 @@ areas! {
     library,
     schematic,
     board,
+    place,
     kicad,
     lcsc,
     fab,

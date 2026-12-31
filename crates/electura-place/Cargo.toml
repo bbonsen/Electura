@@ -1,0 +1,15 @@
+[package]
+name = "electura-place"
+description = "Automatic placement of components on an Electura board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+electura-library.workspace = true
+electura-footprints.workspace = true

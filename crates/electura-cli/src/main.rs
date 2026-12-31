@@ -29,6 +29,7 @@ macro_rules! areas {
 areas! {
     schematic,
     board,
+    place,
     kicad,
     fab,
     call,

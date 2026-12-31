@@ -1,0 +1,10 @@
+dialog.place-dialog { width: min(480px, 94vw); }
+.place-body { display: grid; gap: 14px; padding: 14px 16px; }
+.place-field { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
+.place-label { color: var(--muted); padding-top: 2px; }
+.place-choices { display: grid; gap: 6px; }
+.place-choices label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.place-choices label.off { opacity: 0.45; cursor: default; }
+.place-choices input { margin: 0; accent-color: var(--accent); }
+.place-field input[type='number'] { width: 90px; }
+.place-note { margin-top: 6px; font-size: 12px; }
