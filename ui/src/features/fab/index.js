@@ -3,7 +3,7 @@
 // from them, not what is on the board.
 
 import { register, style, openDialog } from '../../shell.js';
-import { state, mutate, replaceProject, setMode } from '../../store.js';
+import { state, mutate, replaceProject, setMode, showConfiguration } from '../../store.js';
 import { call } from '../../core.js';
 import { confirm, saveDataFile } from '../../platform.js';
 import { h, icon, toast, fail } from '../../ui.js';
@@ -104,8 +104,7 @@ async function saveAll() {
 
 function goTo(issue) {
   const config = now.config === ALL ? configurations()[now.set] : configurations().find((c) => c.id === now.config);
-  // Only the first layout can be on screen.
-  if (config?.layout) return;
+  if (config && !showConfiguration(config.id)) return;
   dialog.close();
   setMode('board');
   centerOnBoard(issue.x, issue.y);
@@ -217,8 +216,7 @@ function draw() {
 
 function open() {
   if (!state.project.board) return toast('There is no board yet. Open the board and place the components first.');
-  if (now.config !== ALL && !configurations().some((c) => c.id === now.config)) now.config = configurations()[0]?.id ?? null;
-  if (now.config === ALL && configurations().length < 2) now.config = configurations()[0]?.id ?? null;
+  if (now.config !== ALL || configurations().length < 2) now.config = state.config;
   preview.view = null; // start with the whole board
   openDialog('fab');
   update();

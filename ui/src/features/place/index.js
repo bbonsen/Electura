@@ -3,7 +3,8 @@
 // crates/electura-place.
 
 import { register, style, openDialog } from '../../shell.js';
-import { state, on } from '../../store.js';
+import { state, on, layoutInView } from '../../store.js';
+import { layoutSeen } from '../../view.js';
 import { h, toast, fail } from '../../ui.js';
 import { runJob } from '../../jobs.js';
 import { showProposal } from '../../proposal/index.js';
@@ -99,7 +100,7 @@ export async function place(options) {
   try {
     done = await runJob('place.run', { project: base, ...options }, {
       title: 'Placing components', keep: true,
-      onProgress: (p) => { if (p.preview && at === opened) { arrangement = p.preview.components; requestBoardDraw(); } },
+      onProgress: (p) => { if (p.preview && at === opened) { arrangement = layoutSeen(base) === layoutInView() ? p.preview.components : null; requestBoardDraw(); } },
     });
   } catch (err) {
     fail(err);

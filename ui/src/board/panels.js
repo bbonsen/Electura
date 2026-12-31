@@ -18,6 +18,7 @@ import {
 import { call } from '../core.js';
 import { openFootprintEditor } from '../libedit/footprint.js';
 import { countFindings } from '../panels/findings.js';
+import { fitField, useOf } from '../panels/fit.js';
 import * as lib from '../library.js';
 
 const pcb = () => state.pcb;
@@ -74,18 +75,21 @@ function drawComponents(list) {
     const on = placed.get(c.ref);
     const missing = !c.footprint;
     const unknown = !missing && !on && !c.ref.includes('?');
+    const use = c.units[0] ? useOf(`${c.units[0].path}|${c.units[0].part}`) : 'fitted';
     return h('div', {
       class: 'row' + (pcb().selection.has('c:' + c.ref) ? ' active' : ''),
-      title: missing ? 'No footprint yet: click to choose one' : `${c.ref} · ${c.value || ''} · ${c.footprint}`,
+      title: use === 'leftOut' ? `${c.ref} · left out of this layout` : missing ? 'No footprint yet: click to choose one' : `${c.ref} · ${c.value || ''} · ${c.footprint}`,
       onclick: (e) => {
         if (on) {
           selectBoard(['c:' + c.ref], { toggle: e.shiftKey });
           if (!e.shiftKey) centerOnBoard(on.x, on.y, 0);
-        } else if (c.ref.includes('?')) toast('Number this part first: Annotate in the schematic.');
+        } else if (use === 'leftOut') toast(`${c.ref} is left out of this layout. Take it in again in the schematic, or in the table of configurations.`);
+        else if (c.ref.includes('?')) toast('Number this part first: Annotate in the schematic.');
         else openFootprintChooser(c.ref);
       },
     }, h('span', { class: 'name' }, h('strong', {}, c.ref), ' ', h('span', { class: 'muted' }, c.value || '')),
-    missing ? h('span', { class: 'tag warn' }, 'footprint?')
+    use === 'leftOut' ? h('span', { class: 'tag' }, 'left out') : use === 'notFitted' ? h('span', { class: 'tag' }, 'not fitted') : null,
+    use === 'leftOut' ? null : missing ? h('span', { class: 'tag warn' }, 'footprint?')
       : unknown ? h('span', { class: 'tag warn' }, pcb().pending ? 'not placed' : 'unknown')
         : h('span', { class: 'count' }, short(c.footprint)),
     on?.locked ? h('span', { class: 'lock', title: 'Locked' }, icon('lock')) : null);
@@ -311,6 +315,7 @@ function componentView(key, c) {
       numberField('Rotation', c.rot || 0, (v) => edit(key, (o) => { o.rot = ((v % 360) + 360) % 360; }), { unit: '°' }),
       selectField('Side', c.side || 'top', [['top', 'Top'], ['bottom', 'Bottom']], (v) => edit(key, (o) => { o.side = v; })),
       checkField('Locked', c.locked, (v) => edit(key, (o) => { if (v) o.locked = true; else delete o.locked; }), 'keep this placement'),
+      sc && c.source ? fitField([c.source]) : null,
     ),
     actions(act('Rotate', 'rotate', () => rotateBoardSelection(90)), act('Flip side', 'flip', flipBoardSelection),
       sc ? act('Show in schematic', 'enter', () => showInSchematic(c.ref)) : null,

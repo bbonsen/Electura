@@ -14,7 +14,7 @@ pub const VERBS: &[Verb] = &[
     Verb {
         name: "plot",
         usage: &[
-            ("<project> [paper] [-o file.pdf] [--mono]", "Print the sheets to a PDF; paper is A4 to A0, Letter or Tabloid"),
+            ("<project> [paper] [--config name] [-o file.pdf] [--mono]", "Print the sheets to a PDF; paper is A4 to A0, Letter or Tabloid"),
             ("<project> [paper] --svg [-o directory] [--mono]", "The same as an SVG file for each sheet"),
         ],
         run: plot,
@@ -36,7 +36,7 @@ fn find(args: &Args) -> Outcome {
 }
 
 fn plot(args: &Args) -> Outcome {
-    let request = json!({ "project": args.project()?, "options": { "paper": args.positional.get(1), "mono": args.has("--mono"), "date": now() } });
+    let request = args.request(json!({ "options": { "paper": args.positional.get(1), "mono": args.has("--mono"), "date": now() } }))?;
     if args.has("--svg") {
         let folder = Path::new(args.output.as_deref().unwrap_or("."));
         std::fs::create_dir_all(folder).map_err(|e| format!("cannot create {}: {e}", folder.display()))?;

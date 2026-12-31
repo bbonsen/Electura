@@ -36,7 +36,8 @@
 //! | `layer-unknown` | error | track, via or zone on a layer the stackup does not have |
 //!
 //! Zones are checked with the copper they really get, see [`crate::pour`]. Components that do not
-//! come from the schematic ([`BoardComponent::free`]) are not held against it.
+//! come from the schematic ([`BoardComponent::free`]) are not held against it, nor are those the
+//! layout leaves out on purpose ([`Board::omitted`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -249,7 +250,7 @@ fn schematic_match(project: &Project, board: &Board, netlist: &Netlist, out: &mu
         }
     }
     for c in &netlist.components {
-        if !c.reference.contains('?') && !c.footprint.trim().is_empty() && !placed.contains_key(c.reference.as_str()) {
+        if !c.reference.contains('?') && !c.footprint.trim().is_empty() && !placed.contains_key(c.reference.as_str()) && !board.leaves_out(c) {
             out.push(issue(
                 Severity::Warning,
                 "not-placed",

@@ -34,7 +34,6 @@ Known limits, each with the package that removes it:
 | Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
 | The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
-| One layout per project, and one choice of what is fitted | `A4` |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
 
 ---
@@ -453,4 +452,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
 | `S3` Functional safety: FMEDA | done; formulas and limits compared with public descriptions only, not with the text of the standards; no published example with numbers was found for IEC 61508, so that part is worked out by hand in the tests | `main` |
+| `A4` Board configurations | done, on `main`; not yet used in the desktop app | `claude/a4-configurations-c1e624` |
 | all others | open | – |

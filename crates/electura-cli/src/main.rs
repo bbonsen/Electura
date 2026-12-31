@@ -30,6 +30,7 @@ areas! {
     schematic,
     plot,
     board,
+    config,
     place,
     sim,
     fmeda,
@@ -50,7 +51,7 @@ fn usage() -> String {
             out += &format!("  {call}  {about}\n");
         }
     }
-    out + "\nWithout -o, output goes to standard output (or the current directory for export-kicad)."
+    out + "\nWithout -o, output goes to standard output (or the current directory for export-kicad).\nA configuration goes by its name or its id; without --config it is the first layout, with what the parts say."
 }
 
 fn now_ms() -> f64 {
@@ -66,7 +67,12 @@ fn run(raw: &[String]) -> Outcome {
         _ => {
             let args = Args::parse(name, &raw[1..])?;
             let verb = AREAS.iter().copied().flatten().find(|v| v.name == name);
-            return (verb.ok_or_else(|| format!("unknown command '{name}'.\n\n{}", usage()))?.run)(&args);
+            let verb = verb.ok_or_else(|| format!("unknown command '{name}'.\n\n{}", usage()))?;
+            // What it would do without looking at the configuration is not what was asked for.
+            if args.config.is_some() && !verb.usage.iter().any(|(arguments, _)| arguments.contains("--config")) {
+                return Err(format!("'{name}' works on the whole project and takes no --config"));
+            }
+            return (verb.run)(&args);
         }
     }
     Ok(ExitCode::SUCCESS)

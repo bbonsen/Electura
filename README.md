@@ -73,6 +73,10 @@ way there, in work packages.
     rings, distance to the board edge and between holes, component spacing, areas to keep free,
     silkscreen on pads, thermal bridges, unrouted connections. Click a finding to jump to it.
   * **KiCad** — export and import the board as `.kicad_pcb`.
+* **Board configurations** (*Tools → Board configurations*) — several products from one schematic: a
+  layout of another size, or the same board with some components not fitted. Choose one and the sheets
+  and the board show it; a table sets every component against every configuration; one button brings all
+  layouts in step after a change to the schematic.
 * **Fabrication files** (File ▸ Fabrication files…) — Gerber X2, Excellon drill, parts list and
   placement file as JLCPCB, PCBWay, Eurocircuits or any other board house wants them, with a check
   against the limits of the house, a preview read back from the files, and one set per configuration.
@@ -95,9 +99,9 @@ way there, in work packages.
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
-* **Command line** — `electura check | netlist | bom | annotate | find | plot | board | drc |
-  place | route | sim | fmeda | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
-  import-kicad-rules`.
+* **Command line** — `electura check | netlist | bom | annotate | find | plot | board | config |
+  drc | place | route | sim | fmeda | fab | import-kicad | export-kicad | export-kicad-pcb |
+  import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
 
 Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
 
@@ -132,7 +136,8 @@ npm test
 ```
 
 **File → Open the example** loads a 555 blinker with a sub-sheet used twice. Its parts have
-footprints, so the Board tab can make a board from it right away.
+footprints, so the Board tab can make a board from it right away. **Open the example with two
+layouts** is the same circuit as three products.
 
 ## Keys
 

@@ -131,3 +131,29 @@ fn removed_parts_leave_and_footprint_changes_follow() {
     assert_eq!(comp(&d.project, "J1").footprint, "R");
     assert_eq!(refs(&d.project).len(), 2);
 }
+
+#[test]
+fn what_a_layout_leaves_out_stays_out_and_is_no_finding() {
+    let mut d = schematic();
+    sync(&mut d.project, &none);
+    let source = comp(&d.project, "R2").source.clone();
+    let codes = |d: &Design, code: &str| d.drc().issues.iter().filter(|i| i.code == code).map(|i| i.message.clone()).collect::<Vec<_>>();
+    let open = codes(&d, "unrouted").len();
+
+    // Gone without having been left out: that is reported.
+    d.board().components.retain(|c| c.reference != "R2");
+    assert_eq!(codes(&d, "not-placed").len(), 1);
+
+    d.board().omitted = vec![source];
+    assert!(codes(&d, "not-placed").is_empty());
+    assert_eq!(sync(&mut d.project, &none), Default::default(), "it does not come back");
+    assert!(codes(&d, "unrouted").len() < open && codes(&d, "unrouted").iter().all(|m| !m.contains("R2")));
+    let fitted: Vec<_> = netlist::netlist(&d.project).components.into_iter().filter(|c| !c.dnp).map(|c| c.reference).collect();
+    assert_eq!(fitted, ["J1", "R1"], "nor is it on the parts list");
+
+    d.board().omitted.clear();
+    assert_eq!(sync(&mut d.project, &none).added, ["R2"]);
+    // Left out while it is still there: the next update takes it off.
+    d.board().omitted = vec![comp(&d.project, "R2").source.clone()];
+    assert_eq!(sync(&mut d.project, &none).removed, ["R2"]);
+}

@@ -3,7 +3,7 @@
 // person can decide. Everything entered is in the project and can be undone.
 
 import { register, style, openDialog } from '../../shell.js';
-import { state, on, undo, redo, canUndo, canRedo, findBoard, goTo, select, selectBoard, setMode, sheetAt } from '../../store.js';
+import { state, on, undo, redo, canUndo, canRedo, findBoard, goTo, select, selectBoard, setMode, sheetAt, showConfiguration } from '../../store.js';
 import { call } from '../../core.js';
 import { openTextFile, saveDataFile } from '../../platform.js';
 import { h, icon, toast, fail, showMenu } from '../../ui.js';
@@ -16,7 +16,7 @@ import { conditionsTab, goalsTab, mechanismsTab } from './setup.js';
 
 style(new URL('./fmeda.css', import.meta.url));
 
-const now = { config: null, goal: null, tab: 'parts', result: null, start: { name: '', target: 'B' } };
+const now = { goal: null, tab: 'parts', result: null, start: { name: '', target: 'B' } };
 let dialog = null;
 
 const configurations = () => state.project.configurations || [];
@@ -28,19 +28,19 @@ const VERDICT = { reached: ['Reached', 'ok'], missed: ['Missed', 'error'], incom
 
 const ctx = {
   act, project: () => state.project,
-  get config() { return now.config; },
+  get config() { return state.config; },
   get classes() { return call('fmeda.classes', { mission: mission() }); },
   draw: () => draw(),
   choose: (id) => { now.goal = id; schedule(); },
   fill: () => act(() => {
-    const { filled, unknown } = ask('fmeda.draft', { config: now.config });
+    const { filled, unknown } = ask('fmeda.draft', { config: state.config });
     toast(`Filled in ${many(filled.length, 'part')}.${unknown.length ? ` ${unknown.length} of them ${unknown.length === 1 ? 'needs' : 'need'} numbers from you.` : ''}`);
   }),
   more: (anchor) => {
     const gone = now.result.issues.some((i) => i.code === 'part-gone');
     showMenu(anchor, [
       { label: 'Load a table of failure rates…', action: () => act(loadTable) },
-      { label: 'Remove entries of parts that are gone', disabled: !gone, action: () => act(() => { const { removed } = ask('fmeda.draft', { config: now.config, refs: [], tidy: true }); toast(`Removed ${many(removed, 'entry').replace('entrys', 'entries')}.`); }) },
+      { label: 'Remove entries of parts that are gone', disabled: !gone, action: () => act(() => { const { removed } = ask('fmeda.draft', { config: state.config, refs: [], tidy: true }); toast(`Removed ${many(removed, 'entry').replace('entrys', 'entries')}.`); }) },
     ]);
   },
   show: showPart,
@@ -49,7 +49,7 @@ const ctx = {
 async function loadTable() {
   const file = await openTextFile('Table', ['csv', 'txt']);
   if (!file) return;
-  const { filled, unused } = ask('import.failureRates', { config: now.config, text: file.text, name: file.name });
+  const { filled, unused } = ask('import.failureRates', { config: state.config, text: file.text, name: file.name });
   toast(`Took numbers for ${many(filled.length, 'part')} from ${file.name}.${unused.length ? ` No part for: ${unused.slice(0, 5).join(', ')}${unused.length > 5 ? ' …' : ''}.` : ''}`);
 }
 
@@ -74,7 +74,7 @@ function showPart(part) {
 }
 
 async function save(format) {
-  const file = call('fmeda.report', { project: state.project, config: now.config, format, date: stamp() });
+  const file = call('fmeda.report', { project: state.project, config: state.config, format, date: stamp() });
   const [description, ext] = { xlsx: ['Workbook', ['xlsx']], csv: ['Table', ['csv']] }[format];
   if (await saveDataFile(file.name, bytes(file.data), { description, ext })) toast(`Saved ${file.name}.`);
 }
@@ -135,7 +135,7 @@ function head(result) {
   const configs = configurations();
   return h('div', { class: 'dialog-head' }, h('strong', { class: 'fmeda-title' }, 'FMEDA'),
     pick('Standard', safety().standard || 'iso26262', STANDARDS, (v) => edit((s) => { s.standard = v; })),
-    configs.length ? pick('Configuration', now.config, configs.map((c) => [c.id, c.name]), (id) => { now.config = id; update(); }) : null,
+    configs.length ? pick('Configuration', state.config, configs.map((c) => [c.id, c.name]), (id) => { showConfiguration(id); schedule(); }) : null,
     h('span', { class: 'spacer' }),
     tool('undo', 'Undo', canUndo(), undo), tool('redo', 'Redo', canRedo(), redo),
     result.goals.length ? h('button', { class: 'outline', onclick: (e) => showMenu(e.currentTarget, [{ label: 'Workbook with formulas (.xlsx)…', action: () => act(() => save('xlsx')) }, { label: 'Table (.csv)…', action: () => act(() => save('csv')) }]) }, 'Save the report…') : null,
@@ -154,7 +154,7 @@ function welcome(result) {
     const g = newGoal(start.name.trim(), start.target);
     project.safety = { standard: 'iso26262', mission: mission(), mechanisms: [], parts: {}, ...project.safety, goals: [g] };
     now.goal = g.id;
-    ask('fmeda.draft', { project, config: now.config });
+    ask('fmeda.draft', { project, config: state.config });
   });
   return h('div', { class: 'fmeda-welcome' },
     h('h2', {}, 'Which failures are dangerous?'),
@@ -194,9 +194,8 @@ function draw() {
 }
 
 function update() {
-  if (!configurations().some((c) => c.id === now.config)) now.config = configurations()[0]?.id ?? null;
   try {
-    now.result = call('fmeda.calculate', { project: state.project, config: now.config });
+    now.result = call('fmeda.calculate', { project: state.project, config: state.config });
     const there = new Set(now.result.parts.map((p) => p.ref));
     for (const set of [view.picked, view.unfolded]) for (const ref of set) if (!there.has(ref)) set.delete(ref);
     draw();
@@ -247,4 +246,4 @@ register({
   }],
 });
 on('change', schedule);
-on('project', () => { forget(); Object.assign(now, { config: null, goal: null, tab: 'parts', result: null, start: { name: '', target: 'B' } }); dialog?.close?.(); });
+on('project', () => { forget(); Object.assign(now, { goal: null, tab: 'parts', result: null, start: { name: '', target: 'B' } }); dialog?.close?.(); });

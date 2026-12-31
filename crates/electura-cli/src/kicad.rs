@@ -16,16 +16,16 @@ pub const VERBS: &[Verb] = &[
     },
     Verb {
         name: "export-kicad",
-        usage: &[("<project> [-o directory]", "Write KiCad schematic files"), ("<project> --all [-o directory]", "Write a KiCad project: schematic, boards and rules")],
+        usage: &[("<project> [--config name] [-o directory]", "Write KiCad schematic files"), ("<project> --all [-o directory]", "Write a KiCad project: schematic, boards and rules")],
         run: export_schematic,
     },
-    Verb { name: "export-kicad-pcb", usage: &[("<project> [-o file]", "Write the board as a KiCad .kicad_pcb file")], run: export_board },
+    Verb { name: "export-kicad-pcb", usage: &[("<project> [--config name] [-o file]", "Write the board as a KiCad .kicad_pcb file")], run: export_board },
     Verb {
         name: "import-kicad-rules",
-        usage: &[("<project> <name.kicad_pro> [-o file]", "Take the design rules and net classes of a KiCad project, and its .kicad_dru")],
+        usage: &[("<project> <name.kicad_pro> [--config name] [-o file]", "Take the design rules and net classes of a KiCad project, and its .kicad_dru")],
         run: import_rules,
     },
-    Verb { name: "import-kicad-pcb", usage: &[("<project> <board.kicad_pcb> [-o file]", "Replace the board by a KiCad one")], run: import_board },
+    Verb { name: "import-kicad-pcb", usage: &[("<project> <board.kicad_pcb> [--config name] [-o file]", "Replace the board by a KiCad one")], run: import_board },
 ];
 
 fn import_schematic(args: &Args) -> Outcome {
@@ -63,7 +63,10 @@ fn collect(dir: &Path, inside: &str, wanted: &[&str], files: &mut BTreeMap<Strin
 }
 
 fn export_schematic(args: &Args) -> Outcome {
-    let files = call(if args.has("--all") { "export.kicadProject" } else { "export.kicadSchematic" }, &json!({ "project": args.project()? }))?;
+    if args.has("--all") && args.config.is_some() {
+        return Err("a KiCad project has every configuration, as variants: leave out --config".into());
+    }
+    let files = call(if args.has("--all") { "export.kicadProject" } else { "export.kicadSchematic" }, &args.request(json!({}))?)?;
     let dir = Path::new(args.output.as_deref().unwrap_or("."));
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     for f in files.as_array().into_iter().flatten() {
@@ -77,7 +80,7 @@ fn export_schematic(args: &Args) -> Outcome {
 }
 
 fn export_board(args: &Args) -> Outcome {
-    args.emit(&text_of(call("export.kicadPcb", &json!({ "project": args.project()? }))?))?;
+    args.emit(&text_of(call("export.kicadPcb", &args.request(json!({}))?)?))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -85,7 +88,7 @@ fn import_rules(args: &Args) -> Outcome {
     let file = args.need(1, "a project and a .kicad_pro file")?;
     let custom = Path::new(file).with_extension("kicad_dru");
     let custom = custom.exists().then(|| read(&custom.display().to_string())).transpose()?;
-    let res = call("import.kicadRules", &json!({ "project": args.project()?, "text": read(file)?, "custom": custom }))?;
+    let res = call("import.kicadRules", &args.request(json!({ "text": read(file)?, "custom": custom }))?)?;
     print_notes(&res);
     args.save(&res["project"])?;
     Ok(ExitCode::SUCCESS)
@@ -93,7 +96,7 @@ fn import_rules(args: &Args) -> Outcome {
 
 fn import_board(args: &Args) -> Outcome {
     let board = args.need(1, "a project and a .kicad_pcb file")?;
-    let res = call("import.kicadPcb", &json!({ "project": args.project()?, "text": read(board)? }))?;
+    let res = call("import.kicadPcb", &args.request(json!({ "text": read(board)? }))?)?;
     print_notes(&res);
     args.save(&res["project"])?;
     Ok(ExitCode::SUCCESS)

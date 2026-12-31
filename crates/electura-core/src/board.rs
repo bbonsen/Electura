@@ -505,6 +505,14 @@ pub struct BoardIssue {
 // ---------------------------------------------------------------------------------------------
 // Keeping the board in step with the schematic
 
+impl Board {
+    /// Whether this layout leaves a schematic component out on purpose. Any of its units may be the
+    /// one [`Board::omitted`] names it by.
+    pub fn leaves_out(&self, component: &crate::netlist::Component) -> bool {
+        !self.omitted.is_empty() && component.sources().iter().any(|s| self.omitted.contains(s))
+    }
+}
+
 /// What [`sync`] changed and what it could not place.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -531,6 +539,8 @@ pub struct SyncReport {
 /// the schematic takes the reference of one, that one gets another number. Nets that are named after
 /// a pin change their name with the reference; tracks, vias, zones and rules follow.
 ///
+/// Components the layout leaves out ([`Board::omitted`]) are not added, and leave when they are there.
+///
 /// `resolve` supplies footprints that are not in the project yet (the generated standard
 /// packages); footprints it returns are added to the project.
 pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) -> SyncReport {
@@ -540,7 +550,7 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
 
     // Which components belong on the board, with their footprints at hand.
     let mut wanted: Vec<&crate::netlist::Component> = Vec::new();
-    for c in &netlist.components {
+    for c in netlist.components.iter().filter(|c| !board.leaves_out(c)) {
         if c.reference.contains('?') {
             report.unannotated += 1;
             continue;

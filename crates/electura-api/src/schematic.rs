@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 pub const AREA: Area = Area {
     commands: &[
         Command { name: "netlist", about: "{project, config?} -> nets, components and sheet instances.", run: |a| out(netlist::netlist(&project(a)?)) },
-        Command { name: "erc", about: "{project} -> electrical rule check: issues plus the netlist.", run: |a| out(erc::check(&arg::<Project>(a, "project")?)) },
+        Command { name: "erc", about: "{project, config?} -> electrical rule check: issues plus the netlist.", run: |a| out(erc::check(&project(a)?)) },
         Command { name: "annotate", about: "{project, reset?} -> {project, changed}: number the parts.", run: number },
         Command { name: "bom", about: "{project, config?} -> bill of materials rows.", run: |a| out(bom::bom(&netlist::netlist(&project(a)?))) },
         Command { name: "export.bomCsv", about: "{project, style?: generic|jlcpcb, config?} -> CSV text.", run: bom_csv },

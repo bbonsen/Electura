@@ -1,6 +1,6 @@
 //! FMEDA for functional safety.
 
-use crate::args::{print_issues, read, Args, Outcome};
+use crate::args::{config_id, print_issues, read, Args, Outcome};
 use crate::Verb;
 use electura_api::call;
 use electura_fab::base64;
@@ -11,9 +11,9 @@ use std::process::ExitCode;
 pub const VERBS: &[Verb] = &[Verb {
     name: "fmeda",
     usage: &[
-        ("<project> [configuration] [-o file.xlsx|file.csv]", "Metrics for functional safety; fails when a target is missed or something is open"),
-        ("<project> --draft [-o file.electura]", "Fill in failure rates and failure modes for parts that have none"),
-        ("<project> --rates table.csv [-o file.electura]", "Take failure rates and failure modes from a table"),
+        ("<project> [--config name] [-o file.xlsx|file.csv]", "Metrics for functional safety; fails when a target is missed or something is open"),
+        ("<project> --draft [--config name] [-o file.electura]", "Fill in failure rates and failure modes for parts that have none"),
+        ("<project> --rates table.csv [--config name] [-o file.electura]", "Take failure rates and failure modes from a table"),
     ],
     run,
 }];
@@ -40,14 +40,15 @@ fn shown(value: &Value, unit: &str) -> String {
 
 fn run(args: &Args) -> Outcome {
     let project = args.project()?;
+    let config = args.config.as_deref().map(|c| config_id(&project, c)).transpose()?;
     if args.has("--draft") || args.has("--rates") {
         let done = if args.has("--rates") {
             let file = args.positional.get(1).ok_or("--rates needs a CSV file")?;
             let text = read(file)?;
             let name = Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned());
-            call("import.failureRates", &json!({ "project": project, "text": text, "name": name }))?
+            call("import.failureRates", &json!({ "project": project, "config": config, "text": text, "name": name }))?
         } else {
-            call("fmeda.draft", &json!({ "project": project }))?
+            call("fmeda.draft", &json!({ "project": project, "config": config }))?
         };
         eprintln!("filled in: {}", names(&done, "filled"));
         for (key, what) in [("unknown", "without numbers"), ("unused", "in the table, but no part has it")] {
@@ -59,13 +60,6 @@ fn run(args: &Args) -> Outcome {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let config = match args.positional.get(1) {
-        None => None,
-        Some(wanted) => {
-            let found = list(&project, "configurations").find(|c| c["id"] == wanted.as_str() || c["name"] == wanted.as_str());
-            Some(found.ok_or_else(|| format!("the project has no configuration '{wanted}'"))?["id"].clone())
-        }
-    };
     let r = call("fmeda.calculate", &json!({ "project": project, "config": config }))?;
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let level = if r["standard"] == "iso26262" { "ASIL" } else { "SIL" };

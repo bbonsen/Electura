@@ -1,0 +1,64 @@
+/* The configuration in view, and the table of configurations. */
+
+.config-panel { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 4px; }
+.config-panel button { align-self: flex-start; }
+.panel h2:has(+ .config-panel) button { text-transform: none; letter-spacing: 0; font-size: 12px; height: 20px; }
+.config-facts { font-size: 12px; color: var(--muted); }
+.config-behind { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--warn); }
+.config-behind button { color: var(--text); }
+
+/* Assembly, in the properties of a component. */
+.field .fit { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+
+dialog.config-dialog { width: min(1180px, 95vw); height: min(780px, 90vh); max-height: 90vh; }
+dialog.config-dialog[open] { display: flex; flex-direction: column; }
+.config-title { font-size: 14px; margin-right: 6px; white-space: nowrap; }
+.dialog-head input.config-filter { width: 220px; height: 30px; font-size: 13px; }
+.config-only { display: flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+
+.config-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 276px; }
+.config-main { overflow: auto; }
+.config-side { overflow-y: auto; border-left: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 18px; user-select: text; }
+.config-side section { display: flex; flex-direction: column; gap: 8px; }
+.config-side section > button { align-self: flex-start; }
+.config-side h3, .config-start h3 { margin: 0; font-size: 13px; }
+.config-side p, .config-start p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.config-start { max-width: 460px; margin: 40px auto; padding: 0 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.config-start h3 { font-size: 16px; }
+.config-start .config-form { width: 100%; }
+
+.config-table { border-collapse: separate; border-spacing: 0; }
+.config-table th, .config-table td { padding: 0 8px; border-bottom: 1px solid var(--border); text-align: center; background: var(--panel); }
+.config-table th { position: sticky; top: 0; z-index: 2; padding: 8px; vertical-align: bottom; font-weight: 400; min-width: 164px; max-width: 220px; }
+.config-table .config-part { position: sticky; left: 34px; z-index: 1; min-width: 160px; max-width: 260px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-table .config-tick { position: sticky; left: 0; z-index: 1; width: 34px; min-width: 34px; padding: 0 0 0 12px; }
+.config-table th.config-part, .config-table th.config-tick { z-index: 3; padding-bottom: 12px; font-size: 12px; color: var(--muted); }
+.config-table tbody tr:hover td { background: var(--hover); }
+.config-table td.seen, .config-table th.seen { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.config-table tr.picked td { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
+input[type="text"].config-name { height: 28px; padding: 0 6px; background: transparent; border-color: transparent; font-weight: 600; text-overflow: ellipsis; }
+input[type="text"].config-name:hover { border-color: var(--border); }
+input[type="text"].config-name:focus { border-color: var(--accent); background: var(--panel-2); }
+.config-table th select { height: 26px; font-size: 12px; }
+.config-column-foot { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 0 0 6px; font-size: 12px; color: var(--muted); }
+.config-column-foot > :last-child { margin-left: auto; }
+.config-seen { color: var(--accent); font-weight: 600; }
+
+button.config-use { width: 100%; height: 28px; justify-content: center; font-size: 13px; border-radius: 6px; }
+.config-use.fitted { color: var(--ok); }
+.config-use.notFitted { color: var(--danger); font-weight: 700; }
+.config-use.leftOut { color: var(--muted); }
+
+.config-layout { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.config-layout.seen { border-color: var(--accent); }
+.config-layout > div:not(.config-layout-head) { padding: 0 6px; overflow-wrap: anywhere; }
+.config-layout-head { display: flex; align-items: center; gap: 4px; }
+.config-warn { color: var(--warn); }
+
+.config-form { display: flex; flex-direction: column; gap: 8px; }
+.config-field { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; }
+.config-field > span { color: var(--muted); }
+.config-buttons { display: flex; gap: 6px; }
+.config-picked { display: flex; align-items: center; gap: 8px; }
+.config-picked select { width: auto; max-width: 220px; height: 26px; }
+.config-dialog .dialog-foot { min-height: 47px; }

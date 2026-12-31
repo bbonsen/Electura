@@ -13,6 +13,7 @@ Object.assign(globalThis, { ResizeObserver: class { observe() {} }, Path2D: clas
 const shell = await import('../src/shell.js');
 const { state, setProject, undo, redo, on } = await import('../src/store.js');
 const { initEditor } = await import('../src/editor.js');
+const { call } = await import('../src/core.js');
 const M = await import('../src/features/fmeda/model.js');
 await import('../src/features/fmeda/index.js');
 
@@ -176,6 +177,18 @@ test('a part is shown where it is, also on a sheet that is used twice', { skip }
   assert.equal(dialog().open, false);
   assert.equal(state.path.length, 1);
   assert.equal(state.selection.size, 1);
+});
+
+test('the FMEDA is that of the configuration in view, and choosing one there shows it everywhere', { skip }, async () => {
+  const d2 = call('fmeda.calculate', { project: example() }).parts.find((x) => x.ref === 'D2').source;
+  await open((p) => { p.configurations = [{ id: 'k1', name: 'Full' }, { id: 'k2', name: 'Small', fitted: { [d2]: false } }]; });
+  assert.ok(at('Open D2'));
+  await set('Configuration', 'k2');
+  assert.equal(state.config, 'k2');
+  assert.ok(at('Open D1') && !at('Open D2'));
+  dialog().close();
+  await open();
+  assert.equal(state.config, null);
 });
 
 test('a mechanism that goes leaves its failures without control', { skip }, async () => {

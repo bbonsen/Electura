@@ -1,6 +1,6 @@
 //! Files for the board house.
 
-use crate::args::{print_issues, Args, Outcome};
+use crate::args::{config_id, print_issues, Args, Outcome};
 use crate::Verb;
 use electura_api::call;
 use electura_fab::base64;
@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const VERBS: &[Verb] = &[Verb {
     name: "fab",
     usage: &[
-        ("<project> [house[/service]] [configuration | --all] [-o directory] [--anyway]", "Check the board and write its fabrication files; with errors only with --anyway"),
+        ("<project> [house[/service]] [--config name | --all] [-o directory] [--anyway]", "Check the board and write its fabrication files; with errors only with --anyway"),
         ("--list", "The board houses it knows, with their services"),
     ],
     run,
@@ -50,15 +50,7 @@ fn run(args: &Args) -> Outcome {
         return Ok(ExitCode::SUCCESS);
     }
     let project = args.project()?;
-    // A configuration goes by its name or its id.
-    let config = match args.positional.get(2) {
-        None => None,
-        Some(wanted) => {
-            let all = project["configurations"].as_array().cloned().unwrap_or_default();
-            let found = all.iter().find(|c| c["id"] == wanted.as_str() || c["name"] == wanted.as_str());
-            Some(found.ok_or_else(|| format!("the project has no configuration '{wanted}'"))?["id"].clone())
-        }
-    };
+    let config = args.config.as_ref().or(args.positional.get(2)).map(|c| config_id(&project, c)).transpose()?;
     let request = json!({ "project": project, "preset": args.positional.get(1), "config": config, "all": args.has("--all"), "date": now() });
     let reply = call("fab.export", &request)?;
     let sets = reply["sets"].as_array().cloned().unwrap_or_default();

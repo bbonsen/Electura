@@ -9,8 +9,8 @@ use std::process::ExitCode;
 pub const VERBS: &[Verb] = &[Verb {
     name: "sim",
     usage: &[
-        ("<project>", "List the sources and loads of the design (properties 'supply' and 'current' of the parts)"),
-        ("<project> <net> [-o file]", "Voltage drop, currents and loss on a net; -o writes all of it as JSON"),
+        ("<project> [--config name]", "List the sources and loads of the design (properties 'supply' and 'current' of the parts)"),
+        ("<project> <net> [--config name] [-o file]", "Voltage drop, currents and loss on a net; -o writes all of it as JSON"),
     ],
     run: sim,
 }];
@@ -28,9 +28,8 @@ fn number(v: &Value, key: &str) -> f64 {
 }
 
 fn sim(args: &Args) -> Outcome {
-    let project = args.project()?;
     let Some(net) = args.positional.get(1) else {
-        let all = call("sim.feeds", &json!({ "project": project }))?;
+        let all = call("sim.feeds", &args.request(json!({}))?)?;
         for (key, note) in [("feeds", ""), ("notFitted", "  (not fitted)")] {
             for f in list(&all, key) {
                 let pins: Vec<&str> = list(f, "pins").filter_map(Value::as_str).collect();
@@ -41,7 +40,7 @@ fn sim(args: &Args) -> Outcome {
         list(&all, "problems").for_each(|p| eprintln!("note: {}", text(p, "message")));
         return Ok(ExitCode::SUCCESS);
     };
-    let r = run_job("sim.run", &json!({ "project": project, "net": net }), |_| {})?;
+    let r = run_job("sim.run", &args.request(json!({ "net": net }))?, |_| {})?;
     if let Some(why) = r["failed"].as_str() {
         return Err(why.to_string());
     }

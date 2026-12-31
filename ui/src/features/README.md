@@ -37,6 +37,13 @@ one counts as yes before the user has answered.
 Put off drawing with `nextFrame(fn)` from `frame.js`, not with `requestAnimationFrame`: a window that is
 covered gets no frames, and would show the old drawing until it is uncovered.
 
+## Which board, and what is fitted
+
+`state.project.board` is the layout in view, whichever that is. Pass `config: state.config` to a command
+that has to know what is fitted. For something about the whole project, such as an export of all
+layouts, take `wholeProject()` and put a changed copy back with `replaceWhole(copy)`. The event `config`
+says that another configuration came into view, with `{ layout: true }` when the board is another one.
+
 ## Long work and changes to the design
 
 ```js
