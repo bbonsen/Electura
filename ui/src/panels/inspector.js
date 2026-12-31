@@ -12,6 +12,7 @@ import { rotateSelection, flipSelection, duplicateSelection, deleteSelection, fi
 import { boardInspector, openFootprintChooser } from '../board/panels.js';
 import { centerOnBoard } from '../board/editor.js';
 import { isComponent, fitField, sourceOf } from './fit.js';
+import { openPicker } from './picker.js';
 
 let root;
 
@@ -101,10 +102,15 @@ function partView(part) {
     const fpInput = fpField.lastChild;
     fpField.append(h('div', { class: 'inline' }, fpInput,
       h('button', { class: 'outline icon', title: 'Choose a footprint', disabled: ref.includes('?'), onclick: () => openFootprintChooser(ref) }, icon('search'))));
+    const mpnField = textField('MPN', prop('mpn'), setProp('mpn'));
+    const mpnInput = mpnField.lastChild;
+    mpnField.append(h('div', { class: 'inline' }, mpnInput,
+      h('button', { class: 'outline icon', title: 'Find it at the suppliers', 'aria-label': 'Find it at the suppliers', disabled: ref.includes('?'), onclick: () => openPicker('parts', { target: [ref], query: prop('mpn') }) }, icon('search'))));
     fields.append(
       fpField,
       textField('LCSC part', prop('lcsc'), setProp('lcsc'), { placeholder: 'C12345' }),
-      textField('MPN', prop('mpn'), setProp('mpn')),
+      ...[['mouser', 'Mouser part'], ['digikey', 'Digi-Key part']].filter(([k]) => prop(k)).map(([k, label]) => textField(label, prop(k), setProp(k))),
+      mpnField,
       textField('Manufacturer', prop('manufacturer'), setProp('manufacturer')),
       textField('Datasheet', prop('datasheet'), setProp('datasheet'), { placeholder: 'https://…' }),
       fitField([sourceOf(part)]));

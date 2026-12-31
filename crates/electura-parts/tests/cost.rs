@@ -100,6 +100,21 @@ fn one_board_pays_for_the_smallest_quantities() {
     assert_eq!(totals(&r)[0], ("EUR", 13.75, 13.75, 4));
 }
 
+/// Eight boards: apart, three times 8 × 0.10 = 2.40; together 24 × 0.05 = 1.20.
+#[test]
+fn one_part_is_bought_together_whatever_numbers_its_components_have() {
+    let props = [json!({ "mpn": "A-1" }), json!({ "mpn": "a-1", "digikey": "D1" }), json!({ "mpn": "A-1", "digikey": "D2" }), json!({ "mpn": "A-1", "manufacturer": "Other" })];
+    let parts: Vec<Value> = props.iter().enumerate().map(|(i, p)| json!({ "id": format!("p{i}"), "symbol": "x:R", "x": i * 100, "y": 0, "ref": format!("R{}", i + 1), "value": "1k", "props": p })).collect();
+    let project: Project = serde_json::from_value(json!({
+        "name": "x", "root": "s1", "symbols": { "x:R": { "id": "x:R", "name": "R", "pins": [] } }, "sheets": [{ "id": "s1", "name": "Main", "parts": parts }]
+    })).unwrap();
+    let lines = needs(&netlist(&project));
+    let refs: Vec<String> = lines.iter().map(|l| l.refs.join(" ")).collect();
+    assert_eq!(refs, ["R1 R2 R4", "R3"], "D1 and D2 are two things to buy");
+    let r = cost(vec![lines[0].clone()], &[offer("list", "", "A-1", "EUR", &[(1, 0.10), (20, 0.05)])], &boards(8));
+    assert_eq!(totals(&r), [("EUR", 1.20, 0.15, 1)]);
+}
+
 fn need(mpn: &str, qty: u64) -> Need {
     Need { key: "R1".into(), refs: vec!["R1".into()], qty, mpn: mpn.into(), ..Need::default() }
 }

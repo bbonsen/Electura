@@ -49,7 +49,23 @@ pub fn needs(netlist: &Netlist) -> Vec<Need> {
         let line = lines.entry(same).or_insert_with(|| Need { value: c.value.clone(), footprint: c.footprint.clone(), mpn, manufacturer, numbers, ..Need::default() });
         line.refs.push(c.reference.clone());
     }
-    let mut lines: Vec<Need> = lines.into_values().collect();
+    // The same part, with an order number on some of its components only, is bought together.
+    let mut out: Vec<Need> = Vec::new();
+    for mut l in lines.into_values() {
+        let agree = |o: &Need| l.numbers.iter().all(|(k, n)| o.numbers.get(k).is_none_or(|m| plain(m) == plain(n)));
+        let same = out.iter_mut().find(|o| !l.mpn.is_empty() && plain(&o.mpn) == plain(&l.mpn) && same_maker(&o.manufacturer, &l.manufacturer) && agree(o));
+        match same {
+            None => out.push(l),
+            Some(o) => {
+                o.refs.append(&mut l.refs);
+                o.numbers.append(&mut l.numbers);
+                if o.manufacturer.is_empty() {
+                    o.manufacturer = l.manufacturer;
+                }
+            }
+        }
+    }
+    let mut lines = out;
     for l in &mut lines {
         l.refs.sort_by(|a, b| natural_cmp(a, b));
         l.key = l.refs[0].clone();
@@ -310,7 +326,7 @@ pub fn csv(report: &Report) -> String {
         let of = |f: fn(&Choice) -> String| b.map(f).unwrap_or_default();
         let kept = |f: fn(&Choice) -> String| b.filter(|b| may_keep(&b.source)).map(f).unwrap_or_default();
         let or = |own: &str, theirs: fn(&Choice) -> String| if own.is_empty() { of(theirs) } else { own.to_string() };
-        let secret = b.filter(|b| !may_keep(&b.source)).map(|b| format!("The terms of {} do not allow its prices in a file.", name_of(&b.source)));
+        let secret = b.filter(|b| !may_keep(&b.source)).map(|b| format!("Its prices are not in this file: the terms of {} seem not to allow storing them.", name_of(&b.source)));
         vec![
             n.refs.join(" "),
             n.qty.to_string(),

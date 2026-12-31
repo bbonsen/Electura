@@ -19,6 +19,31 @@
 .result .desc { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result .meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
 
+/* Suppliers in the picker. */
+#picker .seg[hidden] { display: none; }
+.source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; padding: 6px; }
+.source label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.source > .muted { grid-column: 1; font-size: 11px; padding-left: 20px; }
+.source > button { grid-column: 2; grid-row: 1; }
+.source-note { margin: 8px 6px; font-size: 12px; line-height: 1.5; }
+.found-head { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px 4px; border-bottom: 1px solid var(--border); }
+.result + .found-head, .found-note + .found-head { margin-top: 12px; }
+.found-head .muted { font-size: 12px; }
+.found-note { padding: 8px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.found-note button { margin-left: 4px; }
+.picker-body .detail p.warn { color: var(--warn); }
+.picker-body .detail p.address { overflow-wrap: anywhere; }
+.picker-body .detail a { color: var(--accent); }
+.picker-body .detail .actions { position: sticky; bottom: -8px; padding: 8px 0; background: var(--panel); }
+.facts { margin: 0; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 3px 6px; font-size: 12px; user-select: text; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.steps { align-self: flex-start; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; user-select: text; }
+.steps td { padding: 1px 16px 1px 0; text-align: right; }
+.fit-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.fit-field > * { flex: none; }
+.fit-label { font-weight: 600; }
+
 .newpart-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; padding: 12px; max-height: 64vh; overflow-y: auto; }
 .newpart-body .preview { height: 280px; }
 .pin-table { width: 100%; border-collapse: collapse; }

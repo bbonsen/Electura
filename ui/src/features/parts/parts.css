@@ -1,0 +1,58 @@
+/* What the parts cost, and the keys for suppliers. */
+
+dialog.cost-dialog { width: min(1180px, 96vw); height: min(760px, 90vh); max-height: 90vh; }
+dialog.cost-dialog:focus { outline: none; }
+dialog.cost-dialog[open] { display: flex; flex-direction: column; }
+.cost-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cost-pick select { width: auto; max-width: 200px; color: var(--text); font-size: 13px; }
+.cost-pick input { width: 90px; color: var(--text); }
+
+.cost-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr); }
+.cost-side { overflow-y: auto; border-right: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 18px; font-size: 12px; }
+.cost-side section { display: flex; flex-direction: column; gap: 8px; }
+.cost-side h3 { margin: 0; font-size: 13px; }
+.cost-side p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.cost-side section > button { align-self: flex-start; }
+.cost-source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; font-size: 13px; }
+.cost-source label { display: flex; align-items: center; gap: 6px; }
+.cost-source > span { grid-column: 1 / -1; font-size: 12px; padding-left: 20px; line-height: 1.45; }
+.cost-side .problem, #supplier-key .problem { color: var(--danger); overflow-wrap: anywhere; user-select: text; }
+
+.cost-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.cost-totals { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 28px; padding: 12px; border-bottom: 1px solid var(--border); user-select: text; }
+.cost-total { display: flex; flex-direction: column; gap: 2px; }
+.cost-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.cost-total span, .cost-without { font-size: 12px; line-height: 1.5; }
+.cost-without .dot { display: inline-block; margin: 0 6px 0 0; }
+.cost-lines { flex: 1; overflow: auto; user-select: text; }
+.cost-lines table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.cost-lines th { position: sticky; top: 0; z-index: 1; background: var(--panel-2); text-align: left; font-weight: 600; }
+.cost-lines th, .cost-lines td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.cost-lines .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cost-lines .refs { max-width: 130px; overflow-wrap: anywhere; }
+.cost-lines .offer { min-width: 180px; }
+.cost-lines .offer select { width: 100%; max-width: 300px; }
+.cost-lines a { display: block; width: fit-content; margin-top: 2px; color: var(--accent); }
+.cost-state { display: flex; align-items: flex-start; gap: 6px; }
+.cost-state + button { margin-top: 4px; }
+.cost-from { font-size: 12px; line-height: 1.4; }
+
+#supplier-key { width: min(540px, 92vw); }
+#supplier-key [hidden] { display: none; }
+#supplier-key[open] { display: flex; flex-direction: column; }
+.key-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; line-height: 1.5; }
+.key-body > * { flex: none; }
+.key-body p, .key-body ol { margin: 0; user-select: text; }
+.key-body ol { padding-left: 20px; }
+.key-body li + li { margin-top: 4px; }
+.key-body .small-print { font-size: 12px; }
+.key-body .section-title { margin: 6px 0 0; padding: 0; }
+.key-body .web { color: var(--accent); overflow-wrap: anywhere; user-select: text; }
+.key-body input[type="password"] { width: 100%; height: 28px; padding: 0 8px; font: inherit; color: var(--text); outline: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; }
+.key-body input[type="password"]:focus { border-color: var(--accent); }
+
+@media (max-width: 860px) {
+  .cost-body { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .cost-side { border-right: 0; border-bottom: 1px solid var(--border); }
+  dialog.cost-dialog .dialog-head { flex-wrap: wrap; }
+}

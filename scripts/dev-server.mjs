@@ -70,7 +70,7 @@ async function pass(req, res) {
     const upstream = await fetch(url, { method: asked.method, headers: { ...Object.fromEntries(headers), 'user-agent': 'Electura' }, body: asked.body ?? undefined, redirect: 'error', signal: AbortSignal.timeout(30000) });
     const body = Buffer.from(await upstream.arrayBuffer());
     const wait = upstream.headers.get('retry-after');
-    res.writeHead(upstream.status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(wait ? { 'retry-after': wait } : {}) }).end(body);
+    res.writeHead(upstream.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-passed-on': '1', ...(wait ? { 'retry-after': wait } : {}) }).end(body);
   } catch {
     refuse(502, `${url.hostname} cannot be reached`);
   }

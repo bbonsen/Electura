@@ -35,7 +35,7 @@ function labelOptions(bar) {
 
 function placeOptions(bar) {
   const s = placing();
-  if (s) bar.append(h('span', { style: 'padding:0 8px' }, 'Placing ', h('strong', {}, s.props?.value || s.name)));
+  if (s) bar.append(h('span', { style: 'padding:0 8px' }, 'Placing ', h('strong', {}, state.toolOpts.value || s.props?.value || s.name)));
 }
 
 const TOOLS = [
@@ -133,7 +133,7 @@ function drawEmptyState() {
 // ---- set-up ----------------------------------------------------------------------------------------
 
 export function initSchematic({ save, open }) {
-  const place = (symbol) => setTool('place', { symbol });
+  const place = (symbol, more = {}) => setTool('place', { symbol, ...more });
   initEditor($('canvas'), {
     save, open,
     openPicker: () => openPicker(),
