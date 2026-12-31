@@ -1,0 +1,55 @@
+{
+  "Errors": [],
+  "SearchResults": {
+    "NumberOfResult": 3,
+    "Parts": [
+      {
+        "Availability": "2,648 In Stock",
+        "AvailabilityInStock": "2648",
+        "DataSheetUrl": "https://example.com/datasheets/xq555.pdf",
+        "Description": "Timers & Support Products Single precision timer 8-SOIC",
+        "FactoryStock": "0",
+        "LifecycleStatus": null,
+        "Manufacturer": "Example Semiconductors",
+        "ManufacturerPartNumber": "NE555DR-X",
+        "Min": "1",
+        "Mult": "1",
+        "MouserPartNumber": "999-NE555DR-X",
+        "ProductAttributes": [
+          { "AttributeName": "Packaging", "AttributeValue": "Reel", "AttributeCost": "" },
+          { "AttributeName": "Packaging", "AttributeValue": "Cut Tape", "AttributeCost": "" },
+          { "AttributeName": "Standard Pack Qty", "AttributeValue": "2500" }
+        ],
+        "PriceBreaks": [
+          { "Quantity": 1, "Price": "0,41 €", "Currency": "EUR" },
+          { "Quantity": 10, "Price": "0,286 €", "Currency": "EUR" },
+          { "Quantity": 1000, "Price": "0,143 €", "Currency": "EUR" }
+        ],
+        "ProductDetailUrl": "https://example.com/ProductDetail/999-NE555DR-X",
+        "Reeling": true,
+        "SuggestedReplacement": "",
+        "IsDiscontinued": "false",
+        "SurchargeMessages": [],
+        "RestrictionMessage": ""
+      },
+      {
+        "Availability": "None",
+        "AvailabilityInStock": null,
+        "DataSheetUrl": "javascript:alert(1)",
+        "Description": "Thick Film Resistors - SMD 0603 10Kohms 1%",
+        "LifecycleStatus": "Obsolete",
+        "Manufacturer": "Example Passives",
+        "ManufacturerPartNumber": "XR0603-10K",
+        "Min": "5000",
+        "Mult": "5000",
+        "MouserPartNumber": "998-XR0603-10K",
+        "PriceBreaks": [{ "Quantity": 5000, "Price": "$1,234.50", "RawPrice": 0.0021, "Currency": "USD" }],
+        "ProductDetailUrl": "//example.com/ProductDetail/998-XR0603-10K",
+        "SuggestedReplacement": "998-XR0603-10KN",
+        "SurchargeMessages": [{ "code": "TARIFF", "message": "A tariff of 10 % applies." }],
+        "RestrictionMessage": "Not for sale in all countries."
+      },
+      { "ManufacturerPartNumber": "XR0603-11K", "MouserPartNumber": "N/A", "Manufacturer": "Example Passives", "Description": "", "PriceBreaks": [] }
+    ]
+  }
+}

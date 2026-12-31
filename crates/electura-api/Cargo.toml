@@ -18,5 +18,6 @@ electura-fmeda.workspace = true
 electura-autoroute.workspace = true
 electura-route.workspace = true
 electura-plot.workspace = true
+electura-parts.workspace = true
 serde.workspace = true
 serde_json.workspace = true

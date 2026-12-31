@@ -1,0 +1,24 @@
+{
+  "data": {
+    "supSearchMpn": {
+      "hits": 1,
+      "results": [
+        {
+          "part": {
+            "mpn": "NE555DR-X", "shortDescription": "Timer Single 8-Pin SOIC", "octopartUrl": "https://example.com/ne555dr-x",
+            "manufacturer": { "name": "Example Semiconductors" },
+            "sellers": [
+              {
+                "company": { "name": "Mouser" }, "isAuthorized": true,
+                "offers": [{ "sku": "999-NE555DR-X", "inventoryLevel": 2648, "moq": 1, "orderMultiple": null, "packaging": "Cut Tape", "clickUrl": "https://example.com/click/1",
+                  "prices": [{ "quantity": 1, "price": 0.41, "currency": "EUR" }, { "quantity": 10, "price": 0.286, "currency": "EUR" }, { "quantity": 1, "price": 0.44, "currency": "USD" }] }]
+              },
+              { "company": { "name": "Example Broker" }, "isAuthorized": false,
+                "offers": [{ "sku": "B-1", "inventoryLevel": -2, "moq": null, "orderMultiple": null, "packaging": null, "clickUrl": "https://example.com/click/2", "prices": [] }] }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -39,6 +39,7 @@ areas! {
     autoboard,
     kicad,
     fab,
+    cost,
     solid,
     call,
 }

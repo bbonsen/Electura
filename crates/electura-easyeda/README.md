@@ -2,17 +2,14 @@
 
 Import of LCSC / EasyEDA library components into Electura: a schematic symbol
 (`electura_core::Symbol`) and a footprint (`electura_core::Footprint`) for an LCSC part number
-such as `C25804`, plus a part search.
+such as `C25804`. Searching for parts is in `electura-parts`.
 
 The crate does **no networking** and builds for `wasm32-unknown-unknown`. The host application
-fetches two URLs and hands the JSON bodies to this crate:
+fetches a URL and hands the JSON body to this crate:
 
 ```rust
 let url = electura_easyeda::component_url("C25804")?;          // validates "C" + digits
 let imported = electura_easyeda::convert_component(&json)?;    // Imported { symbol, footprint, warnings }
-
-let url = electura_easyeda::search_url("74HC595", 20);
-let hits = electura_easyeda::parse_search(&json)?;             // Vec<SearchHit>
 ```
 
 `Imported.warnings` lists everything that was approximated or left out; show it to the user.
@@ -71,28 +68,6 @@ designs "when used in JLCEDA/EasyEDA". The converter does not copy this field; w
 Electura shows the attribution, and whether imported library data may be redistributed (for
 example inside shared project files), is a project decision. For the same reason the repository
 contains only hand-written synthetic fixtures, no downloaded responses.
-
-### Part search (jlcsearch, community service)
-
-```
-GET https://jlcsearch.tscircuit.com/api/search?q={text}&limit={n}
-```
-
-* No authentication. Sends `Access-Control-Allow-Origin: *`, so a browser page can call it.
-  Responses are cached for 5 minutes (`Cache-Control: public, max-age=300`).
-* `q` is free text: part number, value and package (`10k 0603`), or an LCSC number (`C25804`).
-  A query for `stm32f103` returned 63 rows both without `limit` and with `limit=200`; whether
-  that is a cap of the service was not determined.
-* Response: `{"components": [{"lcsc": 25804, "mfr": "0603WAF1002T5E", "package": "0603",
-  "is_basic": true, "is_preferred": false, "description": "...", "stock": 44290581,
-  "price": 0.0052}]}`. `lcsc` is the number **without** its `C`. Occasionally extra keys appear
-  (`is_standard_only`, `stock_checked_at`). No manufacturer name is returned, so
-  `SearchHit.manufacturer` is empty.
-* No match: `{"components": []}`. Service trouble: HTTP 200 with
-  `{"error": "D1 query failed", "message": "..."}` (seen once; `parse_search` returns an `Err`).
-* `GET /components/list.json?search={text}` returns the same rows with `category`,
-  `subcategory` and `price` as quantity breaks (`"1-49:0.1138,50-149:0.0904,..."`);
-  `parse_search` accepts that shape too and takes the first break.
 
 ## Symbol format
 

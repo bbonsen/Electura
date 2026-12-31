@@ -2,21 +2,18 @@
 //!
 //! LCSC parts (ids such as `C25804`) have a schematic symbol and a footprint in the EasyEDA
 //! library. This crate turns the JSON that EasyEDA's public component endpoint returns into an
-//! [`electura_core::Symbol`] and an [`electura_core::Footprint`], and parses the results of a
-//! public part search.
+//! [`electura_core::Symbol`] and an [`electura_core::Footprint`]. Searching for parts is in
+//! `electura-parts`.
 //!
 //! The crate does no networking (it builds for `wasm32-unknown-unknown`); the host application
-//! fetches [`component_url`] / [`search_url`] and hands the response bodies to
-//! [`convert_component`] / [`parse_search`]. The endpoints are unofficial and may change; see the
+//! fetches [`component_url`] and hands the response body to [`convert_component`]. The endpoint is
+//! unofficial and may change; see the
 //! crate README for the verified request and response shapes and the format notes.
 
 mod footprint;
-mod search;
 pub mod svgpath;
 mod symbol;
 mod util;
-
-pub use search::{parse_search, search_url, SearchHit};
 
 use electura_core::{Footprint, Pin, PinType, Symbol};
 use serde::{Deserialize, Serialize};

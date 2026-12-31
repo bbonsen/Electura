@@ -1,0 +1,65 @@
+{
+  "Products": [
+    {
+      "Description": { "ProductDescription": "IC OSC SINGLE TIMER 100KHZ 8SOIC", "DetailedDescription": "555 Type, Timer/Oscillator (Single) IC 100kHz 8-SOIC" },
+      "Manufacturer": { "Id": 1, "Name": "Example Semiconductors" },
+      "ManufacturerProductNumber": "NE555DR-X",
+      "UnitPrice": 0.45,
+      "ProductUrl": "https://example.com/en/products/detail/ne555dr-x/1",
+      "DatasheetUrl": "//example.com/datasheets/ne555.pdf",
+      "ProductVariations": [
+        {
+          "DigiKeyProductNumber": "999-NE555DR-XTR-ND",
+          "PackageType": { "Id": 1, "Name": "Tape & Reel (TR)" },
+          "StandardPricing": [{ "BreakQuantity": 2500, "UnitPrice": 0.11, "TotalPrice": 275.0 }, { "BreakQuantity": 5000, "UnitPrice": 0.1, "TotalPrice": 500.0 }],
+          "MyPricing": [], "MarketPlace": false, "TariffActive": false, "Supplier": null,
+          "QuantityAvailableforPackageType": 7500, "MinimumOrderQuantity": 2500, "StandardPackage": 2500, "DigiReelFee": 0.0
+        },
+        {
+          "DigiKeyProductNumber": "999-NE555DR-XCT-ND",
+          "PackageType": { "Id": 2, "Name": "Cut Tape (CT)" },
+          "StandardPricing": [{ "BreakQuantity": 1, "UnitPrice": 0.45, "TotalPrice": 0.45 }, { "BreakQuantity": 10, "UnitPrice": 0.3, "TotalPrice": 3.0 }],
+          "MyPricing": [], "MarketPlace": false, "TariffActive": true, "Supplier": null,
+          "QuantityAvailableforPackageType": 8123, "MinimumOrderQuantity": 1, "StandardPackage": 2500, "DigiReelFee": 0.0
+        },
+        {
+          "DigiKeyProductNumber": "999-NE555DR-XDKR-ND",
+          "PackageType": { "Id": 243, "Name": "Digi-Reel®" },
+          "StandardPricing": [{ "BreakQuantity": 1, "UnitPrice": 0.45, "TotalPrice": 0.45 }],
+          "MyPricing": [], "MarketPlace": false, "TariffActive": false, "Supplier": null,
+          "QuantityAvailableforPackageType": 8123, "MinimumOrderQuantity": 1, "StandardPackage": 2500, "DigiReelFee": 7.0
+        }
+      ],
+      "QuantityAvailable": 15623,
+      "ProductStatus": { "Id": 0, "Status": "Active" },
+      "Discontinued": false, "EndOfLife": false, "NormallyStocking": true,
+      "Parameters": [
+        { "ParameterId": 100, "ParameterText": "Supplier Device Package", "ParameterType": "String", "ValueId": "1", "ValueText": "8-SOIC" },
+        { "ParameterId": 101, "ParameterText": "Package / Case", "ParameterType": "String", "ValueId": "2", "ValueText": "8-SOIC (0.154\", 3.90mm Width)" }
+      ]
+    },
+    {
+      "Description": { "ProductDescription": "", "DetailedDescription": "10 kOhms Chip Resistor 0603" },
+      "Manufacturer": { "Id": 2, "Name": "Example Passives" },
+      "ManufacturerProductNumber": "XR0603-10K",
+      "ProductUrl": "https://example.com/en/products/detail/xr0603-10k/2",
+      "DatasheetUrl": null,
+      "ProductVariations": [
+        {
+          "DigiKeyProductNumber": "998-XR0603-10K-ND",
+          "PackageType": { "Id": 3, "Name": "Bulk" },
+          "StandardPricing": [{ "BreakQuantity": 100, "UnitPrice": 0.01, "TotalPrice": 1.0 }],
+          "MarketPlace": true, "TariffActive": false, "Supplier": { "Id": 9, "Name": "Example Trading" },
+          "QuantityAvailableforPackageType": 0, "MinimumOrderQuantity": 100, "StandardPackage": 1
+        }
+      ],
+      "QuantityAvailable": 0,
+      "ProductStatus": { "Id": 1, "Status": "Obsolete" },
+      "Discontinued": true, "EndOfLife": false,
+      "Parameters": [{ "ParameterId": 101, "ParameterText": "Package / Case", "ValueText": "0603 (1608 Metric)" }]
+    }
+  ],
+  "ProductsCount": 2,
+  "ExactMatches": [],
+  "SearchLocaleUsed": { "Site": "NL", "Language": "en", "Currency": "EUR" }
+}
