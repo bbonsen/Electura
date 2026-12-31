@@ -4,9 +4,9 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Automatic placement and routing, fabrication output, board analysis and the assistant are
-planned: [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and
-[ROADMAP.md](ROADMAP.md) the way there, in work packages.
+Automatic placement and routing, board analysis and the assistant are planned:
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
+way there, in work packages.
 
 ## What works today
 
@@ -55,11 +55,15 @@ planned: [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and
     rings, distance to the board edge and between holes, component spacing, areas to keep free,
     silkscreen on pads, thermal bridges, unrouted connections. Click a finding to jump to it.
   * **KiCad** — export and import the board as `.kicad_pcb`.
-* **Command line** — `electura check | netlist | bom | annotate | board | drc | import-kicad |
+* **Fabrication files** (File ▸ Fabrication files…) — Gerber X2, Excellon drill, parts list and
+  placement file as JLCPCB, PCBWay, Eurocircuits or any other board house wants them, with a check
+  against the limits of the house, a preview read back from the files, and one set per configuration.
+  Electura sends nothing: you upload the files.
+* **Command line** — `electura check | netlist | bom | annotate | board | drc | fab | import-kicad |
   export-kicad | export-kicad-pcb | import-kicad-pcb`.
 
 Not there yet on the board side: automatic placement and routing, pushing other tracks aside
-while routing, Gerber output, a 3D view.
+while routing, a 3D view.
 
 ## Run it
 
@@ -131,6 +135,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad symbols, schematics, footprints, boards |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
+| `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |

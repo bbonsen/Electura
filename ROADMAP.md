@@ -424,4 +424,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `L1` Library editors, with the footprint model | done, on `main` | `footprint-editor` |
 | `P0` Foundation | done, on `main`; CI not run yet | `claude/p0-foundation-f37ee6` |
 | `A1` Zones, holes and the rest of the rules | done, on `main` | `claude/a1-zones-5d13c1` |
+| `F1` Fabrication files | done, on `main`; not yet uploaded to the three online viewers, nor saved from the desktop app by hand | `claude/f1-fabrication-42c9fe` |
 | all others | open | – |

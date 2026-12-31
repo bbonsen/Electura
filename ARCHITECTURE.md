@@ -90,7 +90,7 @@ components are fitted.
 | Components fitted or not fitted per configuration; the same layout can serve several | ○ | `A4` |
 | Leaving a component out of one layout altogether, without a finding about it | ○ | `A4` |
 | A table of all components against all configurations, to set and compare them | ○ | `A4` |
-| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once | ○ | `A4` `F1` |
+| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once (the files are there; making configurations is `A4`) | ◐ | `A4` `F1` |
 
 ### 2.6 Automatic placement and routing
 
@@ -110,17 +110,17 @@ components are fitted.
 |---|---|---|
 | Design rule check while you work: clearances, shorts, widths, vias, drills, rings, edge distance, component spacing, open connections | ✓ | |
 | The same for zones, cut-outs, keep-outs, holes, silkscreen over pads | ✓ | `A1` |
-| Rule sets per board house and service level | ○ | `F1` |
+| Rule sets per board house and service level | ✓ | `F1` |
 
 ### 2.8 Fabrication
 
 | Feature | State | Package |
 |---|---|---|
-| Gerber X2, Excellon drill, IPC-D-356 netlist | ○ | `F1` |
+| Gerber X2, Excellon drill, IPC-D-356 netlist | ✓ | `F1` |
 | Bill of materials, generic and in JLCPCB's format | ✓ | |
-| Pick-and-place file | ○ | `F1` |
-| One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic | ○ | `F1` |
-| Preview of the generated files, read back from the files themselves | ○ | `F1` |
+| Pick-and-place file | ✓ | `F1` |
+| One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic (not yet tried in their online viewers) | ◐ | `F1` |
+| Preview of the generated files, read back from the files themselves | ✓ | `F1` |
 
 ### 2.9 Analysis
 
@@ -201,7 +201,7 @@ Electura/
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths  planned  A2
 │   ├── electura-place/       automatic placement                              planned  C1
 │   ├── electura-autoroute/   automatic routing                                planned  C2
-│   ├── electura-fab/         Gerber, drill, pick-and-place, presets           planned  F1
+│   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop, heat                               planned  S1 S2
 │   ├── electura-plot/        sheets as SVG and PDF                            planned  B1
 │   ├── electura-api/         commands and jobs, one module per area
@@ -460,8 +460,12 @@ conflict is left; then paths are pulled tight to 45° lines. The result counts o
 `board.drc` finds no new error.
 
 **Fabrication** (`electura-fab`, `F1`). One plotter turns the board into layers of flashes, lines
-and areas; writers turn those into Gerber X2 and Excellon. A preset is data: file names, columns,
-rules, archive layout. The preview reads the files that were written.
+and areas; writers turn those into Gerber X2, Excellon and IPC-D-356. A preset is data, one file per
+board house in `presets/`: file names, columns, the limits of each service, and the pages these come
+from with the date and what could not be confirmed. The board goes in one archive; parts list and
+placement file stand beside it, because every house asks for them separately. The check before export
+looks at the copper of the zones itself, without knowing how zones are made. The preview reads the files that were written, with a reader that shares no code with
+the writers; the tests compare them with KiCad's through the same reader.
 
 **Analysis** (`electura-sim`, `S1`, `S2`). Copper becomes a mesh per layer, linked by vias. Voltage
 follows from the sources and loads on a net and the resistance of the copper; heat from the losses
