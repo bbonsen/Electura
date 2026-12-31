@@ -5,7 +5,7 @@ import { register, style, openDialog } from '../../shell.js';
 import { call } from '../../core.js';
 import * as platform from '../../platform.js';
 import * as lib from '../../library.js';
-import { state, setProject, setMode, mutate, learnIds } from '../../store.js';
+import { state, setProject, setMode, mutate, learnIds, wholeProject } from '../../store.js';
 import { fitView } from '../../editor.js';
 import { h, toast, fail } from '../../ui.js';
 
@@ -56,7 +56,7 @@ function readProject(files, root) {
 }
 
 async function exportProject() {
-  const files = call('export.kicadProject', { project: state.project });
+  const files = call('export.kicadProject', { project: wholeProject() });
   if (await platform.saveTextFiles(files)) toast(`Exported ${count(files.length, 'KiCad file')}. Keep them in one folder.`);
 }
 

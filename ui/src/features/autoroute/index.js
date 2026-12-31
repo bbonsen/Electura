@@ -3,7 +3,8 @@
 // way. The work is done by crates/electura-autoroute.
 
 import { register, style, openDialog, showPanel, refresh } from '../../shell.js';
-import { state, on, emit, setMode, selectBoard, findBoard } from '../../store.js';
+import { state, on, emit, setMode, selectBoard, findBoard, layoutInView } from '../../store.js';
+import { layoutSeen } from '../../view.js';
 import { h, toast, fail } from '../../ui.js';
 import { runJob } from '../../jobs.js';
 import { showProposal } from '../../proposal/index.js';
@@ -24,6 +25,7 @@ let stale = false;
 /** Counts the projects opened, to know a result that came too late. */
 let opened = 0;
 on('project', () => { opened++; forget(); });
+on('config', ({ layout }) => { if (layout && !deciding) forget(); });
 on('change', () => {
   if (!left.length || deciding || stale) return;
   stale = true;
@@ -129,7 +131,7 @@ export async function route(options = {}) {
   try {
     done = await runJob('autoroute.run', { project: base, ...options }, {
       title: 'Routing', keep: true,
-      onProgress: (p) => { if (p.preview && at === opened) { laid = p.preview; requestBoardDraw(); } },
+      onProgress: (p) => { if (p.preview && at === opened) { laid = layoutSeen(base) === layoutInView() ? p.preview : null; requestBoardDraw(); } },
     });
   } catch (err) {
     fail(err);

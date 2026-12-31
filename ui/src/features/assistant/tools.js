@@ -7,6 +7,7 @@
 import { call } from '../../core.js';
 import * as library from '../../library.js';
 import { fetchJson } from '../../platform.js';
+import { seenAs, hasLayout, layoutSeen } from '../../view.js';
 
 let tools = [];
 
@@ -24,8 +25,10 @@ const copy = (x) => JSON.parse(JSON.stringify(x));
 
 /** The changes of one turn, made on a copy of the project. */
 export class Draft {
-  constructor(base) {
+  constructor(base, config = null) {
     this.base = copy(base);
+    /** The configuration in view when the draft was begun. Another may be by now. */
+    this.config = config;
     this.project = this.base;
     /** One for each call that changed something: { title, keys: [item] }. */
     this.steps = [];
@@ -43,6 +46,13 @@ export class Draft {
    * back what was lost because the user changed the same things.
    */
   rebase(now) {
+    // The draft stays with the layout it was begun on.
+    const layout = layoutSeen(this.base);
+    if (layoutSeen(now) !== layout) {
+      const whole = seenAs(copy(now));
+      now = hasLayout(whole, layout) ? seenAs(whole, layout) : now;
+    }
+    if (this.config && !now.configurations?.some((c) => c.id === this.config)) this.config = null;
     if (JSON.stringify(now) === JSON.stringify(this.base)) return [];
     const proposal = call('proposal.between', { title: '', summary: '', before: this.base, after: this.project });
     const { project, skipped } = call('proposal.apply', { project: now, proposal, base: this.base });
@@ -90,9 +100,11 @@ const pinsOf = (s) => (s.pins || []).slice(0, 80).map((p) => (p.name && p.name !
 
 /** What runs a tool: the open project, the draft of this turn, and parts fetched so far. */
 export class Workbench {
-  constructor(project) {
+  constructor(project, config = () => null) {
     /** () => the open project */
     this.open = project;
+    /** () => the id of the configuration in view */
+    this.seen = config;
     this.draft = null;
     /** Symbols and footprints of parts fetched from LCSC, by id. */
     this.symbols = new Map();
@@ -103,6 +115,8 @@ export class Workbench {
   rebase() { return this.draft?.rebase(this.open()) || []; }
 
   get project() { return this.draft ? this.draft.project : this.open(); }
+
+  get config() { return this.draft ? this.draft.config : this.seen(); }
 
   /** Run a tool. Resolves to { text, error?, about }: the reply for the model and a line for the user. */
   async run({ name, args, error }) {
@@ -121,7 +135,7 @@ export class Workbench {
   }
 
   read(tool, args) {
-    const reply = call(tool.command, { ...args, ...(tool.withoutProject ? {} : { project: this.project }) });
+    const reply = call(tool.command, { ...args, ...(tool.withoutProject ? {} : { project: this.project, config: this.config }) });
     if (!tool.reply) return reply;
     const out = Object.fromEntries(tool.reply.map((k) => [k, reply[k]]));
     // Where a finding is on the sheet says nothing to a model.
@@ -130,7 +144,7 @@ export class Workbench {
   }
 
   change(tool, args) {
-    const draft = this.draft || new Draft(this.open());
+    const draft = this.draft || new Draft(this.open(), this.seen());
     const { summary, ...rest } = args;
     const extra = tool.command === 'design.edit' ? { symbols: this.wanted(rest.edits) } : {};
     const reply = call(tool.command, { ...rest, ...extra, project: draft.project });

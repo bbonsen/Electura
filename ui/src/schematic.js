@@ -92,7 +92,7 @@ function runAnalysis() {
       const res = call('annotate', { project: p, reset: false });
       if (res.changed || JSON.stringify(res.project.instanceRefs || {}) !== JSON.stringify(p.instanceRefs || {})) applyAnnotation(res.project);
     }
-    state.analysis = call('erc', { project: p });
+    state.analysis = call('erc', { project: p, config: state.config });
     if (state.highlightNet != null && !state.analysis.netlist.nets[state.highlightNet]) state.highlightNet = null;
     emit('analysis');
   } catch (err) {

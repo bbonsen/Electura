@@ -10,6 +10,7 @@
 
 import { register, style, showPanel, openDialog } from '../../shell.js';
 import { state, on, goTo, currentSheet } from '../../store.js';
+import { seenAs, layoutSeen } from '../../view.js';
 import { h, icon, toast } from '../../ui.js';
 import { call } from '../../core.js';
 import { centerOn, toScreen } from '../../editor.js';
@@ -44,7 +45,7 @@ function restart() {
   offeredSteps = 0;
   problem = '';
   notes = [];
-  workbench = new Workbench(() => state.project);
+  workbench = new Workbench(() => state.project, () => state.config);
   talk = new Conversation(workbench);
   draw();
 }
@@ -116,7 +117,7 @@ async function propose() {
   // Another proposal, conversation or project took its place.
   if (offered !== mine) return;
   if (decision === 'rejected') return settle('You rejected the proposal.', 'The user rejected the proposal. The project is as it was before; your draft is gone.');
-  const open = new Set(call('proposal.between', { title: '', summary: '', before: state.project, after: draft.project }).changes.flatMap((c) => c.items));
+  const open = new Set(call('proposal.between', { title: '', summary: '', before: seenAs(structuredClone(state.project), layoutSeen(draft.base)), after: draft.project }).changes.flatMap((c) => c.items));
   const left = proposal.changes.filter((c) => c.items.some((k) => open.has(k))).map((c) => c.text);
   if (left.length) settle('You accepted part of the proposal.', `The user accepted part of the proposal. Left out: ${left.join('; ')}.`);
   else settle('You accepted the proposal. Undo takes it back.', 'The user accepted the proposal; the changes are in the project.');

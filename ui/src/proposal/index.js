@@ -4,11 +4,13 @@
 //   showProposal(proposal, { base })
 //
 // `proposal` is what the core returns: { title, summary, project, changes: [{ id, kind, text, items }] }.
-// `base` is the project it was made for; with it, work done meanwhile is not overwritten.
+// `base` is the project it was made for; with it, work done meanwhile is not overwritten. It also says
+// which layout was in view: the proposal is about that one, whatever is on screen by now.
 
 import { call } from '../core.js';
 import { register, refresh, showPanel, style } from '../shell.js';
-import { state, on, replaceProject, setMode, goTo, sheetById } from '../store.js';
+import { state, on, replaceProject, setMode, goTo, sheetById, showLayout, layoutInView } from '../store.js';
+import { layoutSeen } from '../view.js';
 import { h, toast, fail } from '../ui.js';
 import { centerOn, requestDraw } from '../editor.js';
 import { centerOnBoard, requestBoardDraw } from '../board/editor.js';
@@ -33,6 +35,10 @@ export function showProposal(proposal, { base = state.project } = {}) {
   return new Promise((resolve) => {
     if (!proposal.changes.length) {
       toast(proposal.summary || 'There is nothing to change.');
+      return resolve('rejected');
+    }
+    if (!showLayout(layoutSeen(base))) {
+      toast('The layout this was made for is not there any more.');
       return resolve('rejected');
     }
     open = { proposal, base: JSON.parse(JSON.stringify(base)), accept: new Set(proposal.changes.map((c) => c.id)), resolve };
@@ -60,6 +66,7 @@ function redraw() {
 
 function accept() {
   const { proposal, base } = open;
+  if (!showLayout(layoutSeen(base))) return toast('The layout this was made for is not there any more.');
   try {
     const res = call('proposal.apply', { project: state.project, proposal, base, accept: [...open.accept] });
     const n = open.accept.size - res.skipped.length;
@@ -74,6 +81,7 @@ function accept() {
 
 /** Bring a change into view. */
 function goToChange(change) {
+  showLayout(layoutSeen(open.base));
   looking = change.id;
   const at = change.items.map((key) => itemAt(open.proposal.project, key) || itemAt(open.base, key)).find(Boolean);
   if (at?.sheet) {
@@ -134,7 +142,7 @@ export function initProposals() {
     id: 'proposal',
     panels: [{ id: 'proposal', side: 'right', title: 'Proposal', order: 1, when: () => !!open, draw }],
     overlays: [
-      { id: 'proposal', mode: 'board', when: () => !!open, draw: (ctx, view) => drawBoardPreview(ctx, view, open, shown()) },
+      { id: 'proposal', mode: 'board', when: () => !!open && layoutSeen(open.base) === layoutInView(), draw: (ctx, view) => drawBoardPreview(ctx, view, open, shown()) },
       { id: 'proposal', mode: 'schematic', when: () => !!open, draw: (ctx, view) => drawSheetPreview(ctx, view, open, shown()) },
     ],
   });

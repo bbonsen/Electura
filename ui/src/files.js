@@ -3,7 +3,7 @@
 import { register } from './shell.js';
 import { call } from './core.js';
 import * as platform from './platform.js';
-import { state, on, setProject, setMode, blankProject, serialize } from './store.js';
+import { state, on, setProject, setMode, blankProject, serialize, configuration } from './store.js';
 import { fitView } from './editor.js';
 import { toast, fail } from './ui.js';
 
@@ -11,6 +11,8 @@ const AUTOSAVE = 'electura.autosave';
 
 /** The project's name as the start of a file name. */
 export const fileBase = () => (state.project.name || 'project').replace(/[^\w.-]+/g, '_');
+/** The same with the configuration in view, for what differs from one to the other. */
+const listBase = () => fileBase() + (configuration() ? '-' + configuration().name.replace(/[^\w.-]+/g, '_') : '');
 
 let onSaved = () => {};
 
@@ -46,13 +48,13 @@ async function open() {
   }
 }
 
-async function openExample() {
+const openExample = (name) => async () => {
   if (!await confirmDiscard()) return;
-  const res = await fetch(new URL('../examples/blinky.electura', import.meta.url));
+  const res = await fetch(new URL(`../examples/${name}.electura`, import.meta.url));
   if (!res.ok) throw new Error('The example could not be loaded.');
   setProject(await res.json());
   fitView();
-}
+};
 
 async function newProject() {
   if (!await confirmDiscard()) return;
@@ -74,10 +76,10 @@ async function importKicadSchematic() {
   if (res.warnings.length) console.warn('KiCad import notes:', res.warnings);
 }
 
-/** Run an export command on the project and let the user save its text. */
+/** Run an export command on the project, as the configuration in view has it, and let the user save its text. */
 export async function exportText(cmd, args, name, description, ext) {
   try {
-    const text = call(cmd, { project: state.project, ...args });
+    const text = call(cmd, { project: state.project, config: state.config, ...args });
     const path = await platform.saveTextFile(name, text, { description, ext: [ext] });
     if (path) toast(`Exported ${name}.`);
   } catch (err) {
@@ -122,18 +124,19 @@ export function restoreLast() {
 /** `saved()` is called after every save. Returns { save, open } for the editors' shortcuts. */
 export function initFiles({ saved }) {
   onSaved = saved;
-  const exportBom = (style, suffix) => () => exportText('export.bomCsv', { style }, `${fileBase()}-bom${suffix}.csv`, 'CSV', 'csv');
+  const exportBom = (style, suffix) => () => exportText('export.bomCsv', { style }, `${listBase()}-bom${suffix}.csv`, 'CSV', 'csv');
   const file = (group, label, action, key) => ({ menu: 'file', group, label, action, key });
   register({
     id: 'files',
     menu: [
       file('project', 'New project', newProject),
       file('project', 'Open…', open, 'Ctrl+O'),
-      file('project', 'Open the example (555 blinker)', openExample),
+      file('project', 'Open the example (555 blinker)', openExample('blinky')),
+      file('project', 'Open the example with two layouts', openExample('configurations')),
       file('project', 'Save', () => save(false), 'Ctrl+S'),
       file('project', 'Save as…', () => save(true), 'Ctrl+Shift+S'),
       file('import', 'KiCad schematic…', importKicadSchematic),
-      { ...file('export', 'Netlist for KiCad PCB (.net)', () => exportText('export.kicadNetlist', {}, fileBase() + '.net', 'KiCad netlist', 'net')), order: -1 },
+      { ...file('export', 'Netlist for KiCad PCB (.net)', () => exportText('export.kicadNetlist', {}, listBase() + '.net', 'KiCad netlist', 'net')), order: -1 },
       { ...file('export', 'KiCad schematic (.kicad_sch)', exportKicadSchematic), order: -1 },
       { ...file('export', 'Bill of materials (.csv)', exportBom('generic', '')), order: 1 },
       { ...file('export', 'BOM for JLCPCB assembly (.csv)', exportBom('jlcpcb', '-jlcpcb')), order: 1 },

@@ -13,7 +13,7 @@ import { fitBoard } from './editor.js';
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 /** The project with the footprints of imported parts (LCSC, KiCad) the user's library knows. */
-function withLibraryFootprints(project) {
+export function withLibraryFootprints(project) {
   const extra = {};
   const want = (name) => {
     if (!name || project.footprints[name] || extra[name]) return;
@@ -288,4 +288,5 @@ export function initBoard() {
     fitOnce();
   });
   on('project', () => { generated.clear(); fitOnce(); });
+  on('config', fitOnce);
 }

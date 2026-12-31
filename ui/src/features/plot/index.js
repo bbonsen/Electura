@@ -123,7 +123,7 @@ function draw() {
 }
 
 function open() {
-  if (now.config && !state.project.configurations?.some((c) => c.id === now.config)) now.config = null;
+  now.config = state.config;
   // Start with the sheet that is on screen.
   now.pages = [{ path: pathKey() }];
   now.page = 0;

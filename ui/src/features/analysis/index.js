@@ -2,7 +2,7 @@
 // The map over the board is in map.js, the work is done by crates/electura-sim.
 
 import { register, style, refresh, showPanel } from '../../shell.js';
-import { state, on, replaceProject, findBoard, selectBoard } from '../../store.js';
+import { state, on, configuration, replaceProject, findBoard, selectBoard } from '../../store.js';
 import { h, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
 import { runJob } from '../../jobs.js';
@@ -28,7 +28,7 @@ const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 let known = { rev: -1, all: null };
 /** Sources and loads of all nets. */
 function feeds() {
-  if (known.rev !== state.rev) known = { rev: state.rev, all: call('sim.feeds', { project: state.project }) };
+  if (known.rev !== state.rev) known = { rev: state.rev, all: call('sim.feeds', { project: state.project, config: state.config }) };
   return known.all;
 }
 const isGround = (net) => feeds().grounds.includes(net);
@@ -80,7 +80,7 @@ export function assign(part, kind, value, pins = null) {
 // ---- calculating ----------------------------------------------------------------------------------------
 
 /** All that a result depends on. */
-const basis = () => { const { board, sheets, symbols, footprints } = state.project; return JSON.stringify([board, sheets, symbols, footprints]); };
+const basis = () => { const { board, sheets, symbols, footprints } = state.project; return JSON.stringify([board, sheets, symbols, footprints, configuration()?.fitted]); };
 
 export async function calculate() {
   if (now.running) return;
@@ -89,7 +89,7 @@ export async function calculate() {
   draw();
   const at = opened, from = basis();
   try {
-    const { result } = await runJob('sim.run', { project: state.project, net: now.net, ...now.options }, { title: 'Voltage drop' });
+    const { result } = await runJob('sim.run', { project: state.project, config: state.config, net: now.net, ...now.options }, { title: 'Voltage drop' });
     if (!result || at !== opened || !now.open) return;
     if (result.failed) throw new Error(result.failed);
     Object.assign(now, { result, basis: from });
@@ -279,6 +279,8 @@ function draw(el = panel) {
 const later = (fn) => setTimeout(fn);
 
 on('project', () => { opened++; now.net = null; now.open = false; now.more = false; forget(); refresh(); });
+// The result of one layout says nothing about another.
+on('config', ({ layout }) => { if (layout) { opened++; forget(); } });
 on('change', () => { if (now.result) checkStale(); });
 on('theme', drawLegend);
 on('layers', drawLegend);
