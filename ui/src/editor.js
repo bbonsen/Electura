@@ -86,6 +86,7 @@ function sheetBox(sheet) {
 
 /** Show the whole sheet. */
 export function fitView() {
+  if (!canvas) return;
   const { w, h } = size();
   const b = sheetBox(currentSheet());
   const v = view();

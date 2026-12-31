@@ -147,7 +147,17 @@ kbd {
 }
 .brand { display: flex; align-items: center; gap: 7px; font-weight: 700; letter-spacing: 0.01em; color: var(--accent); padding-right: 4px; }
 .brand span { color: var(--text); }
-#topbar .group { display: flex; align-items: center; gap: 2px; }
+#topbar .group { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+#menus { display: flex; align-items: center; gap: 2px; }
+/* In a narrow window the name gives way before the buttons do. */
+@media (max-width: 1100px) {
+  .brand span { display: none; }
+  #topbar { gap: 6px; }
+  #topbar #project-name { width: 84px; }
+}
+@media (max-width: 960px) {
+  #topbar button [data-icon], #menus button svg { display: none; }
+}
 #topbar .group + .group { padding-left: 8px; border-left: 1px solid var(--border); }
 #breadcrumb { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
 #breadcrumb button { height: 26px; padding: 0 7px; color: var(--muted); }
