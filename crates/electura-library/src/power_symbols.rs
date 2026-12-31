@@ -1,4 +1,5 @@
 //! Power symbols: one `power_in` pin at the origin that joins the global net named by the value.
+//! With them the flag that marks a net as supplied, which names no net.
 
 use crate::builder::*;
 use electura_core::{Fill, Symbol};
@@ -64,6 +65,24 @@ fn power(name: &str, style: Style, description: &str, keywords: &str) -> Symbol 
     s.done()
 }
 
+/// The flag that tells the electrical check that the net it is on is supplied, whatever the parts on
+/// the net say. It joins nothing and is not a component. KiCad's counterpart is `PWR_FLAG`.
+pub fn supplied_flag() -> Symbol {
+    Sym::new(
+        "Supplied",
+        "#FLG",
+        "Power symbols",
+        "Marks a net as supplied, so that the electrical check does not ask for its source",
+        "supplied flag power source net pwr_flag supply mark",
+    )
+    .hide_pins()
+    .value("Supplied")
+    .pin_l("1", "", 0.0, 0.0, Up, 0.0, PWO)
+    .line(&[(0.0, 0.0), (0.0, -18.0)])
+    .poly(&[(0.0, -18.0), (12.0, -14.0), (0.0, -10.0)], Fill::Solid)
+    .done()
+}
+
 pub(crate) fn symbols() -> Vec<Symbol> {
     let mut v = vec![
         power("GND", Style::Ground, "Ground", "gnd ground 0v common return power"),
@@ -119,5 +138,6 @@ pub(crate) fn symbols() -> Vec<Symbol> {
             &format!("power rail supply negative {kw}"),
         ));
     }
+    v.push(supplied_flag());
     v
 }

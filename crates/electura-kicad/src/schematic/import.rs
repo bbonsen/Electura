@@ -61,6 +61,7 @@ pub fn import_schematic(
     let root_index = imp.load_sheet(&root, "", "Main", &mut stack)?;
     imp.project.root = imp.project.sheets[root_index].id.clone();
     imp.assign_references(root_index);
+    super::flag::from_kicad(&mut imp.project);
     Ok(ImportResult { project: imp.project, warnings: imp.warnings })
 }
 

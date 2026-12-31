@@ -11,6 +11,7 @@ import { renderPreview } from '../render.js';
 import { rotateSelection, flipSelection, duplicateSelection, deleteSelection, fitView } from '../editor.js';
 import { boardInspector, openFootprintChooser } from '../board/panels.js';
 import { centerOnBoard } from '../board/editor.js';
+import { isComponent, setFitted, leftOut } from './fit.js';
 
 let root;
 
@@ -55,6 +56,15 @@ function selectField(label, value, options, commit) {
     h('select', { onchange: (e) => commit(e.target.value) }, options.map(([v, text]) => h('option', { value: v, selected: v === value }, text))));
 }
 
+/** The choice whether parts are fitted, for one part or several. */
+function fitField(parts) {
+  const now = leftOut(parts);
+  const box = h('input', { type: 'checkbox', checked: now === 'yes', onchange: (e) => setFitted(parts, !e.target.checked) });
+  box.indeterminate = now === 'mixed';
+  return h('div', { class: 'field' }, h('label', {}, 'Assembly'),
+    h('label', { class: 'inline', title: 'It keeps its place on the board, but the parts list and the placement file leave it out.' }, box, 'Do not fit'));
+}
+
 const actions = (...buttons) => h('div', { class: 'actions' }, ...buttons);
 const act = (label, iconName, fn, cls = '') => h('button', { class: 'outline ' + cls, onclick: fn }, iconName ? icon(iconName) : null, label);
 
@@ -83,7 +93,10 @@ function partView(part) {
     canvas,
   ];
   const fields = h('div', { class: 'fields' });
-  if (sym?.power) {
+  const flag = !sym?.power && !isComponent(part);
+  if (flag) {
+    out[0] = h('div', {}, h('h3', {}, part.value || sym?.name), h('div', { class: 'sub' }, sym?.description || ''));
+  } else if (sym?.power) {
     fields.append(textField('Net', part.value, (v) => edit(id, (p) => { p.value = v || sym.name; }), { focusKey: 'value' }));
   } else {
     fields.append(
@@ -95,21 +108,20 @@ function partView(part) {
     }
     const fpField = textField('Footprint', prop('footprint'), setProp('footprint'), { placeholder: 'none yet' });
     const fpInput = fpField.lastChild;
-    fpField.replaceChild(h('div', { class: 'inline' }, fpInput,
-      h('button', { class: 'outline icon', title: 'Choose a footprint', disabled: ref.includes('?'), onclick: () => openFootprintChooser(ref) }, icon('search'))), fpField.lastChild);
+    fpField.append(h('div', { class: 'inline' }, fpInput,
+      h('button', { class: 'outline icon', title: 'Choose a footprint', disabled: ref.includes('?'), onclick: () => openFootprintChooser(ref) }, icon('search'))));
     fields.append(
       fpField,
       textField('LCSC part', prop('lcsc'), setProp('lcsc'), { placeholder: 'C12345' }),
       textField('MPN', prop('mpn'), setProp('mpn')),
       textField('Manufacturer', prop('manufacturer'), setProp('manufacturer')),
       textField('Datasheet', prop('datasheet'), setProp('datasheet'), { placeholder: 'https://…' }),
-      h('div', { class: 'field' }, h('label', {}, 'Assembly'),
-        h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: !!part.dnp, onchange: (e) => edit(id, (p) => { if (e.target.checked) p.dnp = true; else delete p.dnp; }) }), 'Do not populate')));
+      fitField([part]));
     if (usesOf(currentSheet().id) > 1) {
-      fields.append(h('div', { class: 'muted', style: 'font-size:12px' }, 'This sheet is used more than once; the reference belongs to this instance.'));
+      fields.append(h('div', { class: 'muted', style: 'font-size:12px' }, 'This sheet is used more than once. The reference belongs to this use of it; everything else, also "Do not fit", counts for every use.'));
     }
   }
-  const onBoard = state.project.board?.components.find((c) => c.ref === ref);
+  const onBoard = !flag && state.project.board?.components.find((c) => c.ref === ref);
   out.push(fields, actions(
     act('Rotate', 'rotate', rotateSelection), act('Flip', 'flip', () => flipSelection('h')),
     act('Duplicate', 'plus', duplicateSelection), act('Delete', 'trash', deleteSelection, 'danger'),
@@ -215,7 +227,7 @@ function blockView(b) {
     actions(act('Open', 'enter', () => { goTo([...state.path, id]); fitView(); }), act('Delete', 'trash', deleteSelection, 'danger')),
     h('hr'),
     h('div', { class: 'section-title' }, 'Pins'),
-    pinRows.length ? h('div', { class: 'fields' }, pinRows)
+    pinRows.length ? h('div', { class: 'fields' }, pinRows, h('div', { class: 'muted', style: 'font-size:12px;line-height:1.6' }, 'On the sheet, drag a pin along its edge to move it.'))
       : h('div', { class: 'muted', style: 'font-size:12px;line-height:1.6' }, 'No pins yet. Open the sheet and add ports (the Port tool): each port becomes a pin here, inputs on the left and outputs on the right.'),
   ];
 }
@@ -231,7 +243,7 @@ function textView(t) {
 }
 
 function multiView(items) {
-  const parts = items.filter((i) => i.kind === 'parts' && !symbolOf(i.item)?.power);
+  const parts = items.filter((i) => i.kind === 'parts' && isComponent(i.item));
   const out = [h('div', {}, h('h3', {}, `${items.length} items selected`),
     h('div', { class: 'sub' }, Object.entries(items.reduce((m, i) => ((m[i.kind] = (m[i.kind] || 0) + 1), m), {})).map(([k, n]) => `${n} ${k}`).join(', ')))];
   if (parts.length > 1) {
@@ -240,7 +252,8 @@ function multiView(items) {
     const setAll = (fn) => (v) => v && mutate((_, sheet) => { for (const id of ids) { const p = find(id, sheet)?.item; if (p) fn(p, v); } });
     out.push(h('div', { class: 'fields' },
       textField('Value', common((p) => p.value), setAll((p, v) => { p.value = v; }), { placeholder: 'mixed' }),
-      textField('Footprint', common((p) => p.props?.footprint ?? ''), setAll((p, v) => { (p.props ||= {}).footprint = v; }), { placeholder: 'mixed' })));
+      textField('Footprint', common((p) => p.props?.footprint ?? ''), setAll((p, v) => { (p.props ||= {}).footprint = v; }), { placeholder: 'mixed' }),
+      fitField(parts.map((p) => p.item))));
   }
   out.push(actions(act('Rotate', 'rotate', rotateSelection), act('Duplicate', 'plus', duplicateSelection), act('Delete', 'trash', deleteSelection, 'danger')));
   return out;

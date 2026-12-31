@@ -14,6 +14,7 @@ pub mod drc;
 pub mod edit;
 pub mod erc;
 pub mod export;
+pub mod find;
 pub mod geom;
 pub mod job;
 pub mod libcheck;

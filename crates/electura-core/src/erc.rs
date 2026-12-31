@@ -1,9 +1,9 @@
 //! Electrical rule check.
 //!
 //! The check is deliberately quiet: it reports what is very likely a mistake and explains each
-//! finding in plain words. In particular there is no "power flag" to place: a power net counts as
-//! supplied when anything that could plausibly supply it (a regulator output, a connector, a
-//! passive part) is on it.
+//! finding in plain words. In particular a power net counts as supplied when anything that could
+//! plausibly supply it (a regulator output, a connector, a passive part) is on it. Where that says
+//! nothing about the real source, the flag `Supplied` on the net settles it.
 
 use crate::model::*;
 use crate::netlist::{analyze, natural_cmp, Analysis, Issue, Netlist, Severity};
@@ -68,6 +68,21 @@ pub fn check_analysis(project: &Project, a: &Analysis) -> Vec<Issue> {
             }
             continue;
         }
+        if p.supply_flag {
+            if !p.connected {
+                issues.push(Issue {
+                    severity: Severity::Warning,
+                    code: "supply-flag-unconnected".into(),
+                    message: "This flag marks a net as supplied, but is not on one. Put it on a wire or a pin.".into(),
+                    path: p.path.clone(),
+                    sheet: p.sheet.clone(),
+                    x: at.0,
+                    y: at.1,
+                    items: vec![p.part.clone()],
+                });
+            }
+            continue;
+        }
         if p.no_connect && p.connected {
             issues.push(Issue {
                 severity: Severity::Warning,
@@ -97,7 +112,10 @@ pub fn check_analysis(project: &Project, a: &Analysis) -> Vec<Issue> {
     // --- nets ---------------------------------------------------------------------------------
     for (ni, net) in a.netlist.nets.iter().enumerate() {
         let fact = &a.net_facts[ni];
-        let real: Vec<&crate::netlist::PinFact> = fact.pins.iter().map(|&p| &a.pins[p]).filter(|p| !p.power_symbol).collect();
+        // A flag is a statement about the net, not a part that drives it.
+        let real: Vec<&crate::netlist::PinFact> =
+            fact.pins.iter().map(|&p| &a.pins[p]).filter(|p| !p.power_symbol && !p.supply_flag).collect();
+        let flagged = fact.pins.iter().any(|&p| a.pins[p].supply_flag);
         let has_power_symbol = fact.pins.iter().any(|&p| a.pins[p].power_symbol);
         let located = |sev: Severity, code: &str, message: String, pin: Option<&crate::netlist::PinFact>| match pin {
             Some(p) => Issue {
@@ -131,7 +149,7 @@ pub fn check_analysis(project: &Project, a: &Analysis) -> Vec<Issue> {
         }
 
         // Inputs nobody drives.
-        let driven = has_power_symbol || real.iter().any(|p| can_drive(p.kind));
+        let driven = has_power_symbol || flagged || real.iter().any(|p| can_drive(p.kind));
         if !driven {
             if let Some(input) = real.iter().find(|p| p.kind == PinType::Input) {
                 if real.len() > 1 || fact.has_local_label {
@@ -147,13 +165,13 @@ pub fn check_analysis(project: &Project, a: &Analysis) -> Vec<Issue> {
 
         // Power inputs with no possible supply.
         if let Some(pin) = real.iter().find(|p| p.kind == PinType::PowerIn) {
-            let supplied = real.iter().any(|p| can_source_power(p.kind)) || fact.has_port || fact.has_block_pin;
+            let supplied = flagged || real.iter().any(|p| can_source_power(p.kind)) || fact.has_port || fact.has_block_pin;
             if !supplied && (real.len() > 1 || has_power_symbol || net.named) {
                 issues.push(located(
                     Severity::Warning,
                     "power-unsupplied",
                     format!(
-                        "Power net '{}' feeds {} but nothing supplies it (no regulator output, connector or other source).",
+                        "Power net '{}' feeds {} but nothing supplies it (no regulator output, connector or other source). If it is supplied all the same, put the flag 'Supplied' on it.",
                         net.name,
                         pin_label(pin)
                     ),
@@ -163,7 +181,7 @@ pub fn check_analysis(project: &Project, a: &Analysis) -> Vec<Issue> {
         }
 
         // A label that leads nowhere.
-        if fact.has_local_label && !fact.has_port && !fact.has_block_pin && !net.global && real.len() == 1 && !has_power_symbol {
+        if fact.has_local_label && !fact.has_port && !fact.has_block_pin && !net.global && real.len() == 1 && !has_power_symbol && !flagged {
             issues.push(located(
                 Severity::Warning,
                 "net-single-pin",

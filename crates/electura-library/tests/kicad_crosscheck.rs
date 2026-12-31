@@ -138,6 +138,7 @@ const SAME_NAME: &[(&str, &[&str])] = &[
 /// Built-in symbols whose KiCad counterpart has another name, or that are compared with a
 /// pin-compatible sibling.
 const RENAMED: &[(&str, &str)] = &[
+    ("Supplied", "power:PWR_FLAG"),
     ("R_Trimmer", "Device:R_Potentiometer_Trim"),
     ("LDR", "Device:R_Photo"),
     ("L_Core", "Device:L_Iron"),

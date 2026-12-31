@@ -28,7 +28,8 @@ const CHAR_WIDTH: f64 = 0.9;
 /// block refers to are not exported. Drawings that lie outside the page (Electura's canvas is
 /// unbounded) are moved onto it, sheet by sheet.
 pub fn export_schematic(project: &Project) -> Result<Vec<(String, String)>, String> {
-    let plan = Plan::new(project)?;
+    let project = super::flag::to_kicad(project);
+    let plan = Plan::new(&project)?;
     let mut files = Vec::with_capacity(plan.sheets.len() + 1);
     for sheet in &plan.sheets {
         files.push((format!("{}.kicad_sch", plan.file_stem[sheet.id.as_str()]), sheet_text(&plan, sheet)));

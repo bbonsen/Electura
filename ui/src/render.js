@@ -179,7 +179,8 @@ export function partTexts(part, sym, ref) {
   }
   const cx = (box.x1 + box.x2) / 2, cy = (box.y1 + box.y2) / 2;
   const value = part.value || '';
-  if (sym.power) {
+  // Supply symbols and flags have no number to show, only what they stand for.
+  if (sym.power || ref.startsWith('#')) {
     const t = { text: value || sym.name, kind: 'power', align: 'center', baseline: 'middle', x: cx, y: cy };
     if (sides.top) { t.y = box.y2 + 4; }
     else if (sides.bottom) { t.y = box.y1 - 4; }
@@ -481,7 +482,8 @@ export function render(canvas, overlay) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, w, h);
-  const sheet = currentSheet();
+  // While the window is starting there is no project yet.
+  const sheet = state.project && currentSheet();
   if (!sheet) return;
   drawGrid(ctx, w, h);
 
@@ -561,7 +563,7 @@ export function render(canvas, overlay) {
   // quiet one, since most pins are unconnected while a design is being drawn.
   for (const issue of state.analysis?.issues || []) {
     if (issue.path !== key || issue.x == null) continue;
-    const quiet = issue.code === 'pin-unconnected' || issue.code === 'power-symbol-unconnected' || issue.code === 'wire-dangling';
+    const quiet = issue.code === 'pin-unconnected' || issue.code === 'power-symbol-unconnected' || issue.code === 'supply-flag-unconnected' || issue.code === 'wire-dangling';
     ctx.strokeStyle = issue.severity === 'error' ? theme.error : theme.warn;
     ctx.globalAlpha = quiet ? 0.8 : 1;
     ctx.lineWidth = Math.max(0.5, (quiet ? 1.2 : 1.6) * px);

@@ -176,7 +176,7 @@ fn power_symbols_are_well_formed() {
         assert!(s.hide_pin_names && s.hide_pin_numbers, "{}", s.name);
         assert!(s.props.get("value").is_some_and(|v| !v.is_empty()), "{}: no net name", s.name);
     }
-    for s in all.iter().filter(|s| s.category == "Power symbols") {
+    for s in all.iter().filter(|s| s.category == "Power symbols" && s.name != "Supplied") {
         assert!(s.power, "{}: in the power symbol category but not a power symbol", s.name);
     }
     // The value is the net name; two symbols with the same value would silently join nets.
@@ -187,6 +187,16 @@ fn power_symbols_are_well_formed() {
             panic!("{} and {other} share the net name {}", s.name, s.props["value"]);
         }
     }
+}
+
+#[test]
+fn one_flag_marks_a_net_as_supplied() {
+    let all = builtin();
+    let flags: Vec<&Symbol> = all.iter().filter(|s| electura_core::netlist::marks_supply(s)).collect();
+    assert_eq!(flags.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["builtin:Supplied"]);
+    let (flag, pin) = (flags[0], &flags[0].pins[0]);
+    assert!(!flag.power && flag.prefix == "#FLG" && flag.pins.len() == 1);
+    assert_eq!((pin.kind, pin.x, pin.y, pin.length), (PinType::PowerOut, 0.0, 0.0, 0.0));
 }
 
 #[test]

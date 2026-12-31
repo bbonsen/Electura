@@ -48,6 +48,8 @@ areas! {
     project,
     library,
     schematic,
+    find,
+    plot,
     design,
     board,
     place,

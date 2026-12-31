@@ -1,0 +1,13 @@
+/* The panel for finding things on all sheets. */
+
+#find { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.find-bar { display: flex; gap: 4px; }
+.find-bar input { flex: 1; min-width: 0; }
+.find-list { max-height: 40vh; overflow-y: auto; }
+.find-list .row { height: auto; padding: 4px 8px; gap: 8px; align-items: baseline; }
+.find-list .name { flex: none; max-width: 60%; }
+.find-list .about { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.find-list .count { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.find-note { padding: 2px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* The quiet grey is hard to read on the colour of the chosen row. */
+.find-list .row.active .about, .find-list .row.active .count { color: var(--text); }

@@ -308,6 +308,63 @@ fn power_net_without_a_source_is_flagged_but_a_connector_counts() {
     assert!(!codes(&p).contains(&"power-unsupplied".to_string()));
 }
 
+/// A flag that marks a net as supplied, drawn the way KiCad's own arrives.
+fn flag() -> Symbol {
+    Symbol { id: "t:FLAG".into(), name: "FLAG".into(), prefix: "#FLG".into(), units: 1, pins: vec![pin("1", "", 0.0, 0.0, PinType::PowerOut)], ..Default::default() }
+}
+
+#[test]
+fn a_flag_marks_a_net_as_supplied() {
+    let mut p = project();
+    p.symbols.insert("t:FLAG".into(), flag());
+    let s = &mut p.sheets[0];
+    s.parts.push(part("p1", "t:BUF", "U1", 100.0, 100.0));
+    s.parts.push(Part { value: "+5V".into(), ..part("p2", "t:GND", "#PWR", 100.0, 60.0) });
+    s.wires.push(wire("w1", 100.0, 80.0, 100.0, 60.0));
+    let found = check(&p).issues.into_iter().find(|i| i.code == "power-unsupplied").expect("nothing supplies +5V");
+    assert!(found.message.contains("'Supplied'"), "the finding says what helps: {}", found.message);
+    p.sheets[0].parts.push(part("p3", "t:FLAG", "#FLG1", 100.0, 70.0));
+    assert!(!codes(&p).contains(&"power-unsupplied".to_string()));
+    // It is on the net, but it is no component and leaves the net's name and pins alone.
+    let n = netlist(&p);
+    assert_eq!(nets(&n)["+5V"], ["U1.3"]);
+    assert_eq!(n.components.len(), 1);
+    assert_eq!(n.item_nets["/|p3|1"], n.item_nets["/|w1"]);
+    // Whatever its reference is.
+    p.sheets[0].parts[2].reference = "FLAG".into();
+    assert_eq!(netlist(&p).components.len(), 1);
+}
+
+#[test]
+fn a_flag_is_no_output_and_stands_on_something() {
+    let mut p = project();
+    p.symbols.insert("t:FLAG".into(), flag());
+    let s = &mut p.sheets[0];
+    // On the output of U1 it does not count as a second output, and it drives the input of U2.
+    s.parts.push(part("p1", "t:BUF", "U1", 0.0, 0.0));
+    s.parts.push(part("p2", "t:FLAG", "#FLG1", 30.0, 0.0));
+    s.parts.push(part("p3", "t:BUF", "U2", 200.0, 0.0));
+    s.parts.push(part("p4", "t:FLAG", "#FLG2", 170.0, 0.0));
+    s.labels.push(label("l1", "IN", 170.0, 0.0, LabelKind::Local));
+    for code in ["output-conflict", "input-undriven", "net-single-pin", "supply-flag-unconnected", "duplicate-ref"] {
+        assert!(!codes(&p).contains(&code.to_string()), "{code}");
+    }
+    p.sheets[0].parts.push(part("p5", "t:FLAG", "#FLG3", 500.0, 500.0));
+    let found: Vec<_> = check(&p).issues.into_iter().filter(|i| i.items == ["p5"]).map(|i| i.code).collect();
+    assert_eq!(found, ["supply-flag-unconnected"]);
+}
+
+#[test]
+fn a_device_is_left_out_as_a_whole() {
+    let mut p = project();
+    let s = &mut p.sheets[0];
+    s.parts.push(Part { unit: 1, ..part("p1", "t:DUAL", "U1", 0.0, 0.0) });
+    s.parts.push(Part { unit: 2, dnp: true, ..part("p2", "t:DUAL", "U1", 0.0, 100.0) });
+    s.parts.push(Part { unit: 1, ..part("p3", "t:DUAL", "U2", 0.0, 200.0) });
+    let n = netlist(&p);
+    assert_eq!(n.components.iter().map(|c| c.dnp).collect::<Vec<_>>(), [true, false]);
+}
+
 #[test]
 fn units_share_a_reference_and_annotate_groups_them() {
     let mut p = project();

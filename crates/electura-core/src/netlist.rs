@@ -12,6 +12,8 @@
 //! * Buses carry named members (see [`crate::bus`]). A bus label, bus port or bus block pin on a
 //!   bus ties member *i* of the bus to its own member *i*, so buses connect through the hierarchy
 //!   by position while each member is still an ordinary named net inside a sheet.
+//! * A flag that marks a net as supplied (see [`marks_supply`]) is on the net like any pin, but is
+//!   not a component and names nothing.
 //! * Hidden power-input pins join the global net with the pin's name (KiCad library convention).
 
 use crate::bus;
@@ -150,6 +152,8 @@ pub struct PinFact {
     /// A no-connect flag sits on the pin.
     pub no_connect: bool,
     pub power_symbol: bool,
+    /// The pin of a flag that marks its net as supplied.
+    pub supply_flag: bool,
     pub hidden: bool,
 }
 
@@ -298,6 +302,12 @@ pub fn effective_ref<'a>(project: &'a Project, instance_key: &str, part: &'a Par
         .and_then(|m| m.get(&part.id))
         .map(|s| s.as_str())
         .unwrap_or(&part.reference)
+}
+
+/// Whether a symbol is a flag that says "this net is supplied": the built-in `Supplied`, and KiCad's
+/// own `PWR_FLAG` as it is imported. It has a power output and a reference that starts with `#`.
+pub fn marks_supply(sym: &Symbol) -> bool {
+    !sym.power && sym.prefix.starts_with('#') && sym.pins.iter().any(|p| p.kind == PinType::PowerOut)
 }
 
 fn on_segment(px: f64, py: f64, w: &Wire) -> bool {
@@ -524,6 +534,7 @@ pub fn analyze(project: &Project) -> Analysis {
                 continue;
             };
             let reference = effective_ref(project, &inst.key, part).to_string();
+            let supply_flag = marks_supply(sym);
             for pin in &sym.pins {
                 if pin.unit != 0 && pin.unit != part.unit {
                     continue;
@@ -546,6 +557,7 @@ pub fn analyze(project: &Project) -> Analysis {
                     connected: false,
                     no_connect: false,
                     power_symbol: sym.power,
+                    supply_flag,
                     hidden: pin.hidden,
                 });
                 item_nodes.push((format!("{}|{}|{}", inst.key, part.id, pin.number), n));
@@ -559,9 +571,9 @@ pub fn analyze(project: &Project) -> Analysis {
                 }
                 points.push(Point { node: n, x, y });
             }
-            // Parts with a '#' reference (KiCad's PWR_FLAG and the like) take part in connectivity
+            // Flags and other parts with a '#' reference (as KiCad has them) take part in connectivity
             // and the rule check but are not components: they stay out of the netlist and BOM.
-            if !sym.power && !reference.starts_with('#') {
+            if !sym.power && !supply_flag && !reference.starts_with('#') {
                 let unit = ComponentUnit {
                     path: inst.key.clone(),
                     sheet: sheet.id.clone(),
@@ -571,7 +583,11 @@ pub fn analyze(project: &Project) -> Analysis {
                 let prop = |k: &str| part.props.get(k).or_else(|| sym.props.get(k)).cloned().unwrap_or_default();
                 components
                     .entry(reference.clone())
-                    .and_modify(|c| c.units.push(unit.clone()))
+                    .and_modify(|c| {
+                        c.units.push(unit.clone());
+                        // A device is one thing on the board: marking any of its units leaves all of it out.
+                        c.dnp |= part.dnp;
+                    })
                     .or_insert_with(|| {
                         let mut props = sym.props.clone();
                         props.remove("value");
@@ -970,7 +986,7 @@ pub fn analyze(project: &Project) -> Analysis {
             natural_cmp(&pins[a].reference, &pins[b].reference).then_with(|| natural_cmp(&pins[a].number, &pins[b].number))
         });
         let real: Vec<usize> =
-            pin_ids.iter().copied().filter(|&p| !pins[p].power_symbol && !pins[p].reference.starts_with('#')).collect();
+            pin_ids.iter().copied().filter(|&p| !pins[p].power_symbol && !pins[p].supply_flag && !pins[p].reference.starts_with('#')).collect();
         let (name, named) = match best.get(&root) {
             Some(rec) => (rec.display.clone(), true),
             None => match real.first() {

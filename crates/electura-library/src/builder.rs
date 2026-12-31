@@ -20,7 +20,6 @@ pub(crate) const BI: PinType = PinType::Bidirectional;
 pub(crate) const TRI: PinType = PinType::TriState;
 pub(crate) const PAS: PinType = PinType::Passive;
 pub(crate) const PWR: PinType = PinType::PowerIn;
-#[allow(dead_code)]
 pub(crate) const PWO: PinType = PinType::PowerOut;
 pub(crate) const OC: PinType = PinType::OpenCollector;
 pub(crate) const NC: PinType = PinType::Nc;

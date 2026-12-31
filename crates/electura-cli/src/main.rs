@@ -28,6 +28,7 @@ macro_rules! areas {
 // One line per area, in the order of the help text.
 areas! {
     schematic,
+    plot,
     board,
     place,
     sim,

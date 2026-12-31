@@ -30,6 +30,7 @@
 //! middle of a wire.
 
 mod export;
+mod flag;
 mod import;
 
 use electura_core::Wire;

@@ -8,13 +8,14 @@ import {
 import { toolKey, toolPointer, toolPress, drawOverlays } from './shell.js';
 import { nextFrame } from './frame.js';
 import * as G from './geom.js';
+import { pinAt, placesFor, grabPin, dragPin } from './blockpins.js';
 import { render, labelBox, drawLabel, drawPart, partColors, theme, textWidth } from './render.js';
 
 let canvas = null;
 let hooks = {};
 /** Pointer position in sheet coordinates and screen pixels. */
 const mouse = { x: 0, y: 0, sx: 0, sy: 0, inside: false };
-/** The pointer interaction in progress: pan, move, box, block, resize. */
+/** The pointer interaction in progress: pan, move, box, block, resize, pin. */
 let drag = null;
 /** Wire being drawn: { pts: [[x, y], ...], bus, first: 'h' | 'v' | null }. */
 let draft = null;
@@ -643,6 +644,28 @@ function resizeGrip() {
   return Math.abs(mouse.x - (b.x + b.w)) < 3.5 && Math.abs(mouse.y - (b.y + b.h)) < 3.5 ? b : null;
 }
 
+/** The block pin under the pointer; in a larger selection the block moves with the rest instead. */
+function pinGrip() {
+  const hit = pinAt(currentSheet(), mouse.x, mouse.y);
+  return hit && !(state.selection.size > 1 && state.selection.has(hit.block.id)) ? hit : null;
+}
+
+const pinCursor = (pin) => (!pin ? 'default' : pin.side === 'top' || pin.side === 'bottom' ? 'ew-resize' : 'ns-resize');
+
+function movePin(e) {
+  if (!drag.grab) {
+    if (Math.hypot(mouse.x - drag.x0, mouse.y - drag.y0) * view().k < 4) return;
+    beginGesture();
+    drag.grab = grabPin(currentSheet(), drag.block, drag.pin, connectionPoints(currentSheet()));
+  }
+  // The nearest place where the wiring stays as it is, if there is one close to the pointer.
+  const now = drag.pin.pos;
+  for (const pos of placesFor(drag.block, drag.pin, mouse.x, mouse.y, e.altKey ? 5 : 10).slice(0, 3)) {
+    if (pos === now || dragPin(drag.grab, pos)) break;
+  }
+  if (drag.pin.pos !== now) touch();
+}
+
 function onPointerDown(e) {
   canvas.focus();
   updateMouse(e);
@@ -674,6 +697,12 @@ function onPointerDown(e) {
     drag = { type: 'resize', id: grip.id };
     return;
   }
+  const pin = e.shiftKey || e.metaKey || e.ctrlKey ? null : pinGrip();
+  if (pin) {
+    select([pin.block.id]);
+    drag = { type: 'pin', ...pin, x0: mouse.x, y0: mouse.y, grab: null };
+    return;
+  }
   const id = hitTest(mouse.x, mouse.y);
   if (id) {
     if (e.shiftKey || e.metaKey || e.ctrlKey) select([id], { toggle: true });
@@ -689,7 +718,7 @@ function onPointerMove(e) {
   emit('pointer', mouse);
   if (!drag) {
     toolPointer('move', at(e));
-    if (state.tool === 'select') canvas.style.cursor = resizeGrip() ? 'nwse-resize' : spaceDown ? 'grab' : 'default';
+    if (state.tool === 'select') canvas.style.cursor = spaceDown ? 'grab' : resizeGrip() ? 'nwse-resize' : pinCursor(pinGrip()?.pin);
     if (state.tool !== 'select' || draft) requestDraw();
     return;
   }
@@ -715,6 +744,8 @@ function onPointerMove(e) {
   } else if (drag.type === 'block') {
     drag.box = G.boxOf(drag.x0, drag.y0, G.snap(mouse.x, 10), G.snap(mouse.y, 10));
     requestDraw();
+  } else if (drag.type === 'pin') {
+    movePin(e);
   } else if (drag.type === 'resize') {
     const b = find(drag.id)?.item;
     if (!b) return;
@@ -773,6 +804,8 @@ function onPointerUp(e) {
   } else if (d.type === 'block') {
     requestDraw();
     void finishBlock(d.box);
+  } else if (d.type === 'pin') {
+    if (d.grab) (d.pin.pos === d.grab.start ? cancelGesture : endGesture)();
   } else if (d.type === 'resize') {
     endGesture();
   }

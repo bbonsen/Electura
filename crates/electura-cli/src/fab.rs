@@ -19,7 +19,7 @@ pub const VERBS: &[Verb] = &[Verb {
 }];
 
 /// The time as `2026-12-30T11:00:00+00:00`.
-fn now() -> Option<String> {
+pub(crate) fn now() -> Option<String> {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let (mut day, time) = (secs / 86_400, secs % 86_400);
     let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));

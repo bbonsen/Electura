@@ -31,6 +31,7 @@ mod modules;
 mod passives;
 mod power_symbols;
 
+pub use power_symbols::supplied_flag;
 pub use builder::{box_symbol, BoxPin, BoxSpec, BOX_PIN_LENGTH};
 use electura_core::Symbol;
 
