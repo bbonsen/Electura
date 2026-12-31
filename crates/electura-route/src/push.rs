@@ -9,7 +9,7 @@ use crate::figure::*;
 use crate::path::Way;
 use crate::world::*;
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Nothing gave way.
 #[derive(Debug, Default)]
@@ -32,7 +32,7 @@ pub struct Push<'a> {
     roots: HashMap<Id, Id>,
     waited: HashMap<Id, usize>,
     /// What each thing that was changed touched before.
-    touched: HashMap<Id, Vec<Id>>,
+    touched: BTreeMap<Id, Vec<Id>>,
     /// The shape of each track before anything pushed it. One that has to look for a way twice
     /// starts from there again.
     shapes: HashMap<Id, Vec<P>>,
@@ -53,7 +53,7 @@ impl<'a> Push<'a> {
             dirty: HashSet::new(),
             roots: HashMap::new(),
             waited: HashMap::new(),
-            touched: HashMap::new(),
+            touched: BTreeMap::new(),
             shapes: HashMap::new(),
             queue: VecDeque::new(),
         }
