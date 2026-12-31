@@ -1,6 +1,8 @@
 [
   { "host": "easyeda.com", "for": "symbols and footprints of LCSC parts" },
   { "host": "jlcsearch.tscircuit.com", "for": "search for LCSC parts" },
+  { "host": "api.mouser.com", "for": "part search at Mouser, with the user's own key" },
+  { "host": "api.digikey.com", "for": "part search at Digi-Key, with the user's own key" },
   { "host": "api.anthropic.com", "for": "assistant, when the user has chosen Anthropic" },
   { "host": "api.openai.com", "for": "assistant, when the user has chosen OpenAI" },
   { "host": "openrouter.ai", "for": "assistant, when the user has chosen OpenRouter" }

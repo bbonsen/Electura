@@ -876,6 +876,7 @@ dependencies = [
 name = "electura-app"
 version = "0.1.0"
 dependencies = [
+ "electura-parts",
  "keyring",
  "serde",
  "serde_json",

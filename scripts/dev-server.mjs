@@ -43,8 +43,42 @@ async function proxy(target, res) {
   }
 }
 
+/** Headers a request to a service may have; the rest is refused. */
+const HEADERS = new Set(['accept', 'content-type', 'authorization', 'x-digikey-client-id', 'x-digikey-locale-site', 'x-digikey-locale-language', 'x-digikey-locale-currency']);
+
+/**
+ * Pass on a request with the user's key in it, given as JSON { url, method, headers, body }. The key is
+ * in the body and not in this server's address, and nothing here writes it down: not even an error
+ * message repeats what was asked. Only a page of this server can send application/json here; a browser
+ * asks for permission before it does so for another one, and does not get it.
+ */
+async function pass(req, res) {
+  const refuse = (status, text) => res.writeHead(status, { 'content-type': 'text/plain' }).end(text);
+  if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return refuse(415, 'Send JSON');
+  let text = '';
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 1e6) return refuse(413, 'Too much');
+  }
+  let asked;
+  try { asked = JSON.parse(text); } catch { return refuse(400, 'Not JSON'); }
+  const url = allowed(asked?.url);
+  if (!url) return refuse(403, 'Host not allowed');
+  const headers = Object.entries(asked.headers || {});
+  if (!['GET', 'POST'].includes(asked.method) || headers.some(([name]) => !HEADERS.has(name.toLowerCase()))) return refuse(403, 'Request not allowed');
+  try {
+    const upstream = await fetch(url, { method: asked.method, headers: { ...Object.fromEntries(headers), 'user-agent': 'Electura' }, body: asked.body ?? undefined, redirect: 'error', signal: AbortSignal.timeout(30000) });
+    const body = Buffer.from(await upstream.arrayBuffer());
+    const wait = upstream.headers.get('retry-after');
+    res.writeHead(upstream.status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(wait ? { 'retry-after': wait } : {}) }).end(body);
+  } catch {
+    refuse(502, `${url.hostname} cannot be reached`);
+  }
+}
+
 export const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/proxy' && req.method === 'POST') return pass(req, res);
   if (url.pathname === '/proxy') return proxy(url.searchParams.get('url') || '', res);
   // The folders as they are now, so that a new feature shows up on the next reload.
   if (url.pathname === '/core/features.json') {

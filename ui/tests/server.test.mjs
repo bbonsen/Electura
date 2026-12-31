@@ -23,6 +23,15 @@ test('the server serves the interface and nothing outside it, and lists the feat
     assert.deepEqual(await (await at('/core/features.json')).json(), features());
     assert.equal((await at('/%2e%2e/package.json')).status === 200, false);
     assert.equal((await at('/proxy?url=' + encodeURIComponent('https://example.org/'))).status, 403);
+    const post = async (body, type = 'application/json') => {
+      const res = await at('/proxy', { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
+      return [res.status, await res.text()];
+    };
+    const mouser = 'https://api.mouser.com/api/v1/search/keyword?apiKey=made-up';
+    assert.deepEqual(await post({ url: 'https://example.org/', method: 'GET' }), [403, 'Host not allowed']);
+    assert.deepEqual(await post({ url: mouser, method: 'DELETE' }), [403, 'Request not allowed']);
+    assert.deepEqual(await post({ url: mouser, method: 'POST', headers: { cookie: 'x' } }), [403, 'Request not allowed']);
+    assert.equal((await post({ url: mouser, method: 'POST' }, 'text/plain'))[0], 415, 'what a page elsewhere could send without asking');
   } finally {
     server.close();
   }
