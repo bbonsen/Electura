@@ -24,7 +24,7 @@ fn commands_of_earlier_versions_are_still_there() {
         "export.kicadPcb", "import.kicadPcb", "board.pads", "footprint.generate", "footprint.catalog", "footprint.suggest", "footprint.wizard",
         "footprint.check", "symbol.check", "bus.members", "export.bomCsv", "export.kicadNetlist", "export.kicadSchematic", "export.kicadSymbols",
         "import.kicadSymbols", "import.kicadSchematic", "import.kicadFootprint", "export.kicadFootprint", "import.easyeda", "lcsc.componentUrl",
-        "lcsc.searchUrl", "lcsc.parseSearch", "board.pour", "job.start", "job.step", "job.cancel", "proposal.between", "proposal.apply",
+        "lcsc.searchUrl", "lcsc.parseSearch", "board.pour", "board.renumber", "job.start", "job.step", "job.cancel", "proposal.between", "proposal.apply",
     ];
     for name in known {
         assert!(commands().any(|c| c.name == name), "{name} is gone");
@@ -105,12 +105,36 @@ fn a_proposal_goes_through_the_surface() {
 #[test]
 fn zones_are_poured_through_the_surface() {
     let mut project = call("board.sync", &json!({ "project": example() })).unwrap()["project"].clone();
-    let square = json!([[0.0, 0.0], [5.0, 0.0], [5.0, 5.0], [0.0, 5.0]]);
-    project["board"]["zones"] = json!([{ "id": "z1", "net": "GND", "layer": 1, "outline": square }]);
-    assert_eq!(
-        call("board.pour", &json!({ "project": project })).unwrap(),
-        json!([{ "zone": "z1", "net": "GND", "layer": 1, "areas": [{ "outline": square }] }])
-    );
+    // Without a net there is nothing the copper would have to reach.
+    let square = json!([[10.0, 10.0], [15.0, 10.0], [15.0, 15.0], [10.0, 15.0]]);
+    project["board"]["zones"] = json!([{ "id": "z1", "net": "", "layer": 1, "outline": square }]);
+    let poured = call("board.pour", &json!({ "project": project })).unwrap();
+    assert_eq!((&poured[0]["zone"], &poured[0]["net"], &poured[0]["layer"]), (&json!("z1"), &json!(""), &json!(1)));
+    let areas = poured[0]["areas"].as_array().unwrap();
+    assert!(areas.len() == 1 && areas[0]["outline"].as_array().unwrap().len() >= 4 && areas[0].get("holes").is_none(), "{poured}");
+    // The check computes the copper anyway and gives it along when asked.
+    let report = call("board.drc", &json!({ "project": project, "copper": true })).unwrap();
+    assert_eq!(report["copper"], poured);
+    assert!(call("board.drc", &json!({ "project": project })).unwrap().get("copper").is_none());
+}
+
+#[test]
+fn renumbering_is_a_proposal_of_one_change() {
+    let mut project = call("board.sync", &json!({ "project": example() })).unwrap()["project"].clone();
+    // The components in a row, the last one first.
+    let count = project["board"]["components"].as_array().unwrap().len();
+    for (i, c) in project["board"]["components"].as_array_mut().unwrap().iter_mut().enumerate() {
+        c["x"] = json!(5.0 * (count - i) as f64);
+        c["y"] = json!(10.0);
+    }
+    let p = call("board.renumber", &json!({ "project": project })).unwrap();
+    assert_eq!(p["changes"].as_array().unwrap().len(), 1);
+    let got = call("proposal.apply", &json!({ "project": project, "proposal": p, "base": project })).unwrap()["project"].clone();
+    // The schematic says the same as the board, and doing it again changes nothing.
+    let report = call("board.sync", &json!({ "project": got })).unwrap()["report"].clone();
+    assert!(["added", "removed", "changed"].iter().all(|k| report[k] == json!([])), "{report}");
+    let again = call("board.renumber", &json!({ "project": got })).unwrap();
+    assert_eq!(again["changes"], json!([]));
 }
 
 /// The example with its board, a second layout twice as thin and further to the right, and a

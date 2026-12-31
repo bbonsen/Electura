@@ -7,6 +7,7 @@ pub mod annotate;
 pub mod board;
 pub mod bom;
 pub mod bus;
+pub mod clip;
 pub mod config;
 pub mod connectivity;
 pub mod drc;
@@ -19,6 +20,7 @@ pub mod model;
 pub mod netlist;
 pub mod pour;
 pub mod proposal;
+pub mod renumber;
 pub mod sexpr;
 
 pub use model::*;

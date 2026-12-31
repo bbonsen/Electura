@@ -93,6 +93,18 @@ pub struct PlacedPad {
 }
 
 impl PlacedPad {
+    /// The drilled hole or slot, if the pad has one.
+    pub fn hole(&self) -> Option<Shape> {
+        let drill = self.drill.filter(|d| *d > 0.0 && self.kind != PadKind::Smd)?;
+        let reach = self.slot.map_or(0.0, |s| (s - drill) / 2.0);
+        if reach <= 1e-9 {
+            return Some(Shape::circle(self.x, self.y, drill / 2.0));
+        }
+        // A slot runs along the longer side of the pad.
+        let (dx, dy) = if self.h > self.w { rotate(0.0, reach, self.rot) } else { rotate(reach, 0.0, self.rot) };
+        Some(Shape::capsule([self.x - dx, self.y - dy], [self.x + dx, self.y + dy], drill / 2.0))
+    }
+
     /// The copper of the pad as convex shapes: one for the simple pad shapes, as many as it takes
     /// for a polygon pad.
     pub fn outlines(&self) -> Vec<Shape> {
@@ -369,6 +381,16 @@ fn graphic_box(g: &Graphic, b: &mut [f64; 4]) {
     }
 }
 
+impl Drawing {
+    /// Line width, or the thickness of the strokes of a text, which goes with its size.
+    pub fn line_width(&self) -> f64 {
+        self.width.unwrap_or_else(|| match &self.shape {
+            Graphic::Text { size, .. } => (size * 0.15 * 1000.0).round() / 1000.0,
+            _ => FootprintGraphic::default_width(self.layer.split('-').next().unwrap_or("")),
+        })
+    }
+}
+
 /// Extent of a footprint in its own coordinates, `[x1, y1, x2, y2]`: its courtyard when it has
 /// one, else its pads and body drawing. `None` for an empty footprint.
 pub fn footprint_box(fp: &Footprint) -> Option<[f64; 4]> {
@@ -389,7 +411,19 @@ pub fn footprint_box(fp: &Footprint) -> Option<[f64; 4]> {
     b[0].is_finite().then_some(b)
 }
 
-/// The area a placed component occupies, as an axis-aligned box in board coordinates.
+/// The area a placed component occupies: the corners of its [`footprint_box`] on the board, turned
+/// with the component.
+pub fn component_outline(comp: &BoardComponent, fp: &Footprint) -> Option<[[f64; 2]; 4]> {
+    let f = footprint_box(fp)?;
+    let at = |x: f64, y: f64| {
+        let (bx, by) = comp.transform(x, y);
+        [bx, by]
+    };
+    Some([at(f[0], f[1]), at(f[2], f[1]), at(f[2], f[3]), at(f[0], f[3])])
+}
+
+/// The axis-aligned box around [`component_outline`], for finding and arranging components. Whether
+/// two of them are too close is a question for the outline.
 pub fn component_box(comp: &BoardComponent, fp: &Footprint) -> Option<[f64; 4]> {
     let f = footprint_box(fp)?;
     let mut b = EMPTY_BOX;
@@ -493,6 +527,10 @@ pub struct SyncReport {
 /// that are gone, follow footprint changes and renumbering. Placement, tracks and locks of
 /// components that stay are kept. A board is created when the project has none.
 ///
+/// Components that do not come from the schematic ([`BoardComponent::free`]) stay as they are. When
+/// the schematic takes the reference of one, that one gets another number. Nets that are named after
+/// a pin change their name with the reference; tracks, vias, zones and rules follow.
+///
 /// `resolve` supplies footprints that are not in the project yet (the generated standard
 /// packages); footprints it returns are added to the project.
 pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) -> SyncReport {
@@ -528,11 +566,12 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
     }
 
     // Match existing components: by the schematic part first, so renumbering keeps the place.
-    let mut old: Vec<Option<BoardComponent>> = std::mem::take(&mut board.components).into_iter().map(Some).collect();
+    let old: Vec<Option<BoardComponent>> = std::mem::take(&mut board.components).into_iter().map(Some).collect();
     let mut kept: Vec<BoardComponent> = Vec::new();
     let mut fresh: Vec<&crate::netlist::Component> = Vec::new();
     let mut matched: Vec<(usize, &crate::netlist::Component)> = Vec::new();
     let mut claimed = BTreeSet::new();
+    let mut renamed: BTreeMap<String, String> = BTreeMap::new();
     for c in &wanted {
         let keys = c.sources();
         let by_source = old.iter().position(|o| o.as_ref().is_some_and(|o| !o.source.is_empty() && keys.contains(&o.source)));
@@ -546,7 +585,7 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
         if by_source.contains(c.reference.as_str()) {
             continue;
         }
-        let by_ref = old.iter().enumerate().position(|(i, o)| !claimed.contains(&i) && o.as_ref().is_some_and(|o| o.reference == c.reference));
+        let by_ref = old.iter().enumerate().position(|(i, o)| !claimed.contains(&i) && o.as_ref().is_some_and(|o| !o.free && o.reference == c.reference));
         match by_ref {
             Some(i) => {
                 claimed.insert(i);
@@ -555,20 +594,43 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
             None => fresh.push(c),
         }
     }
-    matched.sort_by_key(|(i, _)| *i);
-    for (i, c) in matched {
-        let mut comp = old[i].take().expect("claimed once");
-        let name = c.footprint.trim();
-        if comp.reference != c.reference || comp.footprint != name {
-            report.changed.push(c.reference.clone());
+    let mut taken: BTreeSet<String> = netlist.components.iter().map(|c| c.reference.clone()).collect();
+    taken.extend(old.iter().flatten().filter(|o| o.free).map(|o| o.reference.clone()));
+    let mut matched: BTreeMap<usize, &crate::netlist::Component> = matched.into_iter().collect();
+    for (i, comp) in old.into_iter().enumerate() {
+        let Some(mut comp) = comp else { continue };
+        if let Some(c) = matched.remove(&i) {
+            let name = c.footprint.trim();
+            if comp.reference != c.reference || comp.footprint != name {
+                report.changed.push(c.reference.clone());
+            }
+            if comp.reference != c.reference {
+                renamed.insert(comp.reference.clone(), c.reference.clone());
+            }
+            comp.reference = c.reference.clone();
+            comp.footprint = name.to_string();
+            comp.source = c.sources().into_iter().next().unwrap_or_default();
+            comp.free = false;
+            kept.push(comp);
+        } else if comp.free {
+            if netlist.components.iter().any(|c| c.reference == comp.reference) {
+                comp.reference = free_reference(&comp.reference, &taken);
+                taken.insert(comp.reference.clone());
+                report.changed.push(comp.reference.clone());
+            }
+            if let (false, Some(mut fp)) = (project.footprints.contains_key(&comp.footprint), resolve(&comp.footprint)) {
+                fp.id = comp.footprint.clone();
+                project.footprints.insert(comp.footprint.clone(), fp);
+            }
+            kept.push(comp);
+        } else {
+            report.removed.push(comp.reference);
         }
-        comp.reference = c.reference.clone();
-        comp.footprint = name.to_string();
-        comp.source = c.sources().into_iter().next().unwrap_or_default();
-        kept.push(comp);
     }
-    report.removed = old.into_iter().flatten().map(|o| o.reference).collect();
     board.components = kept;
+    if !renamed.is_empty() {
+        follow_nets(&mut board, &netlist, &renamed);
+    }
 
     // A first outline, roomy enough for the parts, so there is something to place them in.
     fresh.sort_by(|a, b| natural_cmp(&a.reference, &b.reference));
@@ -621,6 +683,44 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
 
     project.board = Some(board);
     report
+}
+
+/// The first reference with the letters of `reference` that is not taken.
+pub fn free_reference(reference: &str, taken: &BTreeSet<String>) -> String {
+    let (prefix, _) = crate::annotate::split_ref(reference);
+    let prefix = if prefix.is_empty() { "H" } else { prefix };
+    (1..).map(|n| format!("{prefix}{n}")).find(|r| !taken.contains(r)).unwrap_or_default()
+}
+
+/// Give the copper and the rules of a board the names its nets have after components were
+/// renumbered: a net without a label is called after one of its pins, `Net-(R1-2)`. `renamed` maps
+/// the old references to the new ones.
+pub(crate) fn follow_nets(board: &mut Board, netlist: &Netlist, renamed: &BTreeMap<String, String>) {
+    let nets = pad_nets(netlist);
+    let known: BTreeSet<&str> = netlist.nets.iter().map(|n| n.name.as_str()).collect();
+    let follow = |name: &mut String| {
+        let Some(pin) = name.strip_prefix("Net-(").or_else(|| name.strip_prefix("unconnected-(")).and_then(|r| r.strip_suffix(')')) else { return };
+        // A reference may hold a dash itself, a pin number too.
+        for (i, _) in pin.match_indices('-') {
+            let (reference, number) = (&pin[..i], &pin[i + 1..]);
+            let now = match renamed.get(reference) {
+                Some(r) => r,
+                // The pin the net was called after has kept its name, but is no longer the first.
+                None if !known.contains(name.as_str()) => reference,
+                None => continue,
+            };
+            if let Some(net) = nets.get(&(now.to_string(), number.to_string())) {
+                *name = net.clone();
+                return;
+            }
+        }
+    };
+    board.tracks.iter_mut().for_each(|t| follow(&mut t.net));
+    board.vias.iter_mut().for_each(|v| follow(&mut v.net));
+    board.zones.iter_mut().for_each(|z| follow(&mut z.net));
+    board.rules.classes.values_mut().flat_map(|c| &mut c.nets).for_each(follow);
+    board.rules.pairs.iter_mut().flat_map(|p| &mut p.nets).for_each(follow);
+    board.rules.lengths.iter_mut().flat_map(|l| &mut l.nets).for_each(follow);
 }
 
 #[cfg(test)]

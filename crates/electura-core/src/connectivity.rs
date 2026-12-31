@@ -1,9 +1,8 @@
 //! Copper connectivity of the board and the ratsnest of what is still unrouted.
 //!
 //! Copper items (pads, track segments, vias) of one net are connected when they share a copper
-//! layer and touch. A zone is one conductor on its layer: until zones are poured for real, every
-//! item of the zone's net on that layer that lies at least partly inside the zone outline counts
-//! as connected to it.
+//! layer and touch. So does the copper that zones really get ([`crate::pour`]): a zone that is cut
+//! in two by a track is two conductors, and a pad without a thermal bridge is not connected to it.
 //!
 //! The pads of a net fall into islands of connected copper. A net is routed when it has one
 //! island; otherwise the ratsnest holds the shortest set of airwires that would join them.
@@ -12,10 +11,11 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::board::{copper_items, CopperItem, Owner, Shape};
-use crate::geom::{box_gap, clearance, overlaps_polygon, points_box, segment_closest, Grid};
-use crate::model::*;
+use crate::board::{copper_items, placed_pads, CopperItem, Owner};
+use crate::geom::{box_gap, clearance, segment_closest, Grid};
+use crate::model::Project;
 use crate::netlist::{natural_cmp, Netlist};
+use crate::pour::{pour_with, Poured};
 
 /// Copper closer than this (1 nm) touches.
 pub const TOUCH: f64 = 1e-6;
@@ -61,11 +61,14 @@ pub struct Ratsnest {
 
 /// The ratsnest of the project's board; empty when there is no board.
 pub fn ratsnest(project: &Project, netlist: &Netlist) -> Ratsnest {
-    let Some(board) = &project.board else { return Ratsnest::default() };
+    if project.board.is_none() {
+        return Ratsnest::default();
+    }
     let items = copper_items(project, netlist);
     let boxes: Vec<[f64; 4]> = items.iter().map(|i| i.shape.bbox()).collect();
     let pairs = Grid::new(&boxes, TOUCH).pairs();
-    solve(board, &items, &pairs).0
+    let poured = pour_with(project, &items, &placed_pads(project, netlist));
+    solve(&items, &pairs, &poured).0
 }
 
 struct Uf(Vec<u32>);
@@ -114,8 +117,9 @@ fn link_layers(a: &CopperItem, b: &CopperItem) -> (usize, usize) {
 
 /// The ratsnest for `items` (as [`copper_items`] gives them), and for every airwire the editor
 /// ids of the two items it joins. `pairs` are the index pairs `(i, j)`, `i < j`, of all items
-/// whose bounding boxes touch; pairs that are further apart may be in the list as well.
-pub(crate) fn solve(board: &Board, items: &[CopperItem], pairs: &[(usize, usize)]) -> (Ratsnest, Vec<[String; 2]>) {
+/// whose bounding boxes touch; pairs that are further apart may be in the list as well. `poured` is
+/// the copper of the zones for these items.
+pub(crate) fn solve(items: &[CopperItem], pairs: &[(usize, usize)], poured: &Poured) -> (Ratsnest, Vec<[String; 2]>) {
     // Nets by number, in name order; items without a net take no part.
     let mut names: Vec<&str> = items.iter().map(|i| i.net.as_str()).filter(|n| !n.is_empty()).collect();
     names.sort_by(|a, b| natural_cmp(a, b));
@@ -129,8 +133,14 @@ pub(crate) fn solve(board: &Board, items: &[CopperItem], pairs: &[(usize, usize)
         }
     }
 
-    // Join what touches. Zones come after the items in the numbering.
-    let mut uf = Uf((0..(items.len() + board.zones.len()) as u32).collect());
+    // Join what touches. The pieces of copper of the zones come after the items in the numbering.
+    let mut first = Vec::with_capacity(poured.fills.len());
+    let mut count = items.len();
+    for fill in &poured.fills {
+        first.push(count);
+        count += fill.pieces.len();
+    }
+    let mut uf = Uf((0..count as u32).collect());
     for &(i, j) in pairs {
         if net_of[i].is_some() && net_of[i] == net_of[j] && items[i].shares_layer(&items[j]) && clearance(&items[i].shape, &items[j].shape) <= TOUCH {
             uf.union(i, j);
@@ -142,29 +152,13 @@ pub(crate) fn solve(board: &Board, items: &[CopperItem], pairs: &[(usize, usize)
             uf.union(i - 1, i);
         }
     }
-    let zone_boxes: Vec<[f64; 4]> = board.zones.iter().map(|z| points_box(&z.outline)).collect();
-    for (k, zone) in board.zones.iter().enumerate() {
-        if zone.outline.len() < 3 || zone.net.is_empty() {
-            continue;
+    for (k, fill) in poured.fills.iter().enumerate() {
+        for (piece, touches) in fill.touches.iter().enumerate() {
+            touches.iter().for_each(|&i| uf.union(i, first[k] + piece));
         }
-        if let Some(&net) = index.get(zone.net.as_str()) {
-            for &i in &by_net[net] {
-                let item = &items[i];
-                if item.on_layer(zone.layer) && box_gap(&item.shape.bbox(), &zone_boxes[k]) <= 0.0 && overlaps_polygon(&item.shape, &zone.outline) {
-                    uf.union(i, items.len() + k);
-                }
-            }
-        }
-        // Zones of one net that overlap on a layer are one conductor.
-        for (m, other) in board.zones.iter().enumerate().skip(k + 1) {
-            if other.net == zone.net
-                && other.layer == zone.layer
-                && box_gap(&zone_boxes[k], &zone_boxes[m]) <= 0.0
-                && overlaps_polygon(&Shape { pts: zone.outline.clone(), r: 0.0 }, &other.outline)
-            {
-                uf.union(items.len() + k, items.len() + m);
-            }
-        }
+    }
+    for [a, b] in &poured.joined {
+        uf.union(first[a[0]] + a[1], first[b[0]] + b[1]);
     }
 
     let mut found: Vec<(Airwire, [String; 2])> = Vec::new();

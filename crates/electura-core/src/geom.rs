@@ -138,7 +138,7 @@ fn edges(pts: &[P]) -> impl Iterator<Item = (P, P)> + '_ {
 /// Distance between two figures (point, segment or filled simple polygon, see [`edges`]) and a
 /// closest pair of points. 0 when they touch, cross, or one lies inside the other; the points
 /// then coincide somewhere in the overlap.
-fn figure_gap(a: &[P], b: &[P]) -> (f64, P, P) {
+pub(crate) fn figure_gap(a: &[P], b: &[P]) -> (f64, P, P) {
     if a.is_empty() || b.is_empty() {
         return (f64::INFINITY, [0.0, 0.0], [0.0, 0.0]);
     }
@@ -372,6 +372,12 @@ pub fn clearance(a: &Shape, b: &Shape) -> f64 {
     } else {
         -(penetration(&a.pts, &b.pts) + ra + rb)
     }
+}
+
+/// Distance from a point to the outline of a shape, negative inside it (where it says no more than
+/// that the point is inside).
+pub fn point_shape_distance(p: [f64; 2], shape: &Shape) -> f64 {
+    figure_gap(&[p], &shape.pts).0 - shape.r.max(0.0)
 }
 
 /// The two closest points (one on each outline), for placing a marker.

@@ -800,6 +800,8 @@ fn nets_the_schematic_does_not_have() {
     d.track("IN", 0, 0.25, &[[19.2, 20.0], [19.2, 25.0]]);
     d.via("IN", 19.2, 25.0);
     d.zone("OUT", 1, &[[40.0, 40.0], [70.0, 40.0], [70.0, 60.0], [40.0, 60.0]]);
+    d.via("OUT", 45.0, 45.0);
+    d.track("OUT", 0, 0.25, &[[30.8, 20.0], [45.0, 45.0]]);
     assert!(d.drc().issues.is_empty(), "{:#?}", d.drc().issues);
 }
 
@@ -826,7 +828,7 @@ fn track_ends_that_reach_nothing() {
     d.zone("MID", 0, &[[22.0, 28.0], [28.0, 28.0], [28.0, 32.0], [22.0, 32.0]]);
     assert!(d.drc().issues.is_empty(), "{:#?}", d.drc().issues);
     d.board().zones[0].layer = 1;
-    assert_eq!(codes(&d.drc()), ["track-dangling"]);
+    assert_eq!(codes(&d.drc()), ["track-dangling", "zone-empty"]);
     d.board().zones.clear();
     // Ending on another track, or on a pad.
     let other = d.track("MID", 0, 0.25, &[[25.0, 30.0], [35.0, 30.0]]);

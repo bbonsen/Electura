@@ -6,6 +6,7 @@ import { state, on, emit, mutate, inGesture, selectBoard } from '../store.js';
 import { nextFrame } from '../frame.js';
 import * as lib from '../library.js';
 import { toast, fail } from '../ui.js';
+import { showProposal } from '../proposal/index.js';
 import * as M from './model.js';
 import { fitBoard } from './editor.js';
 
@@ -45,7 +46,7 @@ export function runBoardCheck() {
     const r = res.report;
     pcb.sync = r;
     pcb.pending = !state.project.board || r.added.length || r.removed.length || r.changed.length ? r : null;
-    pcb.report = state.project.board ? call('board.drc', { project: state.project }) : null;
+    pcb.report = state.project.board ? call('board.drc', { project: state.project, copper: true }) : null;
   } catch (err) {
     console.error(err);
     pcb.report = null;
@@ -182,6 +183,53 @@ export function assignFootprint(refs, name) {
   }
 }
 
+// ---- components that are not in the schematic ----------------------------------------------------------
+
+/** Mounting holes are H1, H2, ..., logos and the like G1, G2, ... */
+const prefixFor = (fp) => ((fp.pads || []).some((p) => p.drill) ? 'H' : 'G');
+
+/** Put a footprint on the board that has no part in the schematic: a mounting hole, a logo. */
+export function placeFree(name, { x, y, rot = 0, side = 'top' }) {
+  const fp = footprintByName(name);
+  if (!fp) return fail(new Error(`The footprint ${name} could not be found.`));
+  const ref = M.freeReference(prefixFor(fp));
+  mutate((p) => {
+    p.footprints[name] ||= JSON.parse(JSON.stringify({ ...fp, id: name }));
+    p.board.components.push({ ref, footprint: name, x, y, rot, side, free: true });
+  });
+  return ref;
+}
+
+/** Another footprint for a component that is only on the board. */
+export function changeFreeFootprint(ref, name) {
+  const fp = footprintByName(name);
+  if (!fp) return fail(new Error(`The footprint ${name} could not be found.`));
+  mutate((p) => {
+    p.footprints[name] ||= JSON.parse(JSON.stringify({ ...fp, id: name }));
+    const c = p.board.components.find((x) => x.ref === ref);
+    if (c) c.footprint = name;
+  });
+}
+
+/** Give a component that is only on the board another name, if that is free. */
+export function renameFree(ref, to) {
+  if (!to || to === ref) return;
+  if (state.project.board.components.some((c) => c.ref === to) || M.schematicComponent(to)) return toast(`${to} is taken.`);
+  mutate((p) => { p.board.components.find((c) => c.ref === ref).ref = to; });
+  selectBoard(['c:' + to]);
+}
+
+// ---- numbering -----------------------------------------------------------------------------------------
+
+/** Propose new numbers for the parts, in the order in which they lie on the board. */
+export function renumberByPlace() {
+  if (!state.project.board) return toast('There is no board yet. Switch to Board and create it first.');
+  const r = syncedProject().report;
+  if (r.added.length || r.removed.length || r.changed.length) return toast('Update the board from the schematic first, so that both have the same parts.');
+  const base = state.project;
+  return showProposal(call('board.renumber', { project: base }), { base });
+}
+
 // ---- board set-up ------------------------------------------------------------------------------------
 
 /** Replace the outline by a rectangle of this size, keeping its top-left corner. */
@@ -200,8 +248,9 @@ export function setLayerCount(n) {
   const b = M.board();
   const old = M.bottomLayer(b);
   if (!b || n - 1 === old) return;
-  if (n - 1 < old && b.tracks.some((t) => t.layer > 0 && t.layer < old && t.layer >= n - 1)) {
-    return toast('Some tracks are on inner layers that would disappear. Move or delete them first.');
+  const lost = (l) => l > 0 && l < old && l >= n - 1;
+  if ([...b.tracks, ...(b.zones || [])].some((t) => lost(t.layer))) {
+    return toast('Some tracks or zones are on inner layers that would disappear. Move or delete them first.');
   }
   mutate((p) => {
     const copper = [{ name: 'Top', thicknessUm: p.board.stackup?.copper?.[0]?.thicknessUm ?? 35 }];
@@ -211,6 +260,13 @@ export function setLayerCount(n) {
     const map = (l) => (l === old ? n - 1 : l);
     for (const t of p.board.tracks) t.layer = map(t.layer);
     for (const z of p.board.zones || []) z.layer = map(z.layer);
+    for (const k of p.board.keepouts || []) {
+      if (!k.layers?.length) continue;
+      const left = k.layers.filter((l) => !lost(l)).map(map);
+      // None means every layer, so one that was only on layers that are gone goes too.
+      if (left.length) k.layers = left; else k.gone = true;
+    }
+    if (p.board.keepouts) p.board.keepouts = p.board.keepouts.filter((k) => !k.gone);
     for (const v of p.board.vias) { v.from = map(v.from); v.to = map(v.to); }
   });
   state.pcb.layer = Math.min(state.pcb.layer, n - 1);

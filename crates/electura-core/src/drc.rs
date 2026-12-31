@@ -13,12 +13,20 @@
 //! | `via-size` | error | via not larger than its drill |
 //! | `drill-size` | error | via or pad drill below the minimum |
 //! | `annular-ring` | error | copper ring around a drill too narrow |
-//! | `edge-clearance` | error | copper too close to the board edge, or outside it |
+//! | `edge-clearance` | error | copper too close to the board edge or a cut-out, or outside the board |
+//! | `cutout` | error | cut-out that crosses the board edge or another cut-out, or lies outside |
+//! | `hole-clearance` | error | two holes too close to each other (warning inside one footprint) |
+//! | `hole-copper` | error | copper too close to a hole it does not belong to (warning inside one footprint) |
+//! | `keepout` | error | track, via or component in an area that is kept free of it |
+//! | `silk-over-pad` | warning | silkscreen on, or too close to, a pad |
 //! | `outside-board` | error | component not fully on the board |
 //! | `no-outline` | warning | copper but no board outline |
 //! | `component-overlap` | error | two components on one side overlap |
 //! | `component-clearance` | warning | two components closer than the rule |
 //! | `unrouted` | error | a connection that is not routed yet |
+//! | `zone-empty` | warning | zone that gets no copper |
+//! | `zone-overlap` | warning | zones of different nets overlap and none has priority |
+//! | `thermal` | warning | pad joined to its zone by a single thermal bridge |
 //! | `net-unknown` | warning | track, via or zone on a net the schematic does not have |
 //! | `track-dangling` | warning | track end that connects to nothing |
 //! | `footprint-missing` | error | component whose footprint is not in the project |
@@ -26,16 +34,20 @@
 //! | `not-placed` | warning | schematic component that is not on the board |
 //! | `not-in-schematic` | warning | board component the schematic does not have |
 //! | `layer-unknown` | error | track, via or zone on a layer the stackup does not have |
+//!
+//! Zones are checked with the copper they really get, see [`crate::pour`]. Components that do not
+//! come from the schematic ([`BoardComponent::free`]) are not held against it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use crate::board::{bottom_layer, component_box, copper_items, placed_pads, rules_for, BoardIssue, CopperItem, Owner, PlacedPad, Shape};
+use crate::board::{bottom_layer, component_outline, copper_items, placed_pads, rules_for, BoardIssue, CopperItem, Owner, PlacedPad, Shape};
 use crate::connectivity::{self, Ratsnest, TOUCH};
-use crate::geom::{box_gap, centroid, clearance, closest_on_segment, closest_points, margin_inside, overlaps_polygon, point_in_polygon, Grid};
+use crate::geom::{box_gap, centroid, clearance, closest_on_segment, closest_points, convex_pieces, margin_inside, overlaps_polygon, point_in_polygon, points_box, segment_closest, Grid};
 use crate::model::*;
 use crate::netlist::{natural_cmp, Netlist, Severity};
+use crate::pour::{self, pour_with, Hole, Near, Poured, PouredZone};
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -58,7 +70,13 @@ pub fn check(project: &Project) -> DrcReport {
 
 /// [`check`] for a netlist that is already at hand.
 pub fn check_with(project: &Project, netlist: &Netlist) -> DrcReport {
-    let Some(board) = &project.board else { return DrcReport::default() };
+    check_and_pour(project, netlist).0
+}
+
+/// [`check_with`], and the copper of the zones, which the check needs anyway: what
+/// [`pour::pour`] would give, without computing it twice.
+pub fn check_and_pour(project: &Project, netlist: &Netlist) -> (DrcReport, Vec<PouredZone>) {
+    let Some(board) = &project.board else { return Default::default() };
     let mut out = Vec::new();
     let items = copper_items(project, netlist);
     let pads = placed_pads(project, netlist);
@@ -81,9 +99,17 @@ pub fn check_with(project: &Project, netlist: &Netlist) -> DrcReport {
     copper_gaps(board, &items, &boxes, &pairs, &entities, &lone, &mut out);
     board_edge(project, board, &items, &entities, &mut out);
     component_spacing(project, board, &mut out);
-    dangling_tracks(board, &items, &grid, &entities, &mut out);
+    let holes = pour::holes(board, &pads);
+    hole_spacing(rules, &holes, &mut out);
+    copper_at_holes(board, &items, &boxes, &entities, &holes, &mut out);
+    silk_on_pads(project, board, &pads, &mut out);
+    keepouts(project, board, &mut out);
+    let poured = pour_with(project, &items, &pads);
+    let near: Vec<Near> = poured.fills.iter().map(|f| Near::new(&f.pieces)).collect();
+    zones(board, &items, &boxes, &poured, &near, &mut out);
+    dangling_tracks(board, &items, &grid, &entities, &near, &mut out);
 
-    let (ratsnest, ends) = connectivity::solve(board, &items, &pairs);
+    let (ratsnest, ends) = connectivity::solve(&items, &pairs, &poured);
     for (wire, ids) in ratsnest.airwires.iter().zip(ends) {
         let mid = [(wire.from[0] + wire.to[0]) / 2.0, (wire.from[1] + wire.to[1]) / 2.0];
         out.push(issue(
@@ -105,12 +131,13 @@ pub fn check_with(project: &Project, netlist: &Netlist) -> DrcReport {
             .then_with(|| place(a.y).total_cmp(&place(b.y)))
             .then_with(|| natural_cmp(&a.message, &b.message))
     });
-    DrcReport {
+    let report = DrcReport {
         errors: out.iter().filter(|i| i.severity == Severity::Error).count(),
         warnings: out.iter().filter(|i| i.severity == Severity::Warning).count(),
         issues: out,
         ratsnest,
-    }
+    };
+    (report, poured.zones(project))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -210,7 +237,7 @@ fn schematic_match(project: &Project, board: &Board, netlist: &Netlist, out: &mu
                 vec![comp.reference.clone()],
             ));
         }
-        if !known.contains(comp.reference.as_str()) {
+        if !comp.free && !known.contains(comp.reference.as_str()) {
             out.push(issue(
                 Severity::Warning,
                 "not-in-schematic",
@@ -615,6 +642,7 @@ fn copper_gaps(
 
 fn board_edge(project: &Project, board: &Board, items: &[CopperItem], entities: &[usize], out: &mut Vec<BoardIssue>) {
     let outline = &board.outline;
+    cutouts(board, items, entities, out);
     if outline.len() < 3 {
         if !items.is_empty() {
             out.push(issue(
@@ -645,14 +673,14 @@ fn board_edge(project: &Project, board: &Board, items: &[CopperItem], entities: 
     // Components that are not fully on the board.
     let mut off_board: BTreeSet<&str> = BTreeSet::new();
     for comp in &board.components {
-        let Some(b) = project.footprints.get(&comp.footprint).and_then(|fp| component_box(comp, fp)) else { continue };
-        let area = Shape { pts: vec![[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], r: 0.0 };
+        let Some(corners) = project.footprints.get(&comp.footprint).and_then(|fp| component_outline(comp, fp)) else { continue };
+        let area = Shape { pts: corners.to_vec(), r: 0.0 };
         let margin = margin_inside(&area, outline);
         if margin >= -TOUCH {
             continue;
         }
         off_board.insert(comp.reference.as_str());
-        let centre = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        let centre = centroid(&corners);
         let (message, at) = if overlaps_polygon(&area, outline) {
             (format!("{} reaches {:.2} mm over the board edge. Move it fully onto the board.", comp.reference, -margin), on_outline(centre))
         } else {
@@ -710,6 +738,438 @@ fn board_edge(project: &Project, board: &Board, items: &[CopperItem], entities: 
     }
 }
 
+/// Cut-outs are part of the board edge: copper keeps the same distance from them.
+fn cutouts(board: &Board, items: &[CopperItem], entities: &[usize], out: &mut Vec<BoardIssue>) {
+    let rule = board.rules.edge_clearance.max(0.0);
+    let cuts: Vec<Shape> = board.cutouts.iter().filter(|c| c.len() >= 3).map(|c| Shape { pts: c.clone(), r: 0.0 }).collect();
+    for (k, cut) in cuts.iter().enumerate() {
+        let mut bad = |message: &str| out.push(issue(Severity::Error, "cutout", message.into(), Some(centroid(&cut.pts)), None, Vec::new()));
+        if board.outline.len() >= 3 && margin_inside(cut, &board.outline) < TOUCH {
+            bad(if overlaps_polygon(cut, &board.outline) {
+                "A cut-out reaches the board edge. Make it part of the outline, or move it inside."
+            } else {
+                "A cut-out lies outside the board outline. Move it onto the board or delete it."
+            });
+        }
+        if cuts[k + 1..].iter().any(|other| overlaps_polygon(cut, &other.pts)) {
+            bad("Two cut-outs overlap. Draw them as one, or move them apart.");
+        }
+        let b = cut.bbox();
+        let mut worst: BTreeMap<usize, (f64, usize)> = BTreeMap::new();
+        for (i, item) in items.iter().enumerate().filter(|(_, i)| box_gap(&i.shape.bbox(), &b) < rule.max(TOUCH)) {
+            let gap = clearance(&item.shape, cut);
+            if gap < rule - TOUCH || gap <= TOUCH {
+                let entry = worst.entry(entities[i]).or_insert((gap, i));
+                if gap < entry.0 - TOUCH {
+                    *entry = (gap, i);
+                }
+            }
+        }
+        for (gap, i) in worst.into_values() {
+            let item = &items[i];
+            let message = if gap > TOUCH {
+                let (g, r) = mm_pair(gap, rule);
+                format!("{} is {g} mm from a cut-out; the rule is {r} mm.", label(item, true))
+            } else {
+                format!("{} runs into a cut-out. Keep it {rule:.2} mm away.", label(item, true))
+            };
+            let at = closest_points(&item.shape, cut).1;
+            out.push(issue(Severity::Error, "edge-clearance", message, Some(at), Some(item.first_layer), vec![item.owner.item().to_string()]));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Holes
+
+/// How a message names a hole: `the hole of H1`, `R1 pad 2`, `a via on GND`.
+fn hole_label(hole: &Hole) -> String {
+    match &hole.owner {
+        Owner::Pad { reference, number } if number.is_empty() => format!("a hole of {reference}"),
+        Owner::Pad { reference, number } => format!("the hole of {reference} pad {number}"),
+        _ if hole.net.is_empty() => "the hole of a via".into(),
+        _ => format!("the hole of a via on {}", hole.net),
+    }
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+fn reference_of(owner: &Owner) -> Option<&str> {
+    match owner {
+        Owner::Pad { reference, .. } => Some(reference),
+        _ => None,
+    }
+}
+
+/// Findings inside one footprint: nobody can move its holes apart, so one warning per component, at
+/// the worst place.
+#[derive(Default)]
+struct PerFootprint<'a>(BTreeMap<&'a str, (f64, usize, BoardIssue)>);
+
+impl<'a> PerFootprint<'a> {
+    fn note(&mut self, reference: &'a str, value: f64, found: BoardIssue) {
+        match self.0.get_mut(reference) {
+            Some(e) => {
+                e.1 += 1;
+                if value < e.0 - TOUCH {
+                    (e.0, e.2) = (value, found);
+                }
+            }
+            None => drop(self.0.insert(reference, (value, 1, found))),
+        }
+    }
+
+    fn report(self, out: &mut Vec<BoardIssue>) {
+        for (_, count, mut found) in self.0.into_values() {
+            found.severity = Severity::Warning;
+            if count > 1 {
+                found.message += &format!(" The footprint has {} more place{} like it.", count - 1, if count == 2 { "" } else { "s" });
+            }
+            out.push(found);
+        }
+    }
+}
+
+fn hole_spacing(rules: &DesignRules, holes: &[Hole], out: &mut Vec<BoardIssue>) {
+    let rule = pour::hole_clearance(rules);
+    let boxes: Vec<[f64; 4]> = holes.iter().map(|h| h.shape.bbox()).collect();
+    let mut inside = PerFootprint::default();
+    for (i, j) in Grid::new(&boxes, rule / 2.0 + TOUCH).pairs() {
+        let (a, b) = (&holes[i], &holes[j]);
+        let gap = clearance(&a.shape, &b.shape);
+        if gap >= rule - TOUCH || a.first_layer > b.last_layer || b.first_layer > a.last_layer {
+            continue;
+        }
+        let (p, q) = closest_points(&a.shape, &b.shape);
+        let message = if gap <= TOUCH {
+            format!("{} and {} run into each other. Move them apart.", capital(&hole_label(a)), hole_label(b))
+        } else {
+            let (g, r) = mm_pair(gap, rule);
+            format!("{} is {g} mm from {}; the rule for holes is {r} mm.", capital(&hole_label(a)), hole_label(b))
+        };
+        let ids = vec![a.owner.item().to_string(), b.owner.item().to_string()];
+        let found = issue(Severity::Error, "hole-clearance", message, Some([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0]), None, ids);
+        match reference_of(&a.owner).filter(|r| Some(*r) == reference_of(&b.owner)) {
+            Some(reference) => inside.note(reference, gap, found),
+            None => out.push(found),
+        }
+    }
+    inside.report(out);
+}
+
+/// Copper next to a hole that is not its own. Around plated holes the clearance between the copper
+/// of the two nets mostly says enough; the hole counts where its ring is thin.
+fn copper_at_holes(board: &Board, items: &[CopperItem], boxes: &[[f64; 4]], entities: &[usize], holes: &[Hole], out: &mut Vec<BoardIssue>) {
+    let rule = pour::hole_clearance(&board.rules);
+    let grid = Grid::new(boxes, TOUCH);
+    let mut inside = PerFootprint::default();
+    for hole in holes {
+        let b = hole.shape.bbox();
+        let mut worst: BTreeMap<usize, (f64, usize)> = BTreeMap::new();
+        grid.query([b[0] - rule, b[1] - rule, b[2] + rule, b[3] + rule], |i| {
+            let item = &items[i];
+            let own = item.owner == hole.owner && hole.plated || !hole.net.is_empty() && item.net == hole.net;
+            if own || item.first_layer > hole.last_layer || hole.first_layer > item.last_layer {
+                return;
+            }
+            let gap = clearance(&item.shape, &hole.shape);
+            if gap >= rule - TOUCH {
+                return;
+            }
+            if hole.plated {
+                let ring = items.iter().find(|r| r.owner == hole.owner && clearance(&r.shape, &hole.shape) <= TOUCH);
+                let asks = rules_for(&board.rules, &item.net).clearance.max(rules_for(&board.rules, &hole.net).clearance);
+                if ring.is_some_and(|r| clearance(&r.shape, &item.shape) < asks - TOUCH) {
+                    return;
+                }
+            }
+            let entry = worst.entry(entities[i]).or_insert((gap, i));
+            if gap < entry.0 - TOUCH {
+                *entry = (gap, i);
+            }
+        });
+        for (gap, i) in worst.into_values() {
+            let item = &items[i];
+            let (p, q) = closest_points(&item.shape, &hole.shape);
+            let message = if gap <= TOUCH {
+                format!("{} runs into {}. Move it away.", label(item, true), hole_label(hole))
+            } else {
+                let (g, r) = mm_pair(gap, rule);
+                format!("{} is {g} mm from {}; the rule for holes is {r} mm.", label(item, true), hole_label(hole))
+            };
+            let ids = vec![item.owner.item().to_string(), hole.owner.item().to_string()];
+            let found = issue(Severity::Error, "hole-copper", message, Some([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0]), Some(item.first_layer), ids);
+            match pad_reference(item).filter(|r| Some(*r) == reference_of(&hole.owner)) {
+                Some(reference) => inside.note(reference, gap, found),
+                None => out.push(found),
+            }
+        }
+    }
+    inside.report(out);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Silkscreen
+
+/// The lines and areas a graphic prints, `width` being that of its lines. Text counts with the box
+/// around it.
+fn printed(g: &Graphic, width: f64) -> Vec<Shape> {
+    let r = width / 2.0;
+    let path = |pts: &[[f64; 2]], closed: bool| {
+        let mut out: Vec<Shape> = pts.windows(2).map(|s| Shape::capsule(s[0], s[1], r)).collect();
+        if let (true, [first, .., last]) = (closed, pts) {
+            out.push(Shape::capsule(*last, *first, r));
+        }
+        out
+    };
+    let area = |pts: &[[f64; 2]]| convex_pieces(pts).into_iter().map(|pts| Shape { pts, r }).collect::<Vec<_>>();
+    let arc = |cx: f64, cy: f64, radius: f64, from: f64, to: f64| {
+        let n = ((to - from) / 12.0).ceil().max(1.0) as usize;
+        let at = |i: usize| {
+            let a = (from + (to - from) * i as f64 / n as f64).to_radians();
+            [cx + radius * a.cos(), cy + radius * a.sin()]
+        };
+        (0..=n).map(at).collect::<Vec<_>>()
+    };
+    match g {
+        Graphic::Line { pts, closed, fill, .. } if *closed && *fill != Fill::None => area(pts),
+        Graphic::Line { pts, closed, .. } => path(pts, *closed),
+        Graphic::Rect { x, y, w, h, fill, .. } => {
+            let pts = [[*x, *y], [x + w, *y], [x + w, y + h], [*x, y + h]];
+            if *fill == Fill::None {
+                path(&pts, true)
+            } else {
+                vec![Shape { pts: pts.to_vec(), r }]
+            }
+        }
+        Graphic::Circle { cx, cy, r: radius, fill, .. } if *fill != Fill::None => vec![Shape::circle(*cx, *cy, radius + r)],
+        Graphic::Circle { cx, cy, r: radius, .. } => path(&arc(*cx, *cy, *radius, 0.0, 360.0), false),
+        Graphic::Arc { cx, cy, r: radius, a1, a2, .. } => path(&arc(*cx, *cy, *radius, *a1, if a2 < a1 { a2 + 360.0 } else { *a2 }), false),
+        Graphic::Text { x, y, text, size, anchor, .. } => {
+            let w = text.chars().count() as f64 * size * 0.93;
+            let left = match anchor.as_str() {
+                "start" => *x,
+                "end" => x - w,
+                _ => x - w / 2.0,
+            };
+            if w <= 0.0 {
+                return Vec::new();
+            }
+            vec![Shape { pts: vec![[left, y - size / 2.0], [left + w, y - size / 2.0], [left + w, y + size / 2.0], [left, y + size / 2.0]], r: 0.0 }]
+        }
+    }
+}
+
+fn silk_on_pads(project: &Project, board: &Board, pads: &[PlacedPad], out: &mut Vec<BoardIssue>) {
+    let rule = board.rules.silk_clearance.unwrap_or(0.0).max(0.0);
+    let bottom = bottom_layer(board);
+    // Copper that is soldered to, on the outer layers.
+    let copper: Vec<(&PlacedPad, Shape)> = pads.iter().filter(|p| p.kind != PadKind::Npth).flat_map(|p| p.outlines().into_iter().map(move |s| (p, s))).collect();
+    let boxes: Vec<[f64; 4]> = copper.iter().map(|c| c.1.bbox()).collect();
+    let grid = Grid::new(&boxes, rule + TOUCH);
+    // One finding for a component's drawing and the pads of one component.
+    let mut look = |who: &str, id: &str, on_bottom: bool, shapes: Vec<Shape>| {
+        let layer = if on_bottom { bottom } else { 0 };
+        let mut worst: BTreeMap<&str, (f64, usize, [f64; 2])> = BTreeMap::new();
+        for shape in &shapes {
+            grid.query(shape.bbox(), |k| {
+                let (pad, area) = &copper[k];
+                if pad.first_layer > layer || layer > pad.last_layer {
+                    return;
+                }
+                let gap = clearance(shape, area);
+                if gap < rule - TOUCH || gap < -TOUCH {
+                    let entry = worst.entry(pad.reference.as_str()).or_insert((f64::INFINITY, k, [0.0; 2]));
+                    if gap < entry.0 - TOUCH {
+                        *entry = (gap, k, closest_points(shape, area).1);
+                    }
+                }
+            });
+        }
+        for (reference, (gap, k, at)) in worst {
+            let number = &copper[k].0.number;
+            let message = if gap <= TOUCH {
+                format!("{who} runs over {reference} pad {number}. Ink on a pad spoils the joint; the board house will cut it away.")
+            } else {
+                let (g, r) = mm_pair(gap, rule);
+                format!("{who} is {g} mm from {reference} pad {number}; the rule for silkscreen is {r} mm.")
+            };
+            let ids = [id, reference].iter().filter(|i| !i.is_empty()).map(|i| i.to_string()).collect();
+            out.push(issue(Severity::Warning, "silk-over-pad", message, Some(at), Some(layer), ids));
+        }
+    };
+    for comp in &board.components {
+        let Some(fp) = project.footprints.get(&comp.footprint) else { continue };
+        let place = |p: &[f64; 2]| {
+            let (x, y) = comp.transform(p[0], p[1]);
+            [x, y]
+        };
+        let mut sides = [Vec::new(), Vec::new()];
+        for g in fp.graphics.iter().filter(|g| !matches!(g.shape, Graphic::Text { .. })) {
+            let back = match g.layer.as_str() {
+                "silk" | "silk-top" => false,
+                "silk-bottom" => true,
+                _ => continue,
+            };
+            let shapes = printed(&g.shape, g.line_width()).into_iter().map(|s| Shape { pts: s.pts.iter().map(place).collect(), r: s.r });
+            sides[usize::from(back != (comp.side == BoardSide::Bottom))].extend(shapes);
+        }
+        let [top, below] = sides;
+        for (on_bottom, shapes) in [(false, top), (true, below)] {
+            if !shapes.is_empty() {
+                look(&format!("Silkscreen of {}", comp.reference), &comp.reference, on_bottom, shapes);
+            }
+        }
+    }
+    for d in board.drawings.iter().filter(|d| d.layer.starts_with("silk")) {
+        let who = match &d.shape {
+            Graphic::Text { text, .. } => format!("The text '{text}'"),
+            _ => "A silkscreen drawing".to_string(),
+        };
+        let back = d.layer == "silk-bottom";
+        let mut shape = d.shape.clone();
+        if let (true, Graphic::Text { anchor, .. }) = (back, &mut shape) {
+            // Text on the back is mirrored about its anchor.
+            *anchor = match anchor.as_str() { "start" => "end", "end" => "start", _ => "middle" }.to_string();
+        }
+        look(&who, &d.id, back, printed(&shape, d.line_width()));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Areas to keep free
+
+fn keepouts(project: &Project, board: &Board, out: &mut Vec<BoardIssue>) {
+    let bottom = bottom_layer(board);
+    for k in board.keepouts.iter().filter(|k| k.outline.len() >= 3) {
+        let on = |first: usize, last: usize| k.layers.is_empty() || k.layers.iter().any(|&l| first <= l && l <= last);
+        let area = points_box(&k.outline);
+        let hits = |shape: &Shape| box_gap(&shape.bbox(), &area) <= 0.0 && overlaps_polygon(shape, &k.outline) && clearance(shape, &Shape { pts: k.outline.clone(), r: 0.0 }) < -TOUCH;
+        let mut bad = |what: String, at: [f64; 2], layer: Option<usize>, id: &str| {
+            out.push(issue(Severity::Error, "keepout", format!("{what} is in an area that is kept free of it. Move it out, or change the area."), Some(at), layer, vec![id.to_string(), k.id.clone()]));
+        };
+        for t in board.tracks.iter().filter(|t| k.tracks && on(t.layer, t.layer)) {
+            if let Some(seg) = t.pts.windows(2).map(|s| Shape::capsule(s[0], s[1], t.width / 2.0)).find(|s| hits(s)) {
+                let name = if t.net.is_empty() { "A track".to_string() } else { format!("A track on {}", t.net) };
+                // Where the track is in the area: the middle, unless only an end is.
+                let mid = centroid(&seg.pts);
+                let at = [mid, seg.pts[0], seg.pts[1]].into_iter().find(|p| point_in_polygon(*p, &k.outline)).unwrap_or(mid);
+                bad(name, at, Some(t.layer), &t.id);
+            }
+        }
+        for v in board.vias.iter().filter(|v| k.vias && on(v.from.min(v.to), v.from.max(v.to))) {
+            if hits(&Shape::circle(v.x, v.y, v.diameter / 2.0)) {
+                bad(if v.net.is_empty() { "A via".to_string() } else { format!("A via on {}", v.net) }, [v.x, v.y], None, &v.id);
+            }
+        }
+        for c in board.components.iter().filter(|_| k.components) {
+            let Some(fp) = project.footprints.get(&c.footprint) else { continue };
+            let Some(corners) = component_outline(c, fp) else { continue };
+            let side = if c.side == BoardSide::Bottom { bottom } else { 0 };
+            let through = fp.pads.iter().any(|p| p.kind != PadKind::Smd);
+            if (on(side, side) || through && on(0, bottom)) && hits(&Shape { pts: corners.to_vec(), r: 0.0 }) {
+                bad(c.reference.clone(), [c.x, c.y], Some(side), &c.reference);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Zones
+
+fn zones(board: &Board, items: &[CopperItem], boxes: &[[f64; 4]], poured: &Poured, near: &[Near], out: &mut Vec<BoardIssue>) {
+    let layers = board.stackup.copper.len();
+    let name = |z: &Zone| if z.net.is_empty() { "without a net".to_string() } else { format!("on {}", z.net) };
+    let areas: Vec<[f64; 4]> = board.zones.iter().map(|z| points_box(&z.outline)).collect();
+    for (k, zone) in board.zones.iter().enumerate().filter(|(_, z)| z.outline.len() >= 3 && z.layer < layers) {
+        let fill = &poured.fills[k];
+        if fill.pieces.is_empty() {
+            let why = if fill.islands > 0 && !zone.net.is_empty() {
+                format!("it reaches no pad of {}", zone.net)
+            } else {
+                "there is no room for it".to_string()
+            };
+            out.push(issue(
+                Severity::Warning,
+                "zone-empty",
+                format!("The zone {} gets no copper: {why}. Change its outline, or delete it.", name(zone)),
+                Some(centroid(&zone.outline)),
+                Some(zone.layer),
+                vec![zone.id.clone()],
+            ));
+            continue;
+        }
+
+        // Pads on a single bridge. A track that leaves the pad carries current as well.
+        let track_from = |i: usize| {
+            let pieces: Vec<&Shape> = items[i..].iter().enumerate().take_while(|(n, p)| *n == 0 || p.piece > 0).map(|(_, p)| &p.shape).collect();
+            let inside = |p: [f64; 2]| pieces.iter().any(|s| crate::geom::point_shape_distance(p, s) <= TOUCH);
+            items.iter().any(|t| matches!(t.owner, Owner::Track { .. }) && t.net == zone.net && t.on_layer(zone.layer) && t.shape.pts.len() == 2 && inside(t.shape.pts[0]) != inside(t.shape.pts[1]))
+        };
+        for &(i, _) in fill.bridges.iter().filter(|(i, count)| *count == 1 && !track_from(*i)) {
+            out.push(issue(
+                Severity::Warning,
+                "thermal",
+                format!("{} hangs on a single thermal bridge to the zone {}. Make room around it, or connect it with a track as well.", items[i].owner.describe(), name(zone)),
+                Some(items[i].at),
+                Some(zone.layer),
+                vec![items[i].owner.item().to_string(), zone.id.clone()],
+            ));
+        }
+
+        // The pour keeps its distance by construction; this checks that it did.
+        let own = pour::zone_clearance(&board.rules, zone);
+        let mut judge = |what: String, id: &str, shape: &Shape, rule: f64| {
+            let Some((gap, edge)) = near[k].gap(shape, rule) else { return };
+            // Bridges start inside their pad. When it is the pad that is too close, that is said
+            // already.
+            let pads = fill.bridges.iter().filter(|b| b.1 > 0).flat_map(|b| items[b.0..].iter().enumerate().take_while(|(n, p)| *n == 0 || p.piece > 0));
+            if gap >= rule - 1e-5 || pads.into_iter().any(|(_, p)| clearance(&p.shape, shape) <= gap + 1e-5) {
+                return;
+            }
+            let at = closest_points(&Shape { pts: edge.to_vec(), r: 0.0 }, shape).0;
+            let (code, message) = if gap <= TOUCH {
+                ("short", format!("The zone {} touches {what}. Move them apart.", name(zone)))
+            } else {
+                let (g, r) = mm_pair(gap, rule);
+                ("clearance", format!("The zone {} is {g} mm from {what}; the rule is {r} mm.", name(zone)))
+            };
+            out.push(issue(Severity::Error, code, message, Some(at), Some(zone.layer), vec![zone.id.clone(), id.to_string()]));
+        };
+        let mut asks: HashMap<&str, f64> = HashMap::new();
+        for (i, item) in items.iter().enumerate().filter(|(_, i)| i.on_layer(zone.layer) && (i.net != zone.net || i.net.is_empty())) {
+            let rule = own.max(*asks.entry(item.net.as_str()).or_insert_with(|| rules_for(&board.rules, &item.net).clearance));
+            if box_gap(&boxes[i], &areas[k]) <= rule {
+                judge(label(item, false), item.owner.item(), &item.shape, rule);
+            }
+        }
+
+        for (m, other) in board.zones.iter().enumerate().skip(k + 1) {
+            if other.layer != zone.layer || other.net == zone.net || other.outline.len() < 3 || box_gap(&areas[k], &areas[m]) > 0.0 {
+                continue;
+            }
+            let both = Shape { pts: zone.outline.clone(), r: 0.0 };
+            if other.priority == zone.priority && overlaps_polygon(&both, &other.outline) {
+                out.push(issue(
+                    Severity::Warning,
+                    "zone-overlap",
+                    format!("The zones {} and {} overlap and have the same priority, so the smaller one gets the copper. Give one of them a higher priority.", name(zone), name(other)),
+                    Some(centroid(if points_area(&areas[m]) < points_area(&areas[k]) { &other.outline } else { &zone.outline })),
+                    Some(zone.layer),
+                    vec![zone.id.clone(), other.id.clone()],
+                ));
+            }
+        }
+    }
+}
+
+fn points_area(b: &[f64; 4]) -> f64 {
+    (b[2] - b[0]) * (b[3] - b[1])
+}
+
 // ---------------------------------------------------------------------------------------------
 // Components
 
@@ -718,10 +1178,10 @@ fn component_spacing(project: &Project, board: &Board, out: &mut Vec<BoardIssue>
     const BOTTOM: u8 = 2;
     let rule = board.rules.component_clearance.max(0.0);
     let bottom = bottom_layer(board);
-    let mut comps: Vec<(&BoardComponent, [f64; 4], u8)> = Vec::new();
+    let mut comps: Vec<(&BoardComponent, Shape, u8)> = Vec::new();
     for comp in &board.components {
         let Some(fp) = project.footprints.get(&comp.footprint) else { continue };
-        let Some(b) = component_box(comp, fp) else { continue };
+        let Some(corners) = component_outline(comp, fp) else { continue };
         // A part with holes needs the room on both sides of the board.
         let sides = if fp.pads.iter().any(|p| p.kind != PadKind::Smd) {
             TOP | BOTTOM
@@ -730,26 +1190,33 @@ fn component_spacing(project: &Project, board: &Board, out: &mut Vec<BoardIssue>
         } else {
             TOP
         };
-        comps.push((comp, b, sides));
+        comps.push((comp, Shape { pts: corners.to_vec(), r: 0.0 }, sides));
     }
-    let boxes: Vec<[f64; 4]> = comps.iter().map(|c| c.1).collect();
+    let boxes: Vec<[f64; 4]> = comps.iter().map(|c| c.1.bbox()).collect();
     for (i, j) in Grid::new(&boxes, rule / 2.0 + TOUCH).pairs() {
-        let ((ca, a, sa), (cb, b, sb)) = (comps[i], comps[j]);
+        let ((ca, a, sa), (cb, b, sb)) = (&comps[i], &comps[j]);
         let shared = sa & sb;
         if shared == 0 {
             continue;
         }
         let (first, second) = if natural_cmp(&cb.reference, &ca.reference).is_lt() { (cb, ca) } else { (ca, cb) };
-        // The middle of the overlap, or of the gap.
-        let at = Some([(a[0].max(b[0]) + a[2].min(b[2])) / 2.0, (a[1].max(b[1]) + a[3].min(b[3])) / 2.0]);
+        // The outlines are turned with their components, so what counts is the outlines and not
+        // the boxes around them.
+        let gap = clearance(a, b);
+        if gap >= rule - TOUCH {
+            continue;
+        }
+        // The middle of the gap, or of the area in both.
+        let (a, b) = (&a.pts, &b.pts);
+        let at = if gap > TOUCH { middle_of_gap(a, b, gap) } else { middle_of_overlap(a, b) };
+        let at = Some(at);
         let layer = match shared {
             TOP => Some(0),
             BOTTOM => Some(bottom),
             _ => None,
         };
         let ids = vec![first.reference.clone(), second.reference.clone()];
-        let (ox, oy) = (a[2].min(b[2]) - a[0].max(b[0]), a[3].min(b[3]) - a[1].max(b[1]));
-        if ox > TOUCH && oy > TOUCH {
+        if gap < -TOUCH {
             out.push(issue(
                 Severity::Error,
                 "component-overlap",
@@ -760,25 +1227,57 @@ fn component_spacing(project: &Project, board: &Board, out: &mut Vec<BoardIssue>
             ));
             continue;
         }
-        let gap = box_gap(&a, &b);
-        if gap < rule - TOUCH {
-            let (g, r) = mm_pair(gap, rule);
-            out.push(issue(
-                Severity::Warning,
-                "component-clearance",
-                format!("{} and {} are {g} mm apart; the rule is {r} mm.", first.reference, second.reference),
-                at,
-                layer,
-                ids,
-            ));
+        let (g, r) = mm_pair(gap.max(0.0), rule);
+        out.push(issue(
+            Severity::Warning,
+            "component-clearance",
+            format!("{} and {} are {g} mm apart; the rule is {r} mm.", first.reference, second.reference),
+            at,
+            layer,
+            ids,
+        ));
+    }
+}
+
+/// The middle of where two outlines are closest: for sides that face each other, half way along.
+fn middle_of_gap(a: &[[f64; 2]], b: &[[f64; 2]], gap: f64) -> [f64; 2] {
+    let mut close = Vec::new();
+    for (from, to) in [(a, b), (b, a)] {
+        for &p in from {
+            for k in 0..to.len() {
+                let q = closest_on_segment(p, to[k], to[(k + 1) % to.len()]);
+                if (q[0] - p[0]).hypot(q[1] - p[1]) <= gap + TOUCH {
+                    close.extend([p, q]);
+                }
+            }
         }
     }
+    let b = points_box(&close);
+    [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
+}
+
+/// A point in the middle of what two convex outlines have in common.
+fn middle_of_overlap(a: &[[f64; 2]], b: &[[f64; 2]]) -> [f64; 2] {
+    let mut corners: Vec<[f64; 2]> = a.iter().filter(|p| point_in_polygon(**p, b)).chain(b.iter().filter(|p| point_in_polygon(**p, a))).copied().collect();
+    for i in 0..a.len() {
+        for j in 0..b.len() {
+            let (d, p, _) = segment_closest(a[i], a[(i + 1) % a.len()], b[j], b[(j + 1) % b.len()]);
+            if d <= TOUCH {
+                corners.push(p);
+            }
+        }
+    }
+    if corners.is_empty() {
+        return centroid(a);
+    }
+    let b = points_box(&corners);
+    [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
 }
 
 // ---------------------------------------------------------------------------------------------
 // Loose track ends
 
-fn dangling_tracks(board: &Board, items: &[CopperItem], grid: &Grid, entities: &[usize], out: &mut Vec<BoardIssue>) {
+fn dangling_tracks(board: &Board, items: &[CopperItem], grid: &Grid, entities: &[usize], near: &[Near], out: &mut Vec<BoardIssue>) {
     // The copper items of a track start where its segment 0 is, in the order of the tracks.
     let mut starts = items.iter().enumerate().filter(|(_, i)| matches!(i.owner, Owner::Track { segment: 0, .. })).map(|(i, _)| i);
     for track in board.tracks.iter().filter(|t| t.pts.len() >= 2) {
@@ -792,7 +1291,8 @@ fn dangling_tracks(board: &Board, items: &[CopperItem], grid: &Grid, entities: &
             let mut connected = board
                 .zones
                 .iter()
-                .any(|z| z.net == track.net && z.layer == track.layer && overlaps_polygon(&cap, &z.outline));
+                .zip(near)
+                .any(|(z, near)| z.net == track.net && z.layer == track.layer && !near.pieces(&cap, 0.0).is_empty());
             if !connected {
                 grid.query(cap.bbox(), |k| {
                     let other = &items[k];

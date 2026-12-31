@@ -186,6 +186,10 @@ export function findBoard(key) {
   if (key.startsWith('t:')) return pick('track', b.tracks, (t) => t.id === id);
   if (key.startsWith('v:')) return pick('via', b.vias, (v) => v.id === id);
   if (key.startsWith('z:')) return pick('zone', b.zones, (z) => z.id === id);
+  if (key.startsWith('k:')) return pick('keepout', b.keepouts, (k) => k.id === id);
+  if (key.startsWith('d:')) return pick('drawing', b.drawings, (d) => d.id === id);
+  // Cut-outs are plain polygons without an id: 'x:' and the place in the list.
+  if (key.startsWith('x:')) return pick('cutout', b.cutouts, (_, i) => String(i) === id);
   return null;
 }
 

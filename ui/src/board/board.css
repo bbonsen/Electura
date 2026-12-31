@@ -16,6 +16,7 @@
   --pcb-silk-bottom: #7f8aa0;
   --pcb-fab: #8c95a4;
   --pcb-courtyard: #b061c9;
+  --pcb-keepout: #fb923c;
   --pcb-ratsnest: #9fd6ff;
   --pcb-select: #ffffff;
   --pcb-highlight: #fde047;
@@ -41,6 +42,7 @@
   --pcb-silk-bottom: #6b7280;
   --pcb-fab: #6b7280;
   --pcb-courtyard: #a21caf;
+  --pcb-keepout: #c2410c;
   --pcb-ratsnest: #0369a1;
   --pcb-select: #2563eb;
   --pcb-highlight: #ea580c;
@@ -83,3 +85,5 @@ button.pick span { overflow: hidden; text-overflow: ellipsis; }
 body[data-mode="board"] .preview { background: var(--pcb-bg); }
 #component-list .row .name { flex: none; max-width: 60%; }
 #component-list .row .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tool-options .opts { display: flex; }
+#tool-options .opt input.wide { width: 180px; }

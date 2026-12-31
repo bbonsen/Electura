@@ -65,6 +65,111 @@ export function componentBox(c, fp = footprintOf(c)) {
   return b;
 }
 
+/** Corners of the area a placed component occupies, turned with it. */
+export function componentCorners(c, fp = footprintOf(c)) {
+  const f = footprintBox(fp);
+  return [[f[0], f[1]], [f[2], f[1]], [f[2], f[3]], [f[0], f[3]]].map((p) => compXf(c, p[0], p[1]));
+}
+
+/** Is a board point within the component, or up to `slack` beside it? */
+export function onComponent(c, x, y, slack = 0) {
+  const pts = componentCorners(c);
+  return pointInPolygon(x, y, pts) || pts.some((p, i) => distToSeg(x, y, ...p, ...pts[(i + 1) % 4]) <= slack);
+}
+
+/** 'H3', 'H4', ...: the first reference with this prefix that neither the board nor the schematic has. */
+export function freeReference(prefix) {
+  const taken = new Set([...(board()?.components || []).map((c) => c.ref), ...netData().values.keys()]);
+  let n = 1;
+  while (taken.has(prefix + n)) n++;
+  return prefix + n;
+}
+
+// ---- areas, text and lines -------------------------------------------------------------------------
+
+/** The layers text and lines on the board can be on, as the layer list calls them. */
+export const DRAWING_LAYERS = [['silk-top', 'Silkscreen top'], ['silk-bottom', 'Silkscreen bottom'], ['fab', 'Component outlines']];
+
+/** The corner points of a board item that has them, the very array it is made of, or null. */
+export function pointsOf({ kind, item }) {
+  if (kind === 'cutout') return item;
+  if (kind === 'track') return item.pts;
+  if (kind === 'drawing') return item.t === 'line' ? item.pts : null;
+  return item.outline || null;
+}
+/** Whether those points are a line with two ends rather than a closed shape. */
+export const isOpen = ({ kind, item }) => kind === 'track' || (kind === 'drawing' && !item.closed);
+
+/** Line width of a drawing, as the core has it: strokes of a text go with its size. */
+export const drawingWidth = (d) => d.width ?? (d.t === 'text' ? tidy(d.size * 0.15) : d.layer.startsWith('silk') ? 0.12 : 0.1);
+
+/** Width of one character of board text, in parts of its height; like the check in the core. */
+const CHARACTER = 0.93;
+/** Extent of a drawing [x1, y1, x2, y2]. */
+export function drawingBox(d) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  if (d.t === 'text') {
+    const w = [...d.text].length * CHARACTER * d.size;
+    // On the back a text runs the other way.
+    const from = { start: 0, end: 1 }[d.anchor] ?? 0.5;
+    const left = d.x - w * (d.layer === 'silk-bottom' ? 1 - from : from);
+    return [left, d.y - d.size / 2, left + w, d.y + d.size / 2];
+  }
+  graphicBox(d, b);
+  const r = drawingWidth(d) / 2;
+  return [b[0] - r, b[1] - r, b[2] + r, b[3] + r];
+}
+
+export function onDrawing(d, x, y, slack = 0) {
+  const reach = drawingWidth(d) / 2 + slack;
+  const b = drawingBox(d);
+  if (x < b[0] - slack || y < b[1] - slack || x > b[2] + slack || y > b[3] + slack) return false;
+  if (d.t === 'line') {
+    const n = d.pts.length;
+    if (d.closed && d.fill === 'solid' && pointInPolygon(x, y, d.pts)) return true;
+    return d.pts.some((p, i) => (i + 1 < n || d.closed) && distToSeg(x, y, ...p, ...d.pts[(i + 1) % n]) <= reach);
+  }
+  if ((d.t === 'circle' || d.t === 'arc') && d.fill !== 'solid') return Math.abs(Math.hypot(x - d.cx, y - d.cy) - d.r) <= reach;
+  return true;
+}
+
+/** Put a drawing where `from` (a copy of it) is, moved by (dx, dy). */
+export function moveDrawing(d, from, dx, dy) {
+  if (d.t === 'line') d.pts = from.pts.map((p) => [tidy(p[0] + dx), tidy(p[1] + dy)]);
+  else for (const [kx, ky] of [['x', 'y'], ['cx', 'cy']]) if (from[kx] != null) { d[kx] = tidy(from[kx] + dx); d[ky] = tidy(from[ky] + dy); }
+}
+
+/** The outline of a slot from `a` to `b` that a cutter of this diameter mills. */
+export function slotOutline(a, b, diameter) {
+  const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const STEPS = 12;
+  const half = (c, from) => Array.from({ length: STEPS + 1 }, (_, i) => {
+    const t = from + (Math.PI * i) / STEPS;
+    return [tidy(c[0] + (Math.cos(t) * diameter) / 2), tidy(c[1] + (Math.sin(t) * diameter) / 2)];
+  });
+  return [...half(b, angle - Math.PI / 2), ...half(a, angle + Math.PI / 2)];
+}
+
+export const keepoutOn = (k, layer) => !k.layers?.length || k.layers.includes(layer);
+
+/** What a zone got when the board was last checked: { areas, ... }, or null. */
+export const pouredCopper = (zone) => state.pcb.report?.copper?.find((c) => c.zone === zone.id) || null;
+
+/** Area of poured copper in square millimetres. */
+export function copperArea(poured) {
+  const ring = (r) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  return poured.areas.reduce((s, a) => s + ring(a.outline) - (a.holes || []).reduce((t, o) => t + ring(o), 0), 0);
+}
+
+/** The zone whose copper is at a point of a layer, or null. */
+export function copperAt(x, y, layer) {
+  for (const z of board()?.zones || []) {
+    if (z.layer !== layer || !pointInPolygon(x, y, z.outline)) continue;
+    if (pouredCopper(z)?.areas.some((a) => pointInPolygon(x, y, a.outline) && !(a.holes || []).some((o) => pointInPolygon(x, y, o)))) return z;
+  }
+  return null;
+}
+
 // ---- nets ----------------------------------------------------------------------------------------
 
 let netCache = { analysis: null, map: new Map(), values: new Map() };
@@ -166,6 +271,10 @@ export const DEFAULT_RULES = {
   clearance: 0.2, trackWidth: 0.25, minTrackWidth: 0.15, viaDiameter: 0.6, viaDrill: 0.3, minDrill: 0.3,
   minAnnularRing: 0.13, edgeClearance: 0.3, componentClearance: 0.25,
 };
+/** What holds for the rules a board need not have. */
+export const USUAL_RULES = { holeClearance: 0.25, silkClearance: 0 };
+/** How pads are joined to a zone that does not say it itself: pour::THERMAL in the core. */
+export const THERMAL = { gap: 0.5, bridge: 0.5 };
 
 export const rules = () => ({ ...DEFAULT_RULES, ...(board()?.rules || {}) });
 

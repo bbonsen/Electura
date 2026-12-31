@@ -9,6 +9,7 @@ import { toast } from '../ui.js';
 import { nextFrame } from '../frame.js';
 import * as M from './model.js';
 import { renderBoard } from './render.js';
+import { footprintByName, placeFree } from './board.js';
 
 let canvas;
 let hooks = {};
@@ -17,7 +18,7 @@ const mouse = { x: 0, y: 0, sx: 0, sy: 0, inside: false };
 let drag = null;
 /** The track being routed: { net, layer, width, pts, steps, posture }. */
 let draft = null;
-/** The outline or zone being drawn: { pts }. */
+/** The outline, zone, area or line being drawn: { pts }. */
 let poly = null;
 let spaceDown = false;
 let drawQueued = false;
@@ -108,6 +109,9 @@ function updateMouse(e) {
 const layerVisible = (i) => !pcb().hidden.has('cu' + i);
 const spanVisible = (a, b) => { for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (layerVisible(i)) return true; return false; };
 
+const drawingVisible = (d) => !pcb().hidden.has(d.layer);
+const keepoutVisible = (k) => !pcb().hidden.has('keepouts') && Array.from({ length: M.bottomLayer() + 1 }, (_, i) => i).some((i) => layerVisible(i) && M.keepoutOn(k, i));
+
 /** The pad under a point, preferring one on the active layer. */
 function padAt(x, y, slack = 0) {
   let best = null;
@@ -141,8 +145,8 @@ function trackAt(x, y, slack = 0) {
   return best;
 }
 
-function polygonEdgeAt(pts, x, y, slack) {
-  for (let i = 0; i < pts.length; i++) {
+function polygonEdgeAt(pts, x, y, slack, open = false) {
+  for (let i = 0; i < pts.length - (open ? 1 : 0); i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
     if (M.distToSeg(x, y, a[0], a[1], b[0], b[1]) <= slack) return i;
   }
@@ -158,15 +162,19 @@ function hitTest(x, y) {
   if (via) return 'v:' + via.id;
   const tr = trackAt(x, y, slack);
   if (tr) return 't:' + tr.track.id;
+  for (const d of b.drawings || []) if (drawingVisible(d) && M.onDrawing(d, x, y, slack)) return 'd:' + d.id;
   let best = null;
   for (const c of b.components) {
-    const box = M.componentBox(c);
-    if (x < box[0] - slack || y < box[1] - slack || x > box[2] + slack || y > box[3] + slack) continue;
+    if (!M.onComponent(c, x, y, slack)) continue;
+    const box = M.footprintBox(M.footprintOf(c));
     const area = (box[2] - box[0]) * (box[3] - box[1]);
     if (!best || area < best.area) best = { c, area };
   }
   if (best) return 'c:' + best.c.ref;
   for (const z of b.zones || []) if (layerVisible(z.layer) && polygonEdgeAt(z.outline, x, y, 4 * px()) >= 0) return 'z:' + z.id;
+  for (const k of b.keepouts || []) if (keepoutVisible(k) && polygonEdgeAt(k.outline, x, y, 4 * px()) >= 0) return 'k:' + k.id;
+  const cut = (b.cutouts || []).findIndex((c) => polygonEdgeAt(c, x, y, 4 * px()) >= 0);
+  if (cut >= 0) return 'x:' + cut;
   if ((b.outline || []).length >= 2 && polygonEdgeAt(b.outline, x, y, 4 * px()) >= 0) return 'outline';
   return null;
 }
@@ -203,6 +211,8 @@ function describeAt(x, y) {
   if (via) return `Via · ${via.net || 'no net'}`;
   const tr = trackAt(x, y);
   if (tr) return `Track · ${tr.track.net || 'no net'} · ${M.layerName(tr.track.layer)} · ${tr.track.width} mm`;
+  const zone = layerVisible(pcb().layer) && M.copperAt(x, y, pcb().layer);
+  if (zone) return `Zone · ${zone.net || 'no net'} · ${M.layerName(zone.layer)}`;
   return '';
 }
 
@@ -312,46 +322,104 @@ function routeVia() {
 
 function placeVia() {
   const s = snapPoint(mouse.x, mouse.y);
-  const net = s.snapped ? s.net : pcb().highlightNet;
+  // On bare copper of a zone the via joins that zone to the other layers.
+  const net = s.snapped ? s.net : pcb().highlightNet || M.copperAt(s.x, s.y, pcb().layer)?.net;
   if (s.via) return;
-  if (!net) return toast('Place a via on a track or pad, or highlight a net first to add a via for it.');
+  if (!net) return toast('Place a via on a track, a pad or a zone, or highlight a net first to add a via for it.');
   const r = M.rules();
   const id = uid('v');
   mutate((p) => { p.board.vias.push({ id, net, x: s.x, y: s.y, diameter: r.viaDiameter, drill: r.viaDrill, from: 0, to: M.bottomLayer(p.board) }); });
 }
 
-// ---- outline and zones ---------------------------------------------------------------------------
+// ---- outline, zones, areas, lines ---------------------------------------------------------------------------
 
 function gridPoint() {
   const g = pcb().grid;
   return [M.tidy(M.snapTo(mouse.x, g)), M.tidy(M.snapTo(mouse.y, g))];
 }
 
+/** The tools that click corners. Each puts what was drawn on the board and gives its selection key. */
+const DRAWN = {
+  outline: (board, pts) => { board.outline = pts; return 'outline'; },
+  zone: (board, pts, opts) => {
+    const id = uid('z');
+    (board.zones ||= []).push({ id, net: opts.net ?? M.defaultZoneNet(), layer: pcb().layer, outline: pts });
+    return 'z:' + id;
+  },
+  cutout: (board, pts, opts) => {
+    const shape = opts.shape === 'slot' ? M.slotOutline(pts[0], pts[1], slotWidth()) : pts;
+    return 'x:' + ((board.cutouts ||= []).push(shape) - 1);
+  },
+  keepout: (board, pts, opts) => {
+    const id = uid('k');
+    const layers = opts.layer != null ? { layers: [opts.layer] } : {};
+    (board.keepouts ||= []).push({ id, ...layers, outline: pts, tracks: true, vias: true, copper: true });
+    return 'k:' + id;
+  },
+  line: (board, pts, opts, closed) => {
+    const id = uid('d');
+    const width = opts.width ? { width: opts.width } : {};
+    (board.drawings ||= []).push({ id, layer: drawingLayer(), ...width, t: 'line', pts, ...(closed && { closed: true }) });
+    return 'd:' + id;
+  },
+};
+const isSlot = () => pcb().tool === 'cutout' && pcb().toolOpts.shape === 'slot';
+export const slotWidth = () => pcb().toolOpts.width || 1;
+/** The layer new text and lines go on: as chosen, else the silkscreen of the side being worked on. */
+export const drawingLayer = () => pcb().toolOpts.layer || (pcb().layer === M.bottomLayer() ? 'silk-bottom' : 'silk-top');
+
 function polyClick() {
   const p = gridPoint();
   if (!poly) poly = { pts: [] };
   const first = poly.pts[0];
-  if (poly.pts.length >= 3 && Math.hypot(first[0] - mouse.x, first[1] - mouse.y) <= 7 * px()) return commitPoly();
+  if (poly.pts.length >= 3 && Math.hypot(first[0] - mouse.x, first[1] - mouse.y) <= 7 * px()) return commitPoly(true);
   const last = poly.pts[poly.pts.length - 1];
   if (!last || last[0] !== p[0] || last[1] !== p[1]) poly.pts.push(p);
+  if (isSlot() && poly.pts.length === 2) return commitPoly();
   requestBoardDraw();
 }
 
-function commitPoly() {
-  if (!poly || poly.pts.length < 3) { poly = null; return requestBoardDraw(); }
+function commitPoly(closed = false) {
+  const { tool, toolOpts } = pcb();
+  if (!poly || poly.pts.length < (tool === 'line' || isSlot() ? 2 : 3)) { poly = null; return requestBoardDraw(); }
   const pts = poly.pts;
   poly = null;
-  if (pcb().tool === 'outline') {
-    mutate((p) => { p.board.outline = pts; });
-    setBoardTool('select');
-    selectBoard(['outline']);
-  } else {
-    const id = uid('z');
-    const net = pcb().toolOpts.net ?? M.defaultZoneNet();
-    mutate((p) => { (p.board.zones ||= []).push({ id, net, layer: pcb().layer, outline: pts }); });
-    setBoardTool('select');
-    selectBoard(['z:' + id]);
-  }
+  let key;
+  mutate((p) => { key = DRAWN[tool](p.board, pts, toolOpts, closed); });
+  setBoardTool('select');
+  selectBoard([key]);
+}
+
+/** The text the text tool puts down, at the pointer. */
+function textAtPointer() {
+  const { text = 'Text', size = 1 } = pcb().toolOpts;
+  const [x, y] = gridPoint();
+  return { layer: drawingLayer(), t: 'text', x, y, text, size, anchor: 'middle' };
+}
+
+function placeText() {
+  const d = { id: uid('d'), ...textAtPointer() };
+  if (!d.text.trim()) return toast('Type the text in the bar at the top first.');
+  mutate((p) => { (p.board.drawings ||= []).push(d); });
+  setBoardTool('select');
+  selectBoard(['d:' + d.id]);
+}
+
+/** The footprint that hangs on the pointer: { comp, fp }, or null. */
+function footprintAtPointer() {
+  const { footprint, rot = 0, side = 'top' } = pcb().toolOpts;
+  const fp = footprintByName(footprint);
+  if (!fp) return null;
+  const [x, y] = gridPoint();
+  return { fp, comp: { footprint, x, y, rot, side } };
+}
+
+/** Put the footprint down; the tool stays, for the next hole. */
+function placeFootprint() {
+  const comp = footprintAtPointer()?.comp;
+  // The second press of a double click.
+  if (!comp || M.board().components.some((c) => c.free && c.footprint === comp.footprint && c.x === comp.x && c.y === comp.y)) return;
+  placeFree(comp.footprint, comp);
 }
 
 // ---- editing the selection -----------------------------------------------------------------------
@@ -425,7 +493,7 @@ export function flipBoardSelection() {
 }
 
 export function lockBoardSelection() {
-  const items = selectedItems().filter((s) => s.kind === 'component' || s.kind === 'track' || s.kind === 'via');
+  const items = selectedItems().filter((s) => ['component', 'track', 'via', 'zone'].includes(s.kind));
   if (!items.length) return;
   const lock = items.some((s) => !s.item.locked);
   mutate(() => { for (const { item } of items) { if (lock) item.locked = true; else delete item.locked; } });
@@ -435,18 +503,21 @@ export function lockBoardSelection() {
 export function deleteBoardSelection() {
   const items = selectedItems();
   if (!items.length) return;
-  const gone = items.filter((s) => (s.kind === 'track' || s.kind === 'via' || s.kind === 'zone') && !s.item.locked);
+  // A component goes with its part in the schematic, unless it is only on the board.
+  const gone = items.filter((s) => (s.kind === 'component' ? s.item.free : s.kind !== 'outline') && !s.item.locked);
   if (!gone.length) {
-    if (items.some((s) => s.kind === 'component')) toast('Components follow the schematic: remove the part there, then update the board.');
+    if (items.some((s) => s.kind === 'component' && !s.item.free)) toast('Components follow the schematic: remove the part there, then update the board.');
     else if (items.some((s) => s.kind === 'outline')) toast('The board needs an outline. Draw a new one with the outline tool.');
     else toast('Locked. Press L to unlock.');
     return;
   }
   const dead = new Set(gone.map((s) => s.item));
+  // Cut-outs are known by their place in the list, which changes.
+  selectBoard(items.filter((s) => !dead.has(s.item) && s.kind !== 'cutout').map((s) => s.key));
   mutate((p) => {
-    p.board.tracks = p.board.tracks.filter((t) => !dead.has(t));
-    p.board.vias = p.board.vias.filter((v) => !dead.has(v));
-    p.board.zones = (p.board.zones || []).filter((z) => !dead.has(z));
+    for (const list of ['components', 'tracks', 'vias', 'zones', 'cutouts', 'keepouts', 'drawings']) {
+      if (p.board[list]) p.board[list] = p.board[list].filter((x) => !dead.has(x));
+    }
   });
 }
 
@@ -460,7 +531,10 @@ function nudge(dx, dy) {
     const att = attachments(comps, vias, tracks);
     for (const c of comps) { c.x = M.tidy(c.x + dx); c.y = M.tidy(c.y + dy); }
     for (const v of vias) { v.x = M.tidy(v.x + dx); v.y = M.tidy(v.y + dy); }
-    for (const t of tracks) t.pts = t.pts.map((p) => [M.tidy(p[0] + dx), M.tidy(p[1] + dy)]);
+    for (const s of items) {
+      if (s.kind === 'drawing') M.moveDrawing(s.item, s.item, dx, dy);
+      else M.pointsOf(s)?.forEach((p) => { p[0] = M.tidy(p[0] + dx); p[1] = M.tidy(p[1] + dy); });
+    }
     state.rev++;
     follow(att, true);
   });
@@ -469,7 +543,9 @@ function nudge(dx, dy) {
 function selectAllBoard() {
   const b = M.board();
   if (!b) return;
-  selectBoard([...b.components.map((c) => 'c:' + c.ref), ...b.tracks.map((t) => 't:' + t.id), ...b.vias.map((v) => 'v:' + v.id)]);
+  selectBoard([
+    ...b.components.map((c) => 'c:' + c.ref), ...b.tracks.map((t) => 't:' + t.id), ...b.vias.map((v) => 'v:' + v.id), ...(b.drawings || []).map((d) => 'd:' + d.id),
+  ]);
 }
 
 export function setLayer(i) {
@@ -483,22 +559,23 @@ export function setLayer(i) {
 
 // ---- pointer --------------------------------------------------------------------------------------
 
-/** Handles of the selected outline, zone or track near the cursor: { pts, index } or { pts, edge }. */
+/** Handles of the selected shape or track near the cursor: { pts, index } or { pts, edge }. */
 function handleAt(x, y) {
   const sel = selectedItems();
   if (sel.length !== 1) return null;
   const { kind, item } = sel[0];
-  const pts = kind === 'outline' ? item.outline : kind === 'zone' ? item.outline : kind === 'track' ? item.pts : null;
+  const pts = M.pointsOf(sel[0]);
   if (!pts || item.locked) return null;
+  const open = M.isOpen(sel[0]);
   const r = 6 * px();
   const index = pts.findIndex((p) => Math.hypot(p[0] - x, p[1] - y) <= r);
-  if (index >= 0) return { pts, index, kind };
+  if (index >= 0) return { pts, index, kind, open };
   if (kind === 'track') {
     const tr = trackAt(x, y, 3 * px());
     return tr && tr.track === item ? { pts, edge: tr.segment, kind, open: true } : null;
   }
-  const edge = polygonEdgeAt(pts, x, y, 4 * px());
-  return edge >= 0 ? { pts, edge, kind } : null;
+  const edge = polygonEdgeAt(pts, x, y, 4 * px(), open);
+  return edge >= 0 ? { pts, edge, kind, open } : null;
 }
 
 function beginMove() {
@@ -513,20 +590,15 @@ function beginMove() {
   const comps = new Set(fresh.filter((s) => s.kind === 'component').map((s) => s.item));
   const vias = new Set(fresh.filter((s) => s.kind === 'via').map((s) => s.item));
   const tracks = new Set(fresh.filter((s) => s.kind === 'track').map((s) => s.item));
-  const zones = fresh.filter((s) => s.kind === 'zone').map((s) => s.item);
-  const outline = fresh.find((s) => s.kind === 'outline');
   drag.att = attachments(comps, vias, tracks);
   drag.orig = [
     ...[...comps].map((c) => ({ o: c, x: c.x, y: c.y })),
     ...[...vias].map((v) => ({ o: v, x: v.x, y: v.y })),
   ];
-  drag.polys = [
-    ...[...tracks].map((t) => ({ o: t, key: 'pts', pts: t.pts.map((p) => [...p]) })),
-    ...zones.map((z) => ({ o: z, key: 'outline', pts: z.outline.map((p) => [...p]) })),
-    ...(outline ? [{ o: outline.item, key: 'outline', pts: outline.item.outline.map((p) => [...p]) }] : []),
-  ];
-  const anchor = drag.orig[0] || (drag.polys[0] ? { x: drag.polys[0].pts[0][0], y: drag.polys[0].pts[0][1] } : { x: drag.x0, y: drag.y0 });
-  drag.anchor = [anchor.x, anchor.y];
+  drag.polys = fresh.filter((s) => s.kind !== 'drawing' && M.pointsOf(s)).map((s) => ({ to: M.pointsOf(s), pts: M.pointsOf(s).map((p) => [...p]) }));
+  drag.drawings = fresh.filter((s) => s.kind === 'drawing').map((s) => ({ o: s.item, from: JSON.parse(JSON.stringify(s.item)) }));
+  const first = drag.drawings[0]?.from;
+  drag.anchor = drag.orig[0] ? [drag.orig[0].x, drag.orig[0].y] : drag.polys[0]?.pts[0] || (first && (first.pts?.[0] || [first.x ?? first.cx, first.y ?? first.cy])) || [drag.x0, drag.y0];
   return true;
 }
 
@@ -535,7 +607,8 @@ function moveTo(x, y) {
   const dx = M.snapTo(drag.anchor[0] + (x - drag.x0), g) - drag.anchor[0];
   const dy = M.snapTo(drag.anchor[1] + (y - drag.y0), g) - drag.anchor[1];
   for (const s of drag.orig) { s.o.x = M.tidy(s.x + dx); s.o.y = M.tidy(s.y + dy); }
-  for (const s of drag.polys) s.o[s.key] = s.pts.map((p) => [M.tidy(p[0] + dx), M.tidy(p[1] + dy)]);
+  for (const s of drag.polys) s.pts.forEach((p, i) => { s.to[i] = [M.tidy(p[0] + dx), M.tidy(p[1] + dy)]; });
+  for (const s of drag.drawings) M.moveDrawing(s.o, s.from, dx, dy);
   state.rev++;
   follow(drag.att, true);
   touch();
@@ -565,13 +638,15 @@ function onPointerDown(e) {
   const tool = pcb().tool;
   if (tool === 'route') return draft ? routeClick() : startRoute();
   if (tool === 'via') return placeVia();
-  if (tool === 'outline' || tool === 'zone') return polyClick();
+  if (DRAWN[tool]) return polyClick();
+  if (tool === 'text') return placeText();
+  if (tool === 'footprint') return placeFootprint();
   if (toolPointer('down', at(e))) return requestBoardDraw();
 
   const handle = handleAt(mouse.x, mouse.y);
   if (handle) {
     if (e.altKey && handle.index != null) {
-      const min = handle.kind === 'track' ? 2 : 3;
+      const min = handle.open ? 2 : 3;
       if (handle.pts.length > min) mutate(() => { handle.pts.splice(handle.index, 1); });
       return;
     }
@@ -606,8 +681,7 @@ function onPointerMove(e) {
     if (!drag.started) {
       beginGesture();
       // Find the same points again in the project the gesture works on.
-      const sel = selectedItems()[0];
-      drag.pts = sel.kind === 'track' ? sel.item.pts : sel.item.outline;
+      drag.pts = M.pointsOf(selectedItems()[0]);
       drag.orig = drag.pts.map((p) => [...p]);
       drag.started = true;
     }
@@ -651,6 +725,11 @@ function onPointerUp(e) {
       }
       for (const t of b.tracks) if (layerVisible(t.layer) && t.pts.every((p) => inside(p[0], p[1]))) keys.push('t:' + t.id);
       for (const v of b.vias) if (inside(v.x, v.y)) keys.push('v:' + v.id);
+      const whole = (pts) => pts.every((p) => inside(p[0], p[1]));
+      for (const z of b.zones || []) if (layerVisible(z.layer) && whole(z.outline)) keys.push('z:' + z.id);
+      for (const k of b.keepouts || []) if (keepoutVisible(k) && whole(k.outline)) keys.push('k:' + k.id);
+      for (const d of b.drawings || []) { const box = M.drawingBox(d); if (drawingVisible(d) && whole([[box[0], box[1]], [box[2], box[3]]])) keys.push('d:' + d.id); }
+      (b.cutouts || []).forEach((c, i) => { if (whole(c)) keys.push('x:' + i); });
       selectBoard(keys, { add: drag.add });
     }
   }
@@ -735,6 +814,8 @@ function onKeyDown(e) {
   else if (k === ' ') { spaceDown = true; canvas.style.cursor = 'grab'; }
   else if (k === 'v' && draft) routeVia();
   else if (k === '/' && draft) { draft.posture = draft.posture === 'diag' ? 'straight' : 'diag'; requestBoardDraw(); }
+  else if (k === 'r' && pcb().tool === 'footprint') { pcb().toolOpts.rot = ((pcb().toolOpts.rot || 0) + (e.shiftKey ? 270 : 90)) % 360; requestBoardDraw(); }
+  else if (k === 'x' && pcb().tool === 'footprint') { pcb().toolOpts.side = pcb().toolOpts.side === 'bottom' ? 'top' : 'bottom'; requestBoardDraw(); }
   else if (k === 'r') rotateBoardSelection(e.shiftKey ? -90 : 90);
   else if (k === 'x') flipBoardSelection();
   else if (k === 'l') lockBoardSelection();
@@ -769,11 +850,15 @@ function draw() {
     const s = snapPoint(mouse.x, mouse.y);
     overlay.cursor = { x: s.x, y: s.y, snapped: s.snapped };
   }
-  if (tool === 'outline' || tool === 'zone') {
+  if (DRAWN[tool]) {
     const p = gridPoint();
-    if (poly?.pts.length) { overlay.ghost = [...poly.pts, p]; overlay.ghostClosed = poly.pts.length >= 2; }
+    if (poly?.pts.length) {
+      overlay.ghost = isSlot() ? M.slotOutline(poly.pts[0], p, slotWidth()) : [...poly.pts, p];
+      overlay.ghostClosed = isSlot() || (tool !== 'line' && poly.pts.length >= 2);
+    }
     if (mouse.inside) overlay.cursor = { x: p[0], y: p[1], snapped: false };
-  }
+  } else if (mouse.inside && tool === 'text') overlay.drawing = textAtPointer();
+  else if (mouse.inside && tool === 'footprint') overlay.place = footprintAtPointer();
   if (drag?.type === 'band') overlay.band = { x1: Math.min(drag.x0, mouse.x), y1: Math.min(drag.y0, mouse.y), x2: Math.max(drag.x0, mouse.x), y2: Math.max(drag.y0, mouse.y) };
   renderBoard(canvas, overlay);
 }
