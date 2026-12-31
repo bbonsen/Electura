@@ -96,13 +96,13 @@ components are fitted.
 
 | Feature | State | Package |
 |---|---|---|
-| Places components for short connections and few crossings | ○ | `C1` |
-| Keeps decoupling capacitors at their supply pins | ○ | `C1` |
-| Leaves room around parts with many pads, from pad count and pitch | ○ | `C1` |
+| Places components for short connections and few crossings | ✓ | |
+| Keeps decoupling capacitors at their supply pins | ✓ | |
+| Leaves room around parts with many pads, from pad count and pitch | ✓ | |
 | Routes everything still open, and says what it could not route and why | ○ | `C2` |
 | May redo its own earlier routing; never touches what is locked or drawn by hand | ○ | `C2` |
 | Moves unlocked components a little when that makes a route possible | ○ | `C3` |
-| Shows the result as a proposal: accept, accept in part, or reject; one undo step (the panel is there, nothing proposes yet) | ◐ | `C1` `C2` |
+| Shows the result as a proposal: accept, accept in part, or reject; one undo step (placement does; routing does not exist yet) | ◐ | `C2` |
 
 ### 2.7 Checks
 
@@ -199,7 +199,7 @@ Electura/
 │   ├── electura-altium/      Altium                                           planned  G2
 │   ├── electura-parts/       Digi-Key, Mouser, Octopart: requests and replies  planned  B3
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths  planned  A2
-│   ├── electura-place/       automatic placement                              planned  C1
+│   ├── electura-place/       automatic placement
 │   ├── electura-autoroute/   automatic routing                                planned  C2
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop, heat                               planned  S1 S2
@@ -449,10 +449,14 @@ the board keeps its name.
 segment pushes unlocked tracks and vias away by the clearance of their classes, and gives up
 visibly when something locked is in the way.
 
-**Placement** (`electura-place`, `C1`). First groups parts by how strongly they are connected and
-by sheet, then improves the arrangement step by step. Cost: connection length, crossings of the
-ratsnest, overlap, distance of decoupling capacitors to their pins, and room for tracks around
-parts with many pads. Locked components are fixed points.
+**Placement** (`electura-place`). Groups parts by how strongly they are connected and by sheet for a
+first arrangement, then improves it by simulated annealing: overlaps are allowed at a rising cost,
+what is left of them is cleared up, and after that only moves that keep the rules count. Cost:
+connection length, crossings of the ratsnest, distance of decoupling capacitors to their pins, room
+for tracks around parts with many pads (more where the board has space), and connectors at the edge.
+Locked components are fixed points, and so are those with tracks on their pads. Small boards are
+arranged several times and the best result counts. The outcome depends on the project and a seed
+only, down to the last digit, in the browser as on the desktop.
 
 **Automatic routing** (`electura-autoroute`, `C2`). Searches paths on a layered grid derived from
 the rules. Nets that compete for a place are taken out and routed again at rising cost until no
