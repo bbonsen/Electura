@@ -88,11 +88,11 @@ components are fitted.
 
 | Feature | State | Package |
 |---|---|---|
-| Several layouts of the same schematic, each with its own outline, layers, placement and routing | ● | `A4` |
-| Components fitted or not fitted per configuration; the same layout can serve several | ● | `A4` |
-| Leaving a component out of one layout altogether, without a finding about it | ● | `A4` |
-| A table of all components against all configurations, to set and compare them | ● | `A4` |
-| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once | ● | `A4` `F1` |
+| Several layouts of the same schematic, each with its own outline, layers, placement and routing | ✓ | |
+| Components fitted or not fitted per configuration; the same layout can serve several | ✓ | |
+| Leaving a component out of one layout altogether, without a finding about it | ✓ | |
+| A table of all components against all configurations, to set and compare them | ✓ | |
+| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once | ✓ | |
 
 ### 2.6 Automatic placement and routing
 

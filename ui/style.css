@@ -177,7 +177,7 @@ kbd {
 #left, #right { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 #right-tabs { display: flex; flex: none; margin: 8px 12px 0; background: var(--panel-2); border-radius: 7px; padding: 2px; }
 #right-tabs:empty { display: none; }
-#right-tabs button { flex: 1; justify-content: center; height: 24px; border-radius: 5px; color: var(--muted); }
+#right-tabs button { flex: 1 1 auto; min-width: 0; padding: 0 6px; justify-content: center; height: 24px; border-radius: 5px; color: var(--muted); }
 #right-tabs button.active { background: var(--accent); color: var(--accent-text); }
 #left { grid-area: left; border-right: 1px solid var(--border); }
 #right { grid-area: right; border-left: 1px solid var(--border); overflow-y: auto; }
