@@ -26,11 +26,13 @@ fn judge(project: &Project, name: &str) -> (Vec<String>, usize) {
     // The rules are not in the board file.
     let r = &board(project).rules;
     let class = |name: &str, clearance: f64, width: f64, priority: u32| json!({ "name": name, "clearance": clearance, "track_width": width, "via_diameter": r.via_diameter, "via_drill": r.via_drill, "priority": priority });
+    // The exported board has KiCad's names for the nets.
+    let names = electura_kicad::net_names::net_names(project);
     let mut classes = vec![class("Default", r.clearance, r.track_width, i32::MAX as u32)];
     let mut patterns = Vec::new();
     for (i, (name, c)) in r.classes.iter().enumerate() {
         classes.push(class(name, c.clearance.unwrap_or(r.clearance), c.track_width.unwrap_or(r.track_width), i as u32));
-        patterns.extend(c.nets.iter().map(|net| json!({ "netclass": name, "pattern": net })));
+        patterns.extend(c.nets.iter().map(|net| json!({ "netclass": name, "pattern": names.get(net).unwrap_or(net) })));
     }
     let holes = r.hole_clearance.unwrap_or(0.25);
     let pro = json!({
