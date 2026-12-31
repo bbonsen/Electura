@@ -178,6 +178,8 @@ fn last_id(p: &Project) -> u64 {
         ids.extend(b.tracks.iter().map(|x| x.id.as_str()).chain(b.vias.iter().map(|x| x.id.as_str())).chain(b.zones.iter().map(|x| x.id.as_str())));
         ids.extend(b.keepouts.iter().map(|x| x.id.as_str()).chain(b.drawings.iter().map(|x| x.id.as_str())));
     }
+    // What a layout or a configuration says of a part that is gone must not hold for a new one.
+    ids.extend(p.configurations.iter().flat_map(|c| c.fitted.keys()).chain(p.board.iter().chain(p.layouts.iter().map(|l| &l.board)).flat_map(|b| &b.omitted)).map(String::as_str));
     let number = |id: &str| id[id.trim_end_matches(|c: char| c.is_ascii_digit()).len()..].parse::<u64>().ok();
     ids.into_iter().filter_map(number).filter(|n| *n < u64::MAX / 2).max().unwrap_or(0)
 }

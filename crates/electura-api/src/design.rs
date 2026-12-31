@@ -2,7 +2,7 @@
 //! agents work with. The replies are short and name things the way a person does, because every
 //! word of them is sent to a model.
 
-use crate::args::{arg, opt};
+use crate::args::{arg, opt, resolved};
 use crate::{Area, Command};
 use electura_core::edit::{self, Edit};
 use electura_core::model::{Label, LabelKind, Symbol};
@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, HashMap};
 
 pub const AREA: Area = Area {
     commands: &[
-        Command { name: "design.overview", about: "{project} -> name, sheets with their parts, supplies and the state of the board.", run: overview },
+        Command { name: "design.overview", about: "{project, config?} -> name, sheets with their parts, supplies and the state of the board.", run: overview },
         Command { name: "design.nets", about: "{project, names?: [text], refs?: [text]} -> nets with their pins: all, or those named or touching a part.", run: nets },
-        Command { name: "design.parts", about: "{project, refs: [text]} -> parts in full: pins with their nets, properties, place on the board.", run: parts },
+        Command { name: "design.parts", about: "{project, refs: [text], config?} -> parts in full: pins with their nets, properties, place on the board.", run: parts },
         Command { name: "design.sheet", about: "{project, sheet: name or id} -> what is drawn on a sheet, with ids, positions and nets.", run: sheet },
         Command {
             name: "design.edit",
@@ -40,7 +40,7 @@ fn at(x: f64, y: f64) -> Value {
 }
 
 fn overview(args: &Value) -> Result<Value, String> {
-    let project: Project = arg(args, "project")?;
+    let project = resolved(args, "project")?;
     let a = analyze(&project);
     let mut parts: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for c in &a.netlist.components {
@@ -119,7 +119,7 @@ fn net_of(f: &PinFact, a: &Analysis) -> Value {
 }
 
 fn parts(args: &Value) -> Result<Value, String> {
-    let project: Project = arg(args, "project")?;
+    let project = resolved(args, "project")?;
     let refs: Vec<String> = arg(args, "refs")?;
     let a = analyze(&project);
     check_refs(&refs, &a)?;

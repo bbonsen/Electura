@@ -1,6 +1,7 @@
 //! What the verbs share: arguments, reading and writing files.
 
-use serde_json::Value;
+use electura_api::call;
+use serde_json::{json, Value};
 use std::process::ExitCode;
 
 /// How a verb ends: with an exit code, or a message for the user.
@@ -12,16 +13,20 @@ pub struct Args {
     pub positional: Vec<String>,
     /// The file given with `-o`.
     pub output: Option<String>,
+    /// The configuration given with `--config`, by its name or id.
+    pub config: Option<String>,
     flags: Vec<String>,
 }
 
 impl Args {
     pub fn parse(verb: &str, raw: &[String]) -> Result<Args, String> {
-        let mut a = Args { verb: verb.to_string(), positional: vec![], output: None, flags: vec![] };
+        let mut a = Args { verb: verb.to_string(), positional: vec![], output: None, config: None, flags: vec![] };
         let mut it = raw.iter();
         while let Some(s) = it.next() {
             if s == "-o" || s == "--output" {
                 a.output = Some(it.next().ok_or("-o needs a file name")?.clone());
+            } else if s == "--config" {
+                a.config = Some(it.next().ok_or("--config needs the name of a configuration")?.clone());
             } else if s.starts_with("--") {
                 a.flags.push(s.clone());
             } else {
@@ -51,6 +56,26 @@ impl Args {
         serde_json::from_str(&read(path)?).map_err(|e| format!("{path} is not an Electura project: {e}"))
     }
 
+    /// The arguments of a command that looks at the project as `--config` sees it, with `more`.
+    pub fn request(&self, more: Value) -> Result<Value, String> {
+        let project = self.project()?;
+        let config = self.config.as_deref().map(|c| config_id(&project, c)).transpose()?;
+        let mut request = json!({ "project": project, "config": config });
+        if let (Some(all), Value::Object(more)) = (request.as_object_mut(), more) {
+            all.extend(more);
+        }
+        Ok(request)
+    }
+
+    /// The whole project with everything a proposal has to say, for the request it came from.
+    pub fn accept(&self, request: &Value, proposal: &Value) -> Result<Value, String> {
+        if request["config"].is_null() {
+            return Ok(proposal["project"].clone());
+        }
+        // In the proposal the board is the layout of the configuration.
+        Ok(call("proposal.apply", &json!({ "project": request["project"], "config": request["config"], "proposal": proposal }))?["project"].take())
+    }
+
     /// Write a result to the file given with `-o`, or print it.
     pub fn emit(&self, text: &str) -> Result<(), String> {
         match &self.output {
@@ -66,6 +91,16 @@ impl Args {
     pub fn save(&self, project: &Value) -> Result<(), String> {
         write(self.output.as_deref().unwrap_or(self.file()?), &pretty(project)?)
     }
+}
+
+/// The id of a configuration that is given by its id or its name.
+pub fn config_id(project: &Value, wanted: &str) -> Result<String, String> {
+    let all = project["configurations"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let found = all.iter().find(|c| c["id"] == wanted).or_else(|| all.iter().find(|c| c["name"] == wanted));
+    found.and_then(|c| c["id"].as_str()).map(str::to_string).ok_or_else(|| {
+        let names: Vec<&str> = all.iter().filter_map(|c| c["name"].as_str()).collect();
+        format!("the project has no configuration '{wanted}'{}", if names.is_empty() { String::new() } else { format!("; it has {}", names.join(", ")) })
+    })
 }
 
 pub fn read(path: &str) -> Result<String, String> {

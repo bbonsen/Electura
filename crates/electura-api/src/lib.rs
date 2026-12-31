@@ -52,6 +52,7 @@ areas! {
     plot,
     design,
     board,
+    config,
     place,
     sim,
     autoroute,
