@@ -180,7 +180,10 @@ fn through(name: &str, seed: u64) {
     let mut p = routed(name, &mut r);
     let t = play(&mut p, &mut r, turns, name);
     println!("{name}: {} steps, {} blocked, {} finished, {} changed the board", t.steps, t.blocked, t.done, t.changed);
-    assert!(t.blocked * 2 < t.steps, "{} of {} steps were blocked", t.blocked, t.steps);
+    // A router that refuses everything would pass all of the above. Many of these steps are aimed at
+    // places nobody can get to, on the full boards close to half.
+    assert!(t.blocked * 3 < t.steps * 2, "{} of {} steps were blocked", t.blocked, t.steps);
+    assert!(t.changed * 5 > t.done, "only {} of {} changed the board", t.changed, t.done);
 }
 
 macro_rules! boards {
