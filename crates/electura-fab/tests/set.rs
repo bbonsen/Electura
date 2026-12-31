@@ -5,10 +5,9 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::{example, header, routed_example};
-use electura_core::board::placed_pads;
 use electura_core::netlist::{netlist, Severity};
 use electura_core::pour::{pour, Area, PouredZone};
-use electura_core::{CopperLayer, Project, Via};
+use electura_core::{CopperLayer, Drawing, Graphic, Project, Via};
 use electura_fab::plot::{plot, LayerKind};
 use electura_fab::preset::{find, presets, DrillFormat};
 use electura_fab::read::read;
@@ -154,34 +153,24 @@ fn a_finished_board_has_no_errors_and_an_unfinished_one_has() {
 }
 
 #[test]
-fn a_zone_that_is_not_poured_is_an_error_until_it_is() {
-    let mut project = routed_example();
-    let b = project.board.as_mut().unwrap();
-    b.zones[0].outline = vec![[1.0, 1.0], [51.0, 1.0], [51.0, 41.0], [1.0, 41.0]];
-    let flat = set(&project, "jlcpcb");
-    let issue = flat.report.issues.iter().find(|i| i.code == "zone-not-poured").expect("a short is found");
-    assert!(issue.message.contains("not poured yet") && issue.severity == Severity::Error);
-
-    // The same zone with everything else cut out of it, as package A1 will return it.
+fn copper_of_a_zone_that_covers_other_nets_is_an_error() {
+    let project = routed_example();
     let list = netlist(&project);
-    let board = project.board.as_ref().unwrap();
     let around = |x: f64, y: f64, r: f64| vec![[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
-    let mut poured: Vec<PouredZone> = pour(&project);
-    let mut holes: Vec<Vec<[f64; 2]>> = placed_pads(&project, &list).iter().filter(|p| p.last_layer == 1 && p.net != "GND").map(|p| around(p.x, p.y, p.w.max(p.h) / 2.0 + 0.3)).collect();
-    holes.extend(board.vias.iter().filter(|v| v.net != "GND").map(|v| around(v.x, v.y, v.diameter / 2.0 + 0.3)));
-    for t in board.tracks.iter().filter(|t| t.layer == 1 && t.net != "GND") {
-        for s in t.pts.windows(2) {
-            let (a, b, m) = (s[0], s[1], t.width / 2.0 + 0.3);
-            let long = (b[0] - a[0]).hypot(b[1] - a[1]);
-            let (u, v) = ((b[0] - a[0]) / long * m, (b[1] - a[1]) / long * m);
-            holes.push(vec![[a[0] - u + v, a[1] - v - u], [b[0] + u + v, b[1] + v - u], [b[0] + u - v, b[1] + v + u], [a[0] - u - v, a[1] - v + u]]);
-        }
-    }
-    poured[0].areas[0].holes = holes;
     let (preset, service) = find("jlcpcb", 2).unwrap();
-    let sheet = plot(&project, &list, &poured, preset).unwrap();
-    let report = check::check(&project, &list, &sheet, &poured, preset, service);
-    assert!(!report.issues.iter().any(|i| i.code == "zone-not-poured"), "{:#?}", report.issues);
+    let judge = |pours: &[PouredZone]| check::check(&project, &list, &plot(&project, &list, pours, preset).unwrap(), pours, preset, service);
+
+    // As it is poured it keeps clear of everything.
+    let mut poured: Vec<PouredZone> = pour(&project);
+    assert!(!poured[0].areas.is_empty() && poured[0].areas.iter().any(|a| !a.holes.is_empty()), "the plane goes around other nets");
+    let report = judge(&poured);
+    assert!(!report.issues.iter().any(|i| i.code.starts_with("zone-")), "{:#?}", report.issues);
+
+    // Solid copper over the whole outline does not.
+    poured[0].areas = vec![Area { outline: project.board.as_ref().unwrap().zones[0].outline.clone(), holes: vec![] }];
+    let report = judge(&poured);
+    let issue = report.issues.iter().find(|i| i.code == "zone-short").expect("a short is found");
+    assert!(issue.message.contains("would short them") && issue.severity == Severity::Error);
 
     // Holes that lie apart come out as holes: the area in the file is the area of the copper.
     poured[0].areas = vec![Area { outline: around(20.0, 15.0, 10.0), holes: vec![around(15.0, 10.0, 1.0), around(25.0, 10.0, 2.0), around(20.0, 20.0, 3.0)] }];
@@ -192,6 +181,25 @@ fn a_zone_that_is_not_poured_is_an_error_until_it_is() {
     let electura_fab::read::Form::Area { pts } = &image.items[0].form else { panic!("an area") };
     let twice: f64 = (0..pts.len()).map(|i| (pts[i], pts[(i + 1) % pts.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
     assert!((twice.abs() / 2.0 - (400.0 - 4.0 - 16.0 - 36.0)).abs() < 1e-6, "{}", twice / 2.0);
+}
+
+#[test]
+fn text_on_the_board_is_printed_as_the_check_measures_it() {
+    let mut project = routed_example();
+    let shape = Graphic::Text { x: 20.0, y: 10.0, text: "HEH".into(), size: 2.0, anchor: "start".into(), unit: 0 };
+    project.board.as_mut().unwrap().drawings = vec![Drawing { id: "d1".into(), layer: "silk-bottom".into(), width: None, shape }];
+    let (preset, _) = find("generic", 2).unwrap();
+    let with = plot(&project, &netlist(&project), &[], preset).unwrap();
+    let silk = with.layers.iter().find(|l| l.kind == LayerKind::Silk(electura_fab::plot::Side::Bottom)).unwrap();
+    let lines: Vec<(&Vec<[f64; 2]>, f64)> = silk
+        .objects
+        .iter()
+        .filter_map(|o| if let electura_fab::plot::Draw::Line { pts, width } = &o.draw { Some((pts, *width)) } else { None })
+        .filter(|(_, w)| (w - 0.3).abs() < 1e-9)
+        .collect();
+    let b = electura_core::geom::points_box(&lines.iter().flat_map(|l| l.0.clone()).collect::<Vec<_>>());
+    // Capitals 2 mm high around the middle, strokes of 15 %, and on the back it runs to the left.
+    assert!((b[1] - 9.0).abs() < 1e-9 && (b[3] - 11.0).abs() < 1e-9 && (b[2] - 20.0).abs() < 1e-9 && b[0] > 20.0 - 3.0 * 2.0 * 0.94 && b[0] < 15.0, "{b:?}");
 }
 
 #[test]

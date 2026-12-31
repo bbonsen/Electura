@@ -9,7 +9,7 @@ use electura_core::board::{bottom_layer, component_box, component_pads, pad_nets
 use electura_core::geom::{box_gap, overlaps_polygon, point_in_polygon, points_box, signed_area2};
 use electura_core::netlist::Netlist;
 use electura_core::pour::{Area, PouredZone};
-use electura_core::{Board, BoardComponent, BoardSide, Fill, FootprintGraphic, Graphic, PadKind, PadShape, Project};
+use electura_core::{Board, BoardComponent, BoardSide, Fill, Graphic, PadKind, PadShape, Project};
 
 use crate::font;
 use crate::preset::{Preset, UnplatedSlots};
@@ -170,8 +170,8 @@ fn graphic(shape: &Graphic) -> (Vec<Vec<[f64; 2]>>, bool) {
             (vec![arc([*cx, *cy], *r, *a1, end)], false)
         }
         Graphic::Text { x, y, text, size, anchor, .. } => {
-            // The size of a drawn text is that of its letters with their descenders, as on screen.
-            let height = size * 0.72;
+            // The size of a text is the height of its capitals, as the check and KiCad have it.
+            let height = *size;
             let left = match anchor.as_str() {
                 "start" => *x,
                 "end" => x - font::width(text, height),
@@ -442,14 +442,14 @@ pub fn plot(project: &Project, netlist: &Netlist, pours: &[PouredZone], preset: 
 
     for d in &board.drawings {
         if let Some(kind) = drawing_layer(&d.layer, board) {
-            let usual = if matches!(kind, LayerKind::Silk(_)) { FootprintGraphic::default_width("silk") } else { OUTLINE_WIDTH };
+            let width = if kind == LayerKind::Outline { d.width.unwrap_or(OUTLINE_WIDTH) } else { d.line_width() };
             let mirrored = matches!(kind, LayerKind::Silk(Bottom) | LayerKind::Mask(Bottom) | LayerKind::Paste(Bottom)) || (kind == LayerKind::Copper(bottom) && bottom > 0);
             // A text on the bottom is read from below: it turns around its own position.
             let axis = match (&d.shape, mirrored) {
                 (Graphic::Text { x, .. }, true) => Some(*x),
                 _ => None,
             };
-            sheets.lines(kind, &d.shape, d.width.unwrap_or(usual), |p| axis.map_or(p, |x| [2.0 * x - p[0], p[1]]));
+            sheets.lines(kind, &d.shape, width, |p| axis.map_or(p, |x| [2.0 * x - p[0], p[1]]));
         }
     }
 

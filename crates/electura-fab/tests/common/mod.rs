@@ -21,7 +21,7 @@ pub fn example() -> Project {
 }
 
 /// The example with its parts placed and every connection routed, on two layers, one part on the
-/// bottom, and an area of ground on the bottom that covers nothing else.
+/// bottom, and a ground plane on the bottom that is poured around everything else.
 pub fn routed_example() -> Project {
     static ONCE: OnceLock<Project> = OnceLock::new();
     ONCE.get_or_init(make).clone()
@@ -43,7 +43,7 @@ fn make() -> Project {
     }
     route(&mut p);
     let board = p.board.as_mut().unwrap();
-    board.zones.push(Zone { id: "z1".into(), net: "GND".into(), layer: 1, outline: vec![[45.0, 34.0], [50.5, 34.0], [50.5, 40.5], [45.0, 40.5]], ..Default::default() });
+    board.zones.push(Zone { id: "z1".into(), net: "GND".into(), layer: 1, outline: vec![[0.5, 0.5], [51.5, 0.5], [51.5, 41.5], [0.5, 41.5]], ..Default::default() });
     p
 }
 
@@ -74,6 +74,10 @@ fn route(p: &mut Project) {
             let inside = c[0] > 1 && c[1] > 1 && c[0] + 1 < w && c[1] + 1 < h;
             inside && layers.into_iter().all(|l| room([c[0], c[1], l]) - r >= 0.21)
         };
+        // A via keeps its hole away from every other, those of its own net too.
+        let mut holes: Vec<Shape> = electura_core::board::placed_pads(p, &list).iter().filter_map(|p| p.hole()).collect();
+        holes.extend(board.vias.iter().map(|v| Shape::circle(v.x, v.y, v.drill / 2.0)));
+        let drillable = |c: Cell| holes.iter().all(|h| clearance(h, &Shape::circle(at(c)[0], at(c)[1], 0.15)) >= 0.5);
         // From where the open connection starts, to any copper of the net near its other end.
         let cell = |p: [f64; 2], l: usize| [(p[0] / GRID).round() as usize, (p[1] / GRID).round() as usize, l];
         let (from, to) = (cell(wire.from, wire.from_layer), cell(wire.to, wire.to_layer));
@@ -91,7 +95,7 @@ fn route(p: &mut Project) {
                     next.push(n);
                 }
             }
-            if free(c, 0.3, 0..=1) {
+            if drillable(c) && free(c, 0.3, 0..=1) {
                 next.push([c[0], c[1], 1 - c[2]]);
             }
             for n in next {

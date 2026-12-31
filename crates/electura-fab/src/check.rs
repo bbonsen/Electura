@@ -81,7 +81,7 @@ fn covers(area: &Area, shape: &Shape) -> bool {
 }
 
 /// Zones whose copper touches other nets or leaves the board. This looks at the copper itself, not
-/// at how it was made, so it stays quiet as soon as zones are poured around what is in them.
+/// at how it was made: a second opinion on what is about to be ordered.
 fn zones(board: &Board, items: &[CopperItem], holes: &Plot, pours: &[PouredZone], edge: f64, out: &mut Report) {
     for zone in pours {
         let layer = board.stackup.copper.get(zone.layer).map_or("?", |l| l.name.as_str());
@@ -107,11 +107,11 @@ fn zones(board: &Board, items: &[CopperItem], holes: &Plot, pours: &[PouredZone]
             met.sort_by(|a, b| natural_cmp(a, b));
             met.dedup();
             let message = format!(
-                "The zone on {} ({layer}) is not poured yet: its copper covers {} and would short them. Do not order this board.",
+                "The copper of the zone on {} ({layer}) covers {} and would short them. Do not order this board.",
                 zone.net,
                 list(&met, 4)
             );
-            out.add(Severity::Error, "zone-not-poured", message, at, vec![zone.zone.clone()]);
+            out.add(Severity::Error, "zone-short", message, at, vec![zone.zone.clone()]);
         }
         let side = |a: &Area| {
             let n = a.outline.len();
@@ -122,7 +122,7 @@ fn zones(board: &Board, items: &[CopperItem], holes: &Plot, pours: &[PouredZone]
                 || board.cutouts.iter().any(|c| overlaps_polygon(&Shape { pts: s.pts.clone(), r: edge }, c))
         };
         if let Some(s) = zone.areas.iter().flat_map(side).find(close) {
-            let message = format!("The zone on {} ({layer}) comes closer than {edge:.2} mm to the board edge; its copper would be cut open there. Draw it further inside.", zone.net);
+            let message = format!("The zone on {} ({layer}) comes closer than {edge:.2} mm to the board edge; its copper would be cut open there. Set the distance to the board edge in the rules of the board to that.", zone.net);
             out.add(Severity::Error, "zone-edge", message, Some(s.pts[0]), vec![zone.zone.clone()]);
         }
     }

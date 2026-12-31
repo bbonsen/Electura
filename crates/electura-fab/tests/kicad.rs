@@ -190,6 +190,33 @@ fn difference(ours: &Image, theirs: &Image, shift: [f64; 2]) -> Difference {
 // ---------------------------------------------------------------------------------------------
 // The boards
 
+/// An area as one ring: every hole, from left to right, is joined by a level cut from its leftmost
+/// corner to what is next to the left of it. Made here and not taken from the crate, so that a
+/// mistake there shows.
+fn joined(area: &Area) -> Vec<[f64; 2]> {
+    let mut ring = area.outline.clone();
+    let leftmost = |h: &Vec<[f64; 2]>| (0..h.len()).min_by(|&a, &b| h[a][0].total_cmp(&h[b][0])).unwrap();
+    let mut holes: Vec<&Vec<[f64; 2]>> = area.holes.iter().collect();
+    holes.sort_by(|a, b| a[leftmost(a)][0].total_cmp(&b[leftmost(b)][0]));
+    for hole in holes {
+        let start = leftmost(hole);
+        let [x, y] = hole[start];
+        let (edge, at) = (0..ring.len())
+            .filter_map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let cut = ((a[1] <= y) != (b[1] <= y)).then(|| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))?;
+                (cut <= x).then_some((i, cut))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("the outline is around the hole");
+        let mut cut = vec![[at, y]];
+        cut.extend((0..=hole.len()).map(|k| hole[(start + k) % hole.len()]));
+        cut.push([at, y]);
+        ring.splice(edge + 1..edge + 1, cut);
+    }
+    ring
+}
+
 /// KiCad only plots the fill a file has. Put the copper `pours` has into the zones, holes joined by
 /// a cut the way KiCad stores them.
 fn with_fill(text: &str, pours: &[PouredZone], layers: usize) -> String {
@@ -199,16 +226,7 @@ fn with_fill(text: &str, pours: &[PouredZone], layers: usize) -> String {
         let layer = if zone.layer == 0 { "F.Cu".into() } else if zone.layer + 1 == layers { "B.Cu".into() } else { format!("In{}.Cu", zone.layer) };
         let mut fill = String::new();
         for area in &zone.areas {
-            let mut pts = area.outline.clone();
-            for hole in &area.holes {
-                // From the first corner of the outline to the first of the hole and back. Enough
-                // here: the test's holes are in sight of that corner.
-                let end = pts.len() - area.outline.len() + 1;
-                let mut cut = hole.clone();
-                cut.push(hole[0]);
-                cut.push(area.outline[0]);
-                pts.splice(end..end, cut);
-            }
+            let pts = joined(area);
             let pts: String = pts.iter().map(|p| format!("(xy {} {})", p[0], p[1])).collect();
             fill += &format!("(filled_polygon (layer \"{layer}\") (pts {pts}))");
         }
@@ -243,12 +261,9 @@ fn boards() -> Vec<Board> {
     let shapes = [asym3(), odd(), free_form()];
     let make = |name, project: Project| Board { name, pours: pour(&project), project };
     let mut two = make("every pad shape, 2 layers", routed_project("two", &shapes, 2));
-    // Copper with holes in it, as a poured zone has: the example has a corner where nothing is.
-    let mut example = make("the example, 2 layers", routed_example());
-    let square = |x: f64, y: f64, s: f64| vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
-    let first = &mut example.pours[0].areas[0];
-    let [x, y] = first.outline[0];
-    first.holes = vec![square(x + 2.0, y + 1.0, 1.0), square(x + 1.0, y + 3.0, 1.5)];
+    // Its ground plane is poured around everything on the bottom.
+    let example = make("the example, 2 layers", routed_example());
+    assert!(example.pours[0].areas.iter().map(|a| a.holes.len()).sum::<usize>() > 5);
     two.pours.truncate(two.project.board.as_ref().unwrap().zones.len());
     vec![two, make("every pad shape, 4 layers", routed_project("four", &shapes, 4)), example]
 }
