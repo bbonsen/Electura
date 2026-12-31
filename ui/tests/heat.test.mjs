@@ -100,8 +100,19 @@ test('parts are given their heat, the board is calculated, and all of it is undo
   assert.equal(labelled('Air is at').value, '25');
   await enter('Air is at', '40');
 
+  // A heat sink, and without it again.
+  await enter('Resistance to the air of U1', '30 K/W');
+  assert.equal(props('U1').rair, '30');
   button('Calculate').click();
-  await until(() => /warmest place/.test(panel().textContent) && button('Calculate again'));
+  await until(() => /go straight from parts to the air/.test(panel().textContent) && button('Calculate again'));
+  assert.match(panel().textContent, /To the air.*U1 also gives heat to the air past the board, through 30 K\/W as entered/s);
+  await enter('Resistance to the air of U1', '');
+  assert.ok(!props('U1').rair);
+  undo(); undo();
+  assert.ok(!props('U1').rair);
+
+  button('Calculate').click();
+  await until(() => !/go straight from parts/.test(panel().textContent) && /warmest place/.test(panel().textContent) && button('Calculate again'));
   assert.match(panel().textContent, /above the air of 40 °C.*600 mW from parts/s);
   assert.match(panel().textContent, /What this rests on.*Air of 40 °C flows along both sides at 1 m\/s.*no net has both a source and a load/s);
   const legend = $('analysis-legend');

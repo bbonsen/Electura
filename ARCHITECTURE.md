@@ -292,6 +292,7 @@ here gives them their function.
 | `DesignRules.holeClearance`, `DesignRules.silkClearance` | further minimum distances | `A1` |
 | `Part.props.power` | what a part dissipates, in watts: `1.2` or `800m`. The value can name the pins the heat goes through, `2,4=1.2`, also several: `1=0.5; 2=0.3` | `S2` |
 | `Part.props.rth` | thermal resistance from the chip to those pads or the case beneath (θJB, θJC), in K/W. Not the one to the air | `S2` |
+| `Part.props.rair` | thermal resistance from the chip to the air past the board, in K/W: a heat sink with what lies between, or a housing that stands up. Not the θJA of a part soldered to a board, which has the board in it | `S2` |
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
 | `Part.props.height` | how high a part stands above the board, in millimetres: `5.2`. Without it the height follows from the footprint | `A3` |
@@ -611,6 +612,9 @@ Plated holes are links from layer to layer.
 * *What gives heat.* The property `power` of the fitted parts, through the pads it names; else through a
   pad much larger than those on other nets and what is on its net; else through all pads. And the loss in
   every net that has a source and a load.
+* *Past the board.* With the property `rair` a part has a second way out, from the chip through its housing
+  or heat sink to the air. The program does not guess it: the board counts as bare, so the tops of flat parts
+  are in the calculation already, and for others the housing decides.
 * *What takes it away.* Both faces: convection by textbook formulas for a plate of the size of the board,
   lying, standing or in moving air, and radiation. Or a number the user enters.
 * *Heat and current agree.* The voltages are solved for with the copper as warm as it gets, the
@@ -624,10 +628,11 @@ Plated holes are links from layer to layer.
   Two published boards were compared (`tests/heat.rs`), and nothing was adjusted to them. A TO-252 with
   twelve patterns of copper (ROHM 64AN140E) comes out between 21 % too cool and 9 % too warm, eleven of the
   twelve within 20 %; the note gives its curves for the surroundings of JESD51-2A and does not say of each
-  point that it was measured. A SOT-223 (TI SNVA036B), which was measured, comes out 40 to 80 % too warm:
-  a small package also gives heat to the air itself and through its other leads, and that is not modelled.
-* *Not done.* Heat that leaves through the housing of a part or a heat sink, enclosures, warming up over
-  time, layers at unequal distances.
+  point that it was measured. A SOT-223 (TI SNVA036B), which was measured, comes out 40 to 80 % too warm,
+  and why is not known. It is not its housing: with a generous value for that it is still 35 to 61 % too warm,
+  and what is missing grows with the copper around the part. No published board with a heat sink was compared.
+* *Not done.* A housing or heat sink whose resistance changes with temperature and moving air, enclosures,
+  warming up over time, layers at unequal distances.
 
 **Functional safety** (`electura-fmeda`, `S3`). Starts from the fitted components of the chosen
 configuration. A component gets a class (film resistor, ceramic capacitor, MOSFET, connector, …) from

@@ -48,7 +48,7 @@ function parts() {
   return all.sort((a, b) => !!b.said - !!a.said || likely(a.ref) - likely(b.ref) || natural(a.ref, b.ref));
 }
 
-/** Set `power` or `rth` of a part: one undo step. */
+/** Set `power`, `rth` or `rair` of a part: one undo step. */
 export function assignHeat(ref, change) {
   try {
     const { project, twins } = call('sim.assignHeat', { project: state.project, config: state.config, ref, ...change });
@@ -136,7 +136,8 @@ function partView({ ref, value, said }) {
   return h('div', { class: 'heat-part' },
     h('div', {}, h('strong', {}, ref), h('small', { title: small }, small)),
     several ? h('span', { title: said.pins.map(([pins, v]) => `pin ${pins.join(', ')}: ${withUnit(v, 'W')}`).join('; ') }, withUnit(said.power, 'W')) : input('power', 'W', 'Watts'),
-    input('rth', 'K/W', 'Thermal resistance'));
+    input('rth', 'K/W', 'Thermal resistance'),
+    input('rair', 'K/W', 'Resistance to the air'));
 }
 
 function partsView() {
@@ -145,8 +146,8 @@ function partsView() {
   const listed = now.more || all.length <= FEW ? all : all.slice(0, Math.max(set, 6));
   const { nets, problems } = given();
   return h('section', {}, h('h3', {}, 'What gives heat'),
-    h('p', {}, 'How much does each part dissipate? With its thermal resistance from chip to pads (R θJB or θJC in the datasheet, not θJA) you also learn how warm it gets inside.'),
-    h('div', { class: 'heat-part heat-head' }, h('span', {}, 'Part'), h('span', {}, 'W'), h('span', {}, 'K/W')),
+    h('p', {}, 'How much does each part dissipate? With its thermal resistance from chip to pads (R θJB or θJC in the datasheet, not θJA) you also learn how warm it gets inside. A heat sink, or a housing that stands up from the board, takes heat straight to the air: enter its resistance from chip to air.'),
+    h('div', { class: 'heat-part heat-head' }, h('span', {}, 'Part'), h('span', {}, 'W'), h('span', { title: 'Thermal resistance from chip to pads' }, 'K/W to pads'), h('span', { title: 'Thermal resistance from chip to air past the board: heat sink or housing alone. Not the θJA of a part that is soldered to a board, which has the board in it.' }, 'K/W to air')),
     h('div', { class: 'analysis-parts' }, listed.map(partView)),
     all.length > listed.length ? h('button', { class: 'outline small', onclick: () => { now.more = true; draw(); } }, `Show ${all.length - listed.length} more`) : null,
     problems.map((x) => h('div', { class: 'analysis-finding' }, h('span', { class: 'dot warning' }), h('span', {}, x.message))),
@@ -175,18 +176,19 @@ const over = (value, limit) => h('span', { class: value > limit ? 'over' : '' },
 
 function resultView(r) {
   const { hottest, power, options } = r;
+  const aside = r.parts.some((p) => p.aside != null);
   const what = (c) => `${c.kind === 'track' ? `Track ${digits(c.width)} mm, ${M.layerName(c.layer)}` : c.kind === 'via' ? `Via ${digits(c.width)} mm` : `Pin of ${c.item.slice(2)}`} (${c.net})`;
   const from = [power.parts > 0 && `${withUnit(power.parts, 'W')} from parts`, power.copper > 0 && `${withUnit(power.copper, 'W')} from the copper`].filter(Boolean).join(' and ');
   return [
     h('section', {},
       now.stale ? staleView() : null,
       h('div', { class: 'analysis-headline' }, degrees(hottest.temperature), ' ', h('small', {}, 'at the warmest place')),
-      h('p', {}, `${digits(hottest.temperature - options.air)} K above the air of ${digits(options.air)} °C; the board is at ${degrees(r.mean)} on average. ${from ? `It has to get rid of ${from}.` : 'Nothing on it gives heat.'}`),
+      h('p', {}, `${digits(hottest.temperature - options.air)} K above the air of ${digits(options.air)} °C; the board is at ${degrees(r.mean)} on average. ${from ? `It has to get rid of ${from}.` : 'Nothing on it gives heat.'}${power.aside > 0 ? ` Of that, ${withUnit(power.aside, 'W')} go straight from parts to the air.` : ''}`),
       shownLayers().length > 1 ? segment('Layer', shownLayers().map((l) => [l, M.layerName(l)]), state.pcb.layer, setLayer) : null),
     findingsView(r),
     h('section', {},
-      r.parts.length ? folded('parts', `Parts (${r.parts.length})`, table(['Part', 'Gives', 'At its pads', 'Inside'], r.parts.map((p) => [
-        link(p.ref, { ...p, items: ['c:' + p.ref] }), withUnit(p.power, 'W'), over(p.board, options.boardLimit), p.inside == null ? '–' : over(p.inside, options.partLimit)]))) : null,
+      r.parts.length ? folded('parts', `Parts (${r.parts.length})`, table(['Part', 'Gives', ...(aside ? ['To the air'] : []), 'At its pads', 'Inside'], r.parts.map((p) => [
+        link(p.ref, { ...p, items: ['c:' + p.ref] }), withUnit(p.power, 'W'), ...(aside ? [p.aside == null ? '–' : withUnit(p.aside, 'W')] : []), over(p.board, options.boardLimit), p.inside == null ? '–' : over(p.inside, options.partLimit)]))) : null,
       r.nets.length ? folded('nets', `Nets with current (${r.nets.length})`, table(['Net', 'Loss', 'Drop, warm', 'Drop, cold'], r.nets.map((n) => [
         n.net, withUnit(n.power, 'W'), n.drop ? withUnit(Math.abs(n.drop.volts), 'V') : '–', n.coldDrop == null ? '–' : withUnit(Math.abs(n.coldDrop), 'V')]))) : null,
       r.carriers.length ? folded('carriers', 'Warmest tracks and vias', table(['', 'Warmest', 'Carries', 'Loss'], r.carriers.slice(0, 30).map((c) => [

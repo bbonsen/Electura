@@ -114,6 +114,9 @@ pub struct HeatPart {
     /// From the inside to the pads, in K/W.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rth: Option<f64>,
+    /// From the inside to the air past the board, through the housing or a heat sink, in K/W.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rair: Option<f64>,
     /// Pins named in the property: those the heat goes through, each entry with its watts.
     pub pins: Vec<(Vec<String>, f64)>,
 }
@@ -128,22 +131,24 @@ pub struct HeatParts {
     pub problems: Vec<crate::Problem>,
 }
 
-/// The parts with a property `power` (watts, `1.2`, `800m` or per pins `2,4=1.2`) or `rth` (K/W).
+/// The parts with a property `power` (watts, `1.2`, `800m` or per pins `2,4=1.2`), `rth` or `rair` (K/W).
 pub fn heat_parts(netlist: &Netlist) -> HeatParts {
     let mut out = HeatParts::default();
     for c in &netlist.components {
         let text = |key: &str| c.props.get(key).map(|t| t.trim()).filter(|t| !t.is_empty());
         let mut problem = |key: &str, text: &str, why: &str| out.problems.push(crate::Problem { reference: c.reference.clone(), message: format!("The property '{key}' of {} is '{text}', but {why}.", c.reference) });
-        let rth = text("rth").and_then(|t| match parse(&t.replace("°C", "").replace("K/W", "").replace("/W", ""), 'K').as_deref() {
+        let mut resistance = |key: &str| text(key).and_then(|t| match parse(&t.replace("°C", "").replace("K/W", "").replace("/W", ""), 'K').as_deref() {
             Ok([(None, v)]) if *v >= 0.0 => Some(*v),
             _ => {
-                problem("rth", t, "that is not a thermal resistance in K/W");
+                problem(key, t, "that is not a thermal resistance in K/W");
                 None
             }
         });
+        // Nothing passes heat to the air without any resistance: 0 stands for not given.
+        let (rth, rair) = (resistance("rth"), resistance("rair").filter(|v| *v > 0.0));
         let Some(given) = text("power") else {
-            if let Some(rth) = rth {
-                let part = HeatPart { reference: c.reference.clone(), value: c.value.clone(), power: 0.0, rth: Some(rth), pins: Vec::new() };
+            if rth.is_some() || rair.is_some() {
+                let part = HeatPart { reference: c.reference.clone(), value: c.value.clone(), power: 0.0, rth, rair, pins: Vec::new() };
                 if c.dnp { out.not_fitted.push(part) } else { out.parts.push(part) }
             }
             continue;
@@ -164,6 +169,7 @@ pub fn heat_parts(netlist: &Netlist) -> HeatParts {
             value: c.value.clone(),
             power: entries.iter().map(|e| e.1).sum(),
             rth,
+            rair,
             pins: entries.into_iter().filter_map(|(pins, v)| Some((pins?, v))).collect(),
         };
         if c.dnp { out.not_fitted.push(part) } else { out.parts.push(part) }
@@ -186,13 +192,15 @@ pub struct Warmth {
     /// In K/W; 0 takes it away.
     #[serde(default)]
     pub rth: Option<f64>,
+    #[serde(default)]
+    pub rair: Option<f64>,
 }
 
 /// Write what a part dissipates into its properties. Returns the references of the parts that change with
 /// it, as [`crate::assign`] does.
 pub fn assign_heat(project: &mut Project, netlist: &Netlist, w: &Warmth) -> Result<Vec<String>, String> {
     let component = netlist.components.iter().find(|c| c.reference == w.reference).ok_or_else(|| format!("There is no part {}.", w.reference))?;
-    for (what, v) in [("dissipation", w.power), ("thermal resistance", w.rth)] {
+    for (what, v) in [("dissipation", w.power), ("thermal resistance", w.rth), ("thermal resistance to the air", w.rair)] {
         if v.is_some_and(|v| !v.is_finite() || v < 0.0) {
             return Err(format!("The {what} has to be a number that is not below zero."));
         }
@@ -212,8 +220,10 @@ pub fn assign_heat(project: &mut Project, netlist: &Netlist, w: &Warmth) -> Resu
         }
         set("power", if power == 0.0 { String::new() } else { write(&vec![(pins, power)]) });
     }
-    if let Some(rth) = w.rth {
-        set("rth", if rth == 0.0 { String::new() } else { rth.to_string() });
+    for (key, value) in [("rth", w.rth), ("rair", w.rair)] {
+        if let Some(v) = value {
+            set(key, if v == 0.0 { String::new() } else { v.to_string() });
+        }
     }
     Ok(set_properties(project, netlist, component, &changed))
 }
@@ -237,6 +247,9 @@ pub struct PartResult {
     pub inside: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rth: Option<f64>,
+    /// Watts that go to the air past the board, where a way for them is given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aside: Option<f64>,
     pub layer: usize,
     pub x: f64,
     pub y: f64,
@@ -299,6 +312,8 @@ pub struct Balance {
     pub copper: f64,
     pub top: f64,
     pub bottom: f64,
+    /// From the parts to the air, past the board.
+    pub aside: f64,
 }
 
 /// The temperature of one copper layer, laminate between the copper included.
@@ -359,6 +374,29 @@ struct Entry {
     nodes: Vec<(u32, f64)>,
     layer: usize,
     at: [f64; 2],
+    way: Option<Way>,
+}
+
+/// The second way out of a part: from the chip through housing or heat sink to the air, in K/W, next to
+/// the one from the chip to the pads. With `P` watts in the chip and pads `T` above the air, the board gets
+/// `(P rair - T) / (rth + rair)`: a source, and a conductance from the pads to the air. Each pad has its
+/// share of both, so their sum is exact, and the equations stay symmetric.
+#[derive(Clone, Copy)]
+struct Way {
+    rth: f64,
+    rair: f64,
+}
+
+impl Way {
+    /// From the pads to the air, in W/K.
+    fn conductance(self) -> f64 {
+        1.0 / (self.rth + self.rair)
+    }
+
+    /// The part of the dissipation that goes into pads as warm as the air.
+    fn share(self) -> f64 {
+        self.rair / (self.rth + self.rair)
+    }
 }
 
 /// A net with current in it.
@@ -384,6 +422,8 @@ struct Blocks {
     /// Level of each copper layer.
     level_of: Vec<usize>,
     links: Vec<(u32, u32, f64)>,
+    /// From nodes through parts to the air, in W/K.
+    aside: Vec<(u32, f64)>,
     /// All conductors, layer by layer.
     copper: Vec<Vec<Piece>>,
 }
@@ -422,6 +462,10 @@ impl Blocks {
             left[b as usize] += flow;
         }
         let mut ground = vec![0.0; self.count()];
+        for &(node, g) in &self.aside {
+            left[node as usize] -= g * rise[node as usize];
+            ground[node as usize] += g;
+        }
         for (node, _, q, slope) in self.faces(air, rise) {
             left[node] -= q;
             ground[node] += slope;
@@ -641,7 +685,7 @@ impl HeatAnalyser {
         let grid = Grid::new(bounds, &self.outline, &fine, 2.0 / o.fineness, most);
         let level_of: Vec<usize> = (0..count).map(|l| levels.iter().position(|v| v.1 == Some(l)).expect("every layer has its level")).collect();
         let n = levels.len();
-        let mut b = Blocks { grid, levels, level_of, links: Vec::new(), copper };
+        let mut b = Blocks { grid, levels, level_of, links: Vec::new(), aside: Vec::new(), copper };
         let covered: Vec<Vec<f32>> = b.copper.iter().map(|pieces| b.grid.raster.of_pieces(pieces)).collect();
         let foil: Vec<f64> = board.stackup.copper.iter().map(|l| COPPER * l.thickness_um.max(0.0) * 1e-6).collect();
         let half = |i: usize| -> f64 {
@@ -704,7 +748,7 @@ impl HeatAnalyser {
             let pads: Vec<&PlacedPad> = self.pads.iter().filter(|p| p.reference == given.reference).collect();
             let groups = if given.pins.is_empty() { vec![(Vec::new(), 1.0)] } else { given.pins.clone() };
             let all: f64 = groups.iter().map(|g| g.1).sum::<f64>();
-            let mut entry = Entry { part, pads: Vec::new(), nodes: Vec::new(), layer: 0, at: [0.0; 2] };
+            let mut entry = Entry { part, pads: Vec::new(), nodes: Vec::new(), layer: 0, at: [0.0; 2], way: given.rair.map(|rair| Way { rth: given.rth.unwrap_or(0.0), rair }) };
             let mut nodes: Vec<(u32, f64)> = Vec::new();
             let mut largest = -1.0;
             for (pins, watts) in &groups {
@@ -767,11 +811,16 @@ impl HeatAnalyser {
         into.heat.sort_by_key(|h| h.0);
     }
 
+    /// What a part gives into pads as warm as the air, in watts.
+    fn for_pads(&self, e: &Entry) -> f64 {
+        self.given.parts[e.part].power * e.way.map_or(1.0, Way::share)
+    }
+
     /// Heat into every node.
     fn sources(&self, b: &Blocks) -> Vec<f64> {
         let mut q = vec![0.0; b.count()];
         for e in &self.entries {
-            e.nodes.iter().for_each(|&(n, share)| q[n as usize] += share * self.given.parts[e.part].power);
+            e.nodes.iter().for_each(|&(n, share)| q[n as usize] += share * self.for_pads(e));
         }
         for (n, p) in self.nets.iter().flat_map(|n| &n.heat) {
             q[*n as usize] += p;
@@ -816,8 +865,9 @@ impl HeatAnalyser {
                 says(at, "Taking the copper from the board".into())
             }
             Stage::Cut(copper) => {
-                let b = self.blocks(copper);
+                let mut b = self.blocks(copper);
                 self.entries = self.enter(&b);
+                b.aside = self.entries.iter().filter_map(|e| Some((e, e.way?.conductance()))).flat_map(|(e, g)| e.nodes.iter().map(move |&(n, share)| (n, share * g))).collect();
                 self.rise = vec![0.0; b.count()];
                 self.stage = Stage::Volts(Box::new(b), 0, None);
                 says(0.4, "Dividing the board".into())
@@ -876,6 +926,7 @@ impl HeatAnalyser {
                 // is what one watt there does to this one.
                 let hot = (0..b.count()).filter(|n| b.levels[n % b.levels.len()].1.is_some()).max_by(|&x, &y| self.rise[x].total_cmp(&self.rise[y]).then(y.cmp(&x))).expect("a board has copper layers");
                 let mut ground = vec![0.0; b.count()];
+                b.aside.iter().for_each(|&(n, g)| ground[n as usize] += g);
                 for (c, column) in b.grid.columns.iter().enumerate() {
                     for (up, level) in [(true, 0), (false, b.levels.len() - 1)] {
                         let n = b.node(c, level);
@@ -944,7 +995,7 @@ impl HeatAnalyser {
     /// What everything adds to the hottest place, given what one watt anywhere does to it.
     fn causes(&self, response: &[f64]) -> Vec<Cause> {
         let of = |nodes: &[(u32, f64)]| nodes.iter().map(|&(n, w)| response[n as usize] * w).sum::<f64>();
-        let mut out: Vec<Cause> = self.entries.iter().map(|e| Cause { name: self.given.parts[e.part].reference.clone(), kind: "part", rise: of(&e.nodes) * self.given.parts[e.part].power }).collect();
+        let mut out: Vec<Cause> = self.entries.iter().map(|e| Cause { name: self.given.parts[e.part].reference.clone(), kind: "part", rise: of(&e.nodes) * self.for_pads(e) }).collect();
         out.extend(self.nets.iter().map(|n| Cause { name: n.name.clone(), kind: "net", rise: of(&n.heat) }));
         out.retain(|c| c.rise > 0.0);
         out.sort_by(|a, b| b.rise.total_cmp(&a.rise).then_with(|| natural_cmp(&a.name, &b.name)));
@@ -977,13 +1028,15 @@ impl HeatAnalyser {
             .filter(|e| !e.nodes.is_empty())
             .map(|e| {
                 let given = &self.given.parts[e.part];
-                let board = air + e.nodes.iter().map(|&(n, share)| self.rise[n as usize] * share).sum::<f64>();
-                PartResult { reference: given.reference.clone(), power: given.power, pads: e.pads.clone(), board, inside: given.rth.map(|r| board + r * given.power), rth: given.rth, layer: e.layer, x: e.at[0], y: e.at[1] }
+                let rise = e.nodes.iter().map(|&(n, share)| self.rise[n as usize] * share).sum::<f64>();
+                let aside = e.way.map(|w| given.power - self.for_pads(e) + rise * w.conductance());
+                let inside = given.rth.map(|r| air + rise + r * (given.power - aside.unwrap_or(0.0)));
+                PartResult { reference: given.reference.clone(), power: given.power, pads: e.pads.clone(), board: air + rise, inside, rth: given.rth, aside, layer: e.layer, x: e.at[0], y: e.at[1] }
             })
             .collect();
         parts.sort_by(|a, b| b.inside.unwrap_or(b.board).total_cmp(&a.inside.unwrap_or(a.board)).then_with(|| natural_cmp(&a.reference, &b.reference)));
 
-        let mut power = Balance { parts: self.entries.iter().filter(|e| !e.nodes.is_empty()).map(|e| self.given.parts[e.part].power).sum(), copper: self.nets.iter().map(|n| n.power - n.lost).sum(), ..Default::default() };
+        let mut power = Balance { parts: self.entries.iter().filter(|e| !e.nodes.is_empty()).map(|e| self.given.parts[e.part].power).sum(), copper: self.nets.iter().map(|n| n.power - n.lost).sum(), aside: parts.iter().filter_map(|p| p.aside).sum(), ..Default::default() };
         let (mut sum, mut area) = (0.0, 0.0);
         for (i, (node, up, q, _)) in b.faces(&self.air, &self.rise).enumerate() {
             *(if up { &mut power.top } else { &mut power.bottom }) += q;

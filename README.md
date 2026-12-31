@@ -98,11 +98,11 @@ way there, in work packages.
   as a map with numbers, with the values under the pointer. Findings in words: the largest drop and
   where, tracks and vias that carry more than is sensible with the width that would do, loads
   without a connection. Every result says what it assumes. Sources and loads are kept with the parts.
-* **Heat** (*Tools → Heat*) — say what the parts dissipate and how the board is cooled, and see its
-  temperature on every layer as a map, with the values under the pointer. The loss in the copper counts
-  as well, and the voltage drop is given for copper as warm as it gets. Findings in words: what gets
-  hottest, which part or net it comes from, and what would help. Every result says what it assumes and
-  how far it was off on published boards: small packages come out clearly too warm.
+* **Heat** (*Tools → Heat*) — say what the parts dissipate, which of them have a heat sink and how the
+  board is cooled, and see its temperature on every layer as a map, with the values under the pointer. The
+  loss in the copper counts as well, and the voltage drop is given for copper as warm as it gets. Findings
+  in words: what gets hottest, which part or net it comes from, and what would help. Every result says what
+  it assumes and how far it was off on published boards; a small package came out clearly too warm there.
 * **Functional safety** (*Tools → Functional safety (FMEDA)*) — for ISO 26262 and IEC 61508. Every
   fitted part gets a failure rate and failure modes from public handbooks, from a table you load or
   from what you enter. You say what each failure does to your safety goals and which mechanism

@@ -15,7 +15,7 @@ pub const VERBS: &[Verb] = &[Verb {
     run: sim,
 }, Verb {
     name: "heat",
-    usage: &[("<project> [air] [--upright] [--config name] [-o file]", "Temperature of the board and its parts (properties 'power' in W and 'rth' in K/W) in still air of so many °C, 25 if not given; -o writes all of it as JSON")],
+    usage: &[("<project> [air] [--upright] [--config name] [-o file]", "Temperature of the board and its parts (properties 'power' in W, 'rth' to the pads and 'rair' to the air past the board in K/W) in still air of so many °C, 25 if not given; -o writes all of it as JSON")],
     run: heat,
 }];
 
@@ -81,7 +81,8 @@ fn heat(args: &Args) -> Outcome {
     }
     for p in list(&r, "parts") {
         let inside = p["inside"].as_f64().map_or(String::new(), |t| format!("  inside {t:.1} °C"));
-        println!("part  {:20} {:.3} W  board {:.1} °C{inside}", text(p, "ref"), number(p, "power"), number(p, "board"));
+        let aside = p["aside"].as_f64().map_or(String::new(), |w| format!("  {w:.3} W straight to the air"));
+        println!("part  {:20} {:.3} W  board {:.1} °C{inside}{aside}", text(p, "ref"), number(p, "power"), number(p, "board"));
     }
     for n in list(&r, "nets") {
         let drop = n["drop"]["volts"].as_f64().map_or(String::new(), |v| format!("  drop {:.1} mV, cold {:.1} mV", v.abs() * 1e3, number(n, "coldDrop").abs() * 1e3));

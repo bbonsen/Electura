@@ -30,7 +30,7 @@ fn rise(a: &HeatAnalysis) -> f64 {
 }
 
 fn balanced(a: &HeatAnalysis) {
-    within(a.power.top + a.power.bottom, a.power.parts + a.power.copper, 1e-3, "what goes in comes out");
+    within(a.power.top + a.power.bottom + a.power.aside, a.power.parts + a.power.copper, 1e-3, "what goes in comes out");
     let causes: f64 = a.hottest.causes.iter().map(|c| c.rise).sum();
     within(causes, a.hottest.temperature - a.options.air, 2e-3, "the causes are all of the rise");
 }
@@ -194,6 +194,53 @@ fn loaded() -> Bench {
     b
 }
 
+/// A heat sink on a board that is equally warm all over. By hand, two resistors beside each other: from the
+/// chip through `rth` and the board, `1 / (2 A h)`, and through the heat sink.
+#[test]
+fn a_heat_sink_takes_its_share() {
+    for (rth, rair) in [(Some(5.0), 20.0), (Some(2.0), 300.0), (None, 40.0)] {
+        let mut b = Bench::new(50.0, 40.0);
+        b.board().stackup.copper.iter_mut().for_each(|l| l.thickness_um = 400.0);
+        let (first, second) = (rair.to_string(), rth.map(|r: f64| r.to_string()));
+        let mut props = vec![("power", "1.5"), ("rair", first.as_str())];
+        props.extend(second.as_deref().map(|r| ("rth", r)));
+        b.part("U1", [25.0, 20.0], vec![smd("1", 0.0, 0.0, 49.9, 39.9)], &[("1", "V", PinType::Passive)], &props);
+        let a = heat(&b.project, &thin(12.0)).unwrap();
+        let (r, board) = (rth.unwrap_or(0.0), 1.0 / (2.0 * 12.0 * 20e-4));
+        let chip = 1.5 / (1.0 / rair + 1.0 / (r + board));
+        within(rise(&a), chip * board / (r + board), 0.01, &format!("board beside {rair} K/W"));
+        within(a.parts[0].aside.unwrap(), chip / rair, 0.01, "through the heat sink");
+        assert_eq!(a.parts[0].inside.is_some(), rth.is_some());
+        a.parts[0].inside.into_iter().for_each(|t| within(t - 20.0, chip, 0.01, "chip"));
+        balanced(&a);
+    }
+}
+
+/// Several pads, each as warm as it is, and a part that gives no heat itself but has a heat sink: it cools.
+#[test]
+fn heat_sinks_among_other_parts() {
+    let with = |power: &str, sink: Option<&str>| {
+        let mut b = loaded();
+        let mut props = vec![("power", power), ("rth", "4")];
+        props.extend(sink.map(|s| ("rair", s)));
+        b.part("Q9", [20.0, 22.0], vec![smd("1", -3.0, 0.0, 2.0, 2.0), smd("2", 3.0, 0.0, 2.0, 2.0)], &[("1", "V", PinType::Passive), ("2", "S", PinType::Passive)], &props);
+        let a = heat(&b.project, &HeatOptions::default()).unwrap();
+        balanced(&a);
+        a
+    };
+    let of = |a: &HeatAnalysis| a.parts.iter().find(|p| p.reference == "Q9").unwrap().clone();
+    let (bare, sink) = (with("1", None), with("1", Some("30")));
+    assert!(of(&bare).aside.is_none() && of(&sink).board < of(&bare).board - 5.0);
+    let (idle, cooler) = (with("0", None), with("0", Some("30")));
+    let q = of(&cooler);
+    within(q.aside.unwrap(), (q.board - 25.0) / 34.0, 1e-6, "from the board through the part to the air");
+    assert!(cooler.hottest.temperature < idle.hottest.temperature && q.inside.unwrap() < q.board);
+    let said = |a: &HeatAnalysis, what: &str| a.assumptions.iter().any(|t| t.contains(what));
+    assert!(said(&sink, "Q9 also gives heat to the air past the board, through 30 K/W") && !said(&bare, "also gives heat"));
+    let without = |a: &HeatAnalysis| a.assumptions.iter().find(|t| t.starts_with("No other way out is given for")).unwrap().contains("Q9");
+    assert!(without(&bare) && !without(&sink));
+}
+
 /// What would help depends on the copper the part has.
 #[test]
 fn the_advice_looks_at_the_copper_of_the_part() {
@@ -321,15 +368,25 @@ fn a_published_board() {
 /// power (1 W here), whether the board lay or stood, solder mask. The values are read from the curve in
 /// figure 3 and good to about 2 K/W.
 ///
-/// **This one is not met**: 40 to 80 % too warm comes out. All heat is put into the tab and the drain lead
-/// here, while a SOT-223 also gives heat through its body and other leads, and its tab is small, so that this
-/// counts. The calculation was left as it is instead of being fitted. The test holds on to how far off it is,
-/// and that it is on the safe side.
+/// **This one is not met**: 40 to 80 % too warm comes out, and why is not known. It is not the housing. Its top
+/// of 6.5 by 3.5 mm gives off some 30 W/(m² K) at most in still air, 1500 K/W, which takes away 4 to 9 %,
+/// as the second half of the test shows, and that even counts the board beneath it twice. What is missing
+/// also grows with the copper: 6 mW/K on the smallest area, 17 mW/K on the largest, while the housing stays
+/// the same. Nor do the two notes agree with each other: 88 K/W here on 0.43 cm², 131 K/W for a larger part on
+/// a larger area above, though on a smaller board. The calculation was left as it is instead of being fitted. The test holds on to how far
+/// off it is, and that it is on the safe side.
 #[test]
 fn a_measured_board_that_is_not_met() {
     let layouts = [(2, 0.066, 88.0), (3, 0.30, 60.0), (4, 0.53, 50.5), (5, 0.76, 44.0), (6, 1.0, 39.0)];
     let off = compare(&layouts, |&(layout, area, measured)| (heat(&measured_board(layout, area, 1.0).project, &HeatOptions::default()).unwrap().parts[0].inside.unwrap() - 25.0, measured));
     assert!(off.iter().all(|o| (0.3..0.85).contains(o)), "{off:?}");
+    let housed = compare(&layouts, |&(layout, area, measured)| {
+        let mut b = measured_board(layout, area, 1.0);
+        let part = b.project.sheets[0].parts.iter_mut().find(|p| p.reference == "Q1").unwrap();
+        part.props.insert("rair".into(), "1500".into());
+        (heat(&b.project, &HeatOptions::default()).unwrap().parts[0].inside.unwrap() - 25.0, measured)
+    });
+    assert!(housed.iter().zip(&off).all(|(h, o)| h < o && o - h < 0.2 && *h > 0.25), "{housed:?}");
 }
 
 /// The board of figure 10, in pixels of the page at 170 per inch: every copper area of the component side,
