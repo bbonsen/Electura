@@ -22,7 +22,7 @@ export function commonUnit(levels, unit) {
 
 /** `0.5`, `500m`, `500 mA`, `3,3 V`: what a person types for a value, or null. */
 export function readNumber(text, unit) {
-  const m = new RegExp(`^\\s*([-+]?(?:\\d+[.,]?\\d*|[.,]\\d+))\\s*([kmuµμ]?)\\s*${unit}?\\s*$`, 'i').exec(text);
+  const m = new RegExp(`^\\s*([-+]?(?:\\d+[.,]?\\d*|[.,]\\d+))\\s*([kmuµμ]?)\\s*(?:${unit})?\\s*$`, 'i').exec(text);
   if (!m) return null;
   const scale = { k: 1e3, m: 1e-3, u: 1e-6, µ: 1e-6, μ: 1e-6 }[m[2].toLowerCase()] ?? 1;
   return Number((Number(m[1].replace(',', '.')) * scale).toPrecision(12));

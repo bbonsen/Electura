@@ -1,12 +1,5 @@
 // The voltage in the copper as `sim.run` gives it (LayerField in crates/electura-sim), made into
-// numbers for every point, and into a picture. Nothing here knows about the page.
-
-/** What the map can show. `at` is the array with it for every corner. */
-export const QUANTITIES = {
-  lost: { label: 'Voltage', unit: 'V', at: 'lost' },
-  density: { label: 'Current', unit: 'A/mm²', at: 'density' },
-  loss: { label: 'Loss', unit: 'W/mm²', at: 'loss' },
-};
+// numbers for every point, and into a picture. The temperature of `sim.heat` has the same mesh. Nothing here knows about the page.
 
 /** Unpack one layer. `sign` is -1 for a net that takes current back: there the voltage rises. */
 export function unpack(field, step, sign = 1) {
@@ -143,7 +136,8 @@ export function paint(f, triangles, view, width, height, values, levels, palette
   }
   const { corners } = f;
   const joined = (m, n) => {
-    if (m === n) return true;
+    // The board is one piece, whatever the triangles.
+    if (m === n || f.whole) return true;
     for (let i = 3 * m - 3; i < 3 * m; i++) for (let j = 3 * n - 3; j < 3 * n; j++) if (corners[i] === corners[j]) return true;
     // Seen from far away there are whole triangles between two pixels.
     return view.k < 15;
