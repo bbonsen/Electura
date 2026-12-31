@@ -1,0 +1,66 @@
+{
+  "id": "eurocircuits",
+  "name": "Eurocircuits",
+  "files": {
+    "copperTop": "{name}-L{n}-copper-top.gbr",
+    "copperInner": "{name}-L{n}-copper-inner{i}.gbr",
+    "copperBottom": "{name}-L{n}-copper-bottom.gbr",
+    "maskTop": "{name}-soldermask-top.gbr",
+    "maskBottom": "{name}-soldermask-bottom.gbr",
+    "pasteTop": "{name}-paste-top.gbr",
+    "pasteBottom": "{name}-paste-bottom.gbr",
+    "silkTop": "{name}-legend-top.gbr",
+    "silkBottom": "{name}-legend-bottom.gbr",
+    "outline": "{name}-outline.gbr",
+    "drillPlated": "{name}-PTH.drl",
+    "drillUnplated": "{name}-NPTH.drl",
+    "job": "{name}-job.gbrjob"
+  },
+  "attributes": "x2",
+  "drill": "xnc",
+  "unplatedSlots": "drill",
+  "maskMargin": 0.05,
+  "silkWidth": 0.1,
+  "bom": {
+    "columns": [["Designator", "refs"], ["Quantity", "qty"], ["Value", "value"], ["Description", "description"], ["Package", "footprint"], ["Manufacturer", "manufacturer"], ["MPN", "mpn"], ["SPN", "lcsc"]],
+    "separator": ","
+  },
+  "placement": {
+    "columns": [["Designator", "ref"], ["X", "x"], ["Y", "y"], ["Rotation", "rotation"], ["Side", "side"], ["Package", "footprint"], ["Value", "value"]],
+    "sides": ["Top", "Bottom"]
+  },
+  "orderNumbers": { "fields": ["mpn"], "label": "manufacturer part number (MPN)" },
+  "upload": {
+    "board": "In the PCB Visualizer, as the board data",
+    "bom": "In the PCBA Visualizer, before the placement file; the columns are matched there",
+    "placement": "In the PCBA Visualizer, after the bill of materials; the columns are matched there"
+  },
+  "services": [
+    {
+      "id": "proto",
+      "name": "PCB proto (pattern class 6, drill class C)",
+      "limits": { "track": 0.15, "clearance": 0.15, "viaDrill": 0.25, "viaRing": 0.175, "drill": 0.25, "ring": 0.175, "unplatedDrill": 0.35, "slot": 0.5, "unplatedSlot": 0.5, "edge": 0.25, "edgeInner": 0.4, "holes": 0.25 }
+    },
+    {
+      "id": "pool",
+      "name": "STANDARD pool (pattern class 8, drill class D)",
+      "limits": { "track": 0.1, "clearance": 0.1, "viaDrill": 0.15, "viaRing": 0.15, "ringInner": 0.175, "drill": 0.15, "ring": 0.15, "unplatedDrill": 0.25, "slot": 0.5, "unplatedSlot": 0.5, "edge": 0.25, "edgeInner": 0.4, "holes": 0.25 }
+    }
+  ],
+  "sources": [
+    { "facts": "Track, distance, ring and hole of each class, and the services that make it. A ring is measured from the tool, which is 0.10 mm wider than a plated hole: 0.05 mm was added to the table's values", "url": "https://www.eurocircuits.com/content/uploads/2025/04/EC-classification-ENGLISH-5-2024-V3.png", "dated": "2024-05-07", "read": "2026-12-30" },
+    { "facts": "File names that say the function; a job file with the Gerber files; XNC drill files; one zip without folders", "url": "https://www.eurocircuits.com/input-data-requirements", "dated": "2021-01-11", "read": "2026-12-30" },
+    { "facts": "Copper to the board edge; numbered copper layers", "url": "https://www.eurocircuits.com/technical-guidelines/pcb-design-guidelines/copper-layers/", "read": "2026-12-30" },
+    { "facts": "Finished hole sizes; plated and unplated holes in files of their own; distance between holes", "url": "https://www.eurocircuits.com/technical-guidelines/pcb-design-guidelines/drilled-holes/", "read": "2026-12-30" },
+    { "facts": "Slots of a footprint in the drill file; smallest slot", "url": "https://www.eurocircuits.com/technical-guidelines/pcb-design-guidelines/mechanical-layer/", "dated": "2021-11-16", "read": "2026-12-30" },
+    { "facts": "Solder mask openings at least 0.03 mm larger than the pad", "url": "https://www.eurocircuits.com/technical-guidelines/pcb-design-guidelines/soldermask/", "dated": "2020-10-26", "read": "2026-12-30" },
+    { "facts": "Legend lines of at least 0.10 mm, text of at least 1 mm", "url": "https://www.eurocircuits.com/technical-guidelines/pcb-design-guidelines/legend-print/", "dated": "2024-02-27", "read": "2026-12-30" },
+    { "facts": "Contents of the placement file: designator, position, rotation, Top or Bottom", "url": "https://www.eurocircuits.com/pcba-visualizer-user-guide-load-cpl/", "read": "2026-12-30" }
+  ],
+  "unconfirmed": [
+    "Names of the columns in the bill of materials and the placement file: none are prescribed, the site asks which column is which.",
+    "The unit and direction of rotation in the placement file. Written in millimetres and counter-clockwise, as seen from the side the part is on.",
+    "The largest board, and how many layers each service makes.",
+    "Pattern class 8 needs thin base copper (18 µm) on that layer; the check does not look at the copper thickness."
+  ]
+}

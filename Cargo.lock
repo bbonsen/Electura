@@ -653,6 +653,7 @@ version = "0.1.0"
 dependencies = [
  "electura-core",
  "electura-easyeda",
+ "electura-fab",
  "electura-footprints",
  "electura-kicad",
  "electura-library",
@@ -678,6 +679,7 @@ name = "electura-cli"
 version = "0.1.0"
 dependencies = [
  "electura-api",
+ "electura-fab",
  "serde_json",
 ]
 
@@ -694,6 +696,17 @@ name = "electura-easyeda"
 version = "0.1.0"
 dependencies = [
  "electura-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "electura-fab"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
+ "electura-footprints",
+ "electura-kicad",
  "serde",
  "serde_json",
 ]

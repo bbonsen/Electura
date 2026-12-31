@@ -1,0 +1,46 @@
+{
+  "id": "generic",
+  "name": "Other board house",
+  "files": {
+    "copperTop": "{name}-{n}-copper-top.gbr",
+    "copperInner": "{name}-{n}-copper-inner{i}.gbr",
+    "copperBottom": "{name}-{n}-copper-bottom.gbr",
+    "maskTop": "{name}-soldermask-top.gbr",
+    "maskBottom": "{name}-soldermask-bottom.gbr",
+    "pasteTop": "{name}-paste-top.gbr",
+    "pasteBottom": "{name}-paste-bottom.gbr",
+    "silkTop": "{name}-legend-top.gbr",
+    "silkBottom": "{name}-legend-bottom.gbr",
+    "outline": "{name}-outline.gbr",
+    "drillPlated": "{name}-PTH.drl",
+    "drillUnplated": "{name}-NPTH.drl",
+    "netlist": "{name}.d356",
+    "job": "{name}-job.gbrjob"
+  },
+  "attributes": "x2",
+  "drill": "excellon",
+  "unplatedSlots": "drill",
+  "maskMargin": 0.05,
+  "silkWidth": 0.15,
+  "bom": {
+    "columns": [["Qty", "qty"], ["References", "refs"], ["Value", "value"], ["Footprint", "footprint"], ["Manufacturer", "manufacturer"], ["MPN", "mpn"], ["LCSC", "lcsc"], ["Description", "description"]],
+    "separator": ","
+  },
+  "placement": {
+    "columns": [["Designator", "ref"], ["Value", "value"], ["Footprint", "footprint"], ["Mid X", "x"], ["Mid Y", "y"], ["Rotation", "rotation"], ["Side", "side"]],
+    "sides": ["Top", "Bottom"]
+  },
+  "orderNumbers": { "fields": ["mpn", "lcsc"], "label": "manufacturer part number or LCSC number" },
+  "upload": {
+    "board": "Gerber and drill files, with the net list and the Gerber job file",
+    "bom": "Bill of materials, for assembly",
+    "placement": "Pick-and-place file, for assembly"
+  },
+  "services": [
+    { "id": "standard", "name": "Your own design rules", "limits": {} }
+  ],
+  "sources": [],
+  "unconfirmed": [
+    "Read the board house's own requirements: this set follows the Gerber and Excellon formats and common practice, not one manufacturer's page."
+  ]
+}

@@ -11,4 +11,5 @@ path = "src/main.rs"
 
 [dependencies]
 electura-api = { path = "../electura-api" }
+electura-fab.workspace = true
 serde_json.workspace = true

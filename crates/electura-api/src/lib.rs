@@ -51,6 +51,7 @@ areas! {
     board,
     kicad,
     lcsc,
+    fab,
     job,
 }
 

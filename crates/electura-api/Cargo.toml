@@ -11,5 +11,6 @@ electura-library.workspace = true
 electura-kicad.workspace = true
 electura-easyeda.workspace = true
 electura-footprints.workspace = true
+electura-fab.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,493 @@
+//! Our files against KiCad's, for the same boards. The tests are `#[ignore]`d because they need a
+//! local KiCad: `cargo test -p electura-fab -- --include-ignored --nocapture`.
+//!
+//! Both sets go through the reader, which shares no code with the writers, and are painted on a
+//! grid of 0.01 mm. Copper that is on one of them and more than one step away from the other is a
+//! difference.
+
+#[path = "../../electura-kicad/tests/common/board_fixture.rs"]
+#[allow(dead_code)]
+mod board_fixture;
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use board_fixture::{asym3, free_form, odd, routed_project};
+use common::{header, routed_example};
+use electura_core::board::{bottom_layer, placed_pads};
+use electura_core::netlist::netlist;
+use electura_core::pour::{pour, Area, PouredZone};
+use electura_core::Project;
+use electura_fab::plot::{plot, LayerKind, Plot};
+use electura_fab::preset::{presets, DrillFormat};
+use electura_fab::read::{read, Form, Image, Item};
+use electura_fab::{drill, gerber, place};
+use electura_kicad::export_board;
+
+fn kicad(args: &[&str]) {
+    let cli = std::env::var("KICAD_CLI").unwrap_or("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli".into());
+    let out = Command::new(cli).args(args).output().expect("kicad-cli not found (set KICAD_CLI)");
+    assert!(out.status.success(), "kicad-cli {args:?}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("electura-fab-{}", std::process::id())).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+// ---------------------------------------------------------------------------------------------
+// Painting
+
+const STEP: f64 = 0.01;
+
+/// A grid of cells, 64 to a word.
+struct Canvas {
+    x: f64,
+    y: f64,
+    w: usize,
+    h: usize,
+    /// Words per row.
+    row: usize,
+    on: Vec<u64>,
+}
+
+impl Canvas {
+    fn new(b: [f64; 4]) -> Canvas {
+        let (x, y) = (b[0] - 0.1, b[1] - 0.1);
+        let (w, h) = (((b[2] - x + 0.1) / STEP) as usize, ((b[3] - y + 0.1) / STEP) as usize);
+        let row = w / 64 + 1;
+        Canvas { x, y, w, h, row, on: vec![0; row * h] }
+    }
+
+    fn span(&mut self, row: usize, from: f64, to: f64, value: bool) {
+        // Cells whose middle is inside.
+        let cell = |x: f64| ((x - self.x) / STEP - 0.5).ceil().clamp(0.0, self.w as f64) as usize;
+        let (mut a, b) = (cell(from), cell(to));
+        while a < b {
+            let end = b.min((a / 64 + 1) * 64);
+            let bits = (u64::MAX >> (64 - (end - a))) << (a % 64);
+            let word = &mut self.on[row * self.row + a / 64];
+            *word = if value { *word | bits } else { *word & !bits };
+            a = end;
+        }
+    }
+
+    fn paint(image: &Image, b: [f64; 4], shift: [f64; 2]) -> Canvas {
+        let mut c = Canvas::new(b);
+        for item in &image.items {
+            let form = moved(&item.form, shift);
+            let (low, high) = match &form {
+                Form::Dot { y, r, .. } => (y - r, y + r),
+                Form::Line { a, b, r } => (a[1].min(b[1]) - r, a[1].max(b[1]) + r),
+                Form::Area { pts } => pts.iter().fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p[1]), m.1.max(p[1]))),
+            };
+            let row = |y: f64| ((y - c.y) / STEP - 0.5).ceil().clamp(0.0, c.h as f64) as usize;
+            for j in row(low)..row(high) {
+                let y = c.y + (j as f64 + 0.5) * STEP;
+                for (from, to) in crossings(&form, y) {
+                    c.span(j, from, to, !item.clear);
+                }
+            }
+        }
+        c
+    }
+
+    /// A word of the row `y`, grown by one cell to the left and right.
+    fn wide(&self, y: usize, i: usize) -> u64 {
+        let row = &self.on[y * self.row..(y + 1) * self.row];
+        let left = if i > 0 { row[i - 1] >> 63 } else { 0 };
+        let right = row.get(i + 1).map_or(0, |w| w << 63);
+        row[i] | row[i] << 1 | row[i] >> 1 | left | right
+    }
+
+    /// How many cells of `self` are not on `other`, nor next to it, and the place of the first.
+    fn beyond(&self, other: &Canvas) -> (usize, Option<[f64; 2]>) {
+        let (mut count, mut first) = (0, None);
+        for y in 0..self.h {
+            for i in 0..self.row {
+                let mine = self.on[y * self.row + i];
+                if mine == 0 {
+                    continue;
+                }
+                let near = (y.saturating_sub(1)..(y + 2).min(self.h)).fold(0, |n, v| n | other.wide(v, i));
+                let far = mine & !near;
+                if far != 0 {
+                    count += far.count_ones() as usize;
+                    first = first.or(Some([self.x + (i * 64 + far.trailing_zeros() as usize) as f64 * STEP, self.y + y as f64 * STEP]));
+                }
+            }
+        }
+        (count, first)
+    }
+
+    fn area(&self) -> f64 {
+        self.on.iter().map(|w| w.count_ones() as usize).sum::<usize>() as f64 * STEP * STEP
+    }
+}
+
+fn moved(f: &Form, d: [f64; 2]) -> Form {
+    let go = |p: &[f64; 2]| [p[0] + d[0], p[1] + d[1]];
+    match f {
+        Form::Dot { x, y, r } => Form::Dot { x: x + d[0], y: y + d[1], r: *r },
+        Form::Line { a, b, r } => Form::Line { a: go(a), b: go(b), r: *r },
+        Form::Area { pts } => Form::Area { pts: pts.iter().map(go).collect() },
+    }
+}
+
+/// Where a horizontal line at `y` is inside the form.
+fn crossings(f: &Form, y: f64) -> Vec<(f64, f64)> {
+    let disc = |c: [f64; 2], r: f64| {
+        let k = r * r - (y - c[1]).powi(2);
+        (k > 0.0).then(|| (c[0] - k.sqrt(), c[0] + k.sqrt()))
+    };
+    match f {
+        Form::Dot { x, y: cy, r } => disc([*x, *cy], *r).into_iter().collect(),
+        Form::Line { a, b, r } => {
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let mut parts: Vec<(f64, f64)> = [disc(*a, *r), disc(*b, *r)].into_iter().flatten().collect();
+            if l > 1e-9 {
+                let n = [-(b[1] - a[1]) / l * r, (b[0] - a[0]) / l * r];
+                let body = vec![[a[0] + n[0], a[1] + n[1]], [a[0] - n[0], a[1] - n[1]], [b[0] - n[0], b[1] - n[1]], [b[0] + n[0], b[1] + n[1]]];
+                parts.extend(crossings(&Form::Area { pts: body }, y));
+            }
+            parts
+        }
+        Form::Area { pts } => {
+            let mut xs: Vec<f64> = (0..pts.len())
+                .filter_map(|i| {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    ((a[1] <= y) != (b[1] <= y)).then(|| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+                })
+                .collect();
+            xs.sort_by(f64::total_cmp);
+            xs.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect()
+        }
+    }
+}
+
+struct Difference {
+    ours: f64,
+    theirs: f64,
+    /// Cells only we have, only they have.
+    extra: usize,
+    missing: usize,
+    at: Option<[f64; 2]>,
+}
+
+fn difference(ours: &Image, theirs: &Image, shift: [f64; 2]) -> Difference {
+    let (a, b) = (ours.bounds.unwrap_or([0.0; 4]), theirs.bounds.unwrap_or([0.0; 4]));
+    let b = [b[0] + shift[0], b[1] + shift[1], b[2] + shift[0], b[3] + shift[1]];
+    let all = [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    let (ours, theirs) = (Canvas::paint(ours, all, [0.0, 0.0]), Canvas::paint(theirs, all, shift));
+    let ((extra, p), (missing, q)) = (ours.beyond(&theirs), theirs.beyond(&ours));
+    Difference { ours: ours.area(), theirs: theirs.area(), extra, missing, at: p.or(q) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The boards
+
+/// KiCad only plots the fill a file has. Put the copper `pours` has into the zones, holes joined by
+/// a cut the way KiCad stores them.
+fn with_fill(text: &str, pours: &[PouredZone], layers: usize) -> String {
+    let mut parts = text.split("(zone").map(String::from).collect::<Vec<_>>().into_iter();
+    let mut out = parts.next().unwrap();
+    for (part, zone) in parts.zip(pours) {
+        let layer = if zone.layer == 0 { "F.Cu".into() } else if zone.layer + 1 == layers { "B.Cu".into() } else { format!("In{}.Cu", zone.layer) };
+        let mut fill = String::new();
+        for area in &zone.areas {
+            let mut pts = area.outline.clone();
+            for hole in &area.holes {
+                // From the first corner of the outline to the first of the hole and back. Enough
+                // here: the test's holes are in sight of that corner.
+                let end = pts.len() - area.outline.len() + 1;
+                let mut cut = hole.clone();
+                cut.push(hole[0]);
+                cut.push(area.outline[0]);
+                pts.splice(end..end, cut);
+            }
+            let pts: String = pts.iter().map(|p| format!("(xy {} {})", p[0], p[1])).collect();
+            fill += &format!("(filled_polygon (layer \"{layer}\") (pts {pts}))");
+        }
+        // The node ends where its parentheses balance.
+        let mut depth = 1;
+        let mut quoted = false;
+        let end = part
+            .char_indices()
+            .find(|(_, c)| {
+                match c {
+                    '"' => quoted = !quoted,
+                    '(' if !quoted => depth += 1,
+                    ')' if !quoted => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map(|(i, _)| i)
+            .expect("a zone ends");
+        out += &format!("(zone{}{fill}{}", part[..end].replacen("(fill ", "(fill yes ", 1), &part[end..]);
+    }
+    out
+}
+
+struct Board {
+    name: &'static str,
+    project: Project,
+    pours: Vec<PouredZone>,
+}
+
+fn boards() -> Vec<Board> {
+    let shapes = [asym3(), odd(), free_form()];
+    let make = |name, project: Project| Board { name, pours: pour(&project), project };
+    let mut two = make("every pad shape, 2 layers", routed_project("two", &shapes, 2));
+    // Copper with holes in it, as a poured zone has: the example has a corner where nothing is.
+    let mut example = make("the example, 2 layers", routed_example());
+    let square = |x: f64, y: f64, s: f64| vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+    let first = &mut example.pours[0].areas[0];
+    let [x, y] = first.outline[0];
+    first.holes = vec![square(x + 2.0, y + 1.0, 1.0), square(x + 1.0, y + 3.0, 1.5)];
+    two.pours.truncate(two.project.board.as_ref().unwrap().zones.len());
+    vec![two, make("every pad shape, 4 layers", routed_project("four", &shapes, 4)), example]
+}
+
+struct Files {
+    dir: PathBuf,
+    board: PathBuf,
+    plot: Plot,
+    layers: usize,
+    /// KiCad counts from the corner of the page.
+    shift: [f64; 2],
+}
+
+fn export(board: &Board, dir: &str) -> Files {
+    let dir = folder(dir);
+    let layers = bottom_layer(board.project.board.as_ref().unwrap()) + 1;
+    let path = dir.join("board.kicad_pcb");
+    std::fs::write(&path, with_fill(&export_board(&board.project).unwrap(), &board.pours, layers)).unwrap();
+    let plot = plot(&board.project, &netlist(&board.project), &board.pours, &presets()[0]).unwrap();
+    let shift = [-plot.origin[0], plot.origin[1]];
+    Files { dir, board: path, plot, layers, shift }
+}
+
+fn read_file(path: &Path) -> Image {
+    read(&std::fs::read_to_string(path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+#[ignore]
+fn copper_is_the_same_as_in_kicads_plots() {
+    let boards = boards();
+    // The boards have nothing to do with each other: one thread for each.
+    std::thread::scope(|s| {
+        for (n, board) in boards.iter().enumerate() {
+            s.spawn(move || compare_plots(board, &format!("copper{n}")));
+        }
+    });
+}
+
+/// Copper, solder mask and paste of one board.
+fn compare_plots(board: &Board, dir: &str) {
+    let files = export(board, dir);
+    let out = files.dir.join("gerber");
+    kicad(&["pcb", "export", "gerbers", "-o", &format!("{}/", out.display()), files.board.to_str().unwrap()]);
+    let theirs: BTreeMap<String, Image> = std::fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .filter(|f| !f.path().to_string_lossy().ends_with("gbrjob"))
+        .map(|f| read_file(&f.path()))
+        .map(|i| (i.attributes["FileFunction"].join(","), i))
+        .collect();
+    for layer in files.plot.layers.iter().filter(|l| matches!(l.kind, LayerKind::Copper(_) | LayerKind::Mask(_) | LayerKind::Paste(_))) {
+        let text = gerber::write(layer, &header(&files.plot, files.layers));
+        let (function, _) = gerber::function(layer.kind, files.layers);
+        let ours = read(&text).unwrap();
+        let theirs = &theirs[&function];
+        let d = difference(&ours, theirs, files.shift);
+        println!("{:26} {function:16} {} flashes, {} lines, {} areas; {:.3} mm², KiCad {:.3} mm²; cells apart: {} + {}", board.name, ours.flashes, ours.lines, ours.areas, d.ours, d.theirs, d.extra, d.missing);
+        if d.ours == 0.0 && d.theirs == 0.0 && matches!(layer.kind, LayerKind::Paste(_)) {
+            continue;
+        }
+        assert!(d.ours > 1.0, "{function}: there is something to compare");
+        assert_eq!((d.extra, d.missing), (0, 0), "{}, {function}: differs near {:?}", board.name, d.at);
+        assert!((d.ours - d.theirs).abs() / d.theirs < 0.001, "{function}: the areas differ");
+
+        // The comparison sees a single pad that is 0.03 mm away from its place: the last one
+        // that is not covered by other copper, so that taking it away shows.
+        let shows = |change: &dyn Fn(&mut Vec<Item>)| {
+            let mut wrong = ours.clone();
+            change(&mut wrong.items);
+            let d = difference(&wrong, theirs, files.shift);
+            d.extra + d.missing
+        };
+        let pad = (0..ours.items.len())
+            .rev()
+            .filter(|&i| !matches!(ours.items[i].form, Form::Line { .. }))
+            .find(|&i| shows(&|items| drop(items.remove(i))) > 100)
+            .expect("a pad that is not covered");
+        assert!(shows(&|items| items[pad].form = moved(&items[pad].form, [0.03, 0.0])) > 0, "{function}: a pad out of place is not noticed");
+    }
+}
+
+/// Zones the way KiCad pours them: full of holes, slits and rounded corners.
+#[test]
+#[ignore]
+fn a_real_pour_comes_out_as_it_went_in() {
+    let board = Board { pours: vec![], ..boards().remove(0) };
+    let files = export(&board, "poured");
+    let path = files.board.to_str().unwrap();
+    std::fs::write(&files.board, export_board(&board.project).unwrap()).unwrap();
+    kicad(&["pcb", "drc", "--refill-zones", "--save-board", "-o", files.dir.join("drc.txt").to_str().unwrap(), path]);
+    let text = std::fs::read_to_string(&files.board).unwrap();
+    // The filled polygons of the saved board, as they stand in the file.
+    let mut areas: Vec<(String, Vec<[f64; 2]>)> = Vec::new();
+    for part in text.split("(filled_polygon").skip(1) {
+        let layer = part.split('"').nth(1).unwrap().to_string();
+        let body = &part[..part.find("\n\t\t)").unwrap_or(part.len())];
+        let pts = body.split("(xy ").skip(1).map(|p| {
+            let mut v = p.split([' ', ')']).filter_map(|v| v.trim().parse::<f64>().ok());
+            [v.next().unwrap(), v.next().unwrap()]
+        });
+        areas.push((layer, pts.collect()));
+    }
+    let zones = &board.project.board.as_ref().unwrap().zones;
+    assert!(!areas.is_empty() && areas.iter().any(|a| a.1.len() > 50), "KiCad has poured the zones");
+    let pours: Vec<PouredZone> = areas
+        .into_iter()
+        .map(|(layer, outline)| PouredZone { zone: "z".into(), net: zones[0].net.clone(), layer: usize::from(layer != "F.Cu"), areas: vec![Area { outline, holes: vec![] }] })
+        .collect();
+    let plot = plot(&board.project, &netlist(&board.project), &pours, &presets()[0]).unwrap();
+    let out = files.dir.join("gerber");
+    kicad(&["pcb", "export", "gerbers", "-l", "F.Cu,B.Cu", "-o", &format!("{}/", out.display()), path]);
+    for (kind, name) in [(LayerKind::Copper(0), "board-F_Cu.gtl"), (LayerKind::Copper(1), "board-B_Cu.gbl")] {
+        let layer = plot.layers.iter().find(|l| l.kind == kind).unwrap();
+        let ours = read(&gerber::write(layer, &header(&plot, 2))).unwrap();
+        let d = difference(&ours, &read_file(&out.join(name)), files.shift);
+        println!("{name}: copper {:.3} mm², KiCad {:.3} mm²; cells apart: {} + {}", d.ours, d.theirs, d.extra, d.missing);
+        assert_eq!((d.extra, d.missing), (0, 0), "{name}: differs near {:?}", d.at);
+    }
+}
+
+#[test]
+#[ignore]
+fn holes_and_slots_are_the_same_as_in_kicads_drill_files() {
+    for (n, board) in boards().iter().enumerate() {
+        let files = export(board, &format!("drill{n}"));
+        let out = files.dir.join("drill");
+        std::fs::create_dir_all(&out).unwrap();
+        kicad(&["pcb", "export", "drill", "--excellon-separate-th", "-o", &format!("{}/", out.display()), files.board.to_str().unwrap()]);
+        // Two ends and a diameter, a round hole with both ends in one place.
+        let ends = |i: &Image, shift: [f64; 2]| -> Vec<[f64; 5]> {
+            let mut all: Vec<[f64; 5]> = i.items.iter().map(|item| match moved(&item.form, shift) {
+                Form::Dot { x, y, r } => [x, y, x, y, r * 2.0],
+                Form::Line { a, b, r } => [a[0], a[1], b[0], b[1], r * 2.0],
+                Form::Area { .. } => panic!("an area in a drill file"),
+            }).collect();
+            all.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            all
+        };
+        // KiCad writes micrometres.
+        let same = |a: &[f64; 5], b: &[f64; 5]| {
+            let near = |n: [usize; 5]| (0..5).all(|i| (a[i] - b[n[i]]).abs() < 0.0015);
+            near([0, 1, 2, 3, 4]) || near([2, 3, 0, 1, 4])
+        };
+        let theirs: BTreeMap<Vec<String>, Image> =
+            std::fs::read_dir(&out).unwrap().flatten().map(|f| read_file(&f.path())).filter(|i| !i.items.is_empty()).map(|i| (i.attributes["FileFunction"][..3].to_vec(), i)).collect();
+        let ours = drill::files(&files.plot.holes);
+        assert_eq!(ours.len(), theirs.len(), "{}: {:?}", board.name, theirs.keys());
+        for file in ours {
+            let function: Vec<String> = file.function(files.layers).split(',').take(3).map(String::from).collect();
+            let theirs = &theirs[&function];
+            for format in [DrillFormat::Excellon, DrillFormat::Xnc] {
+                let ours = read(&drill::write(&file, &header(&files.plot, files.layers), format)).unwrap();
+                assert_eq!(ours.items.len(), theirs.items.len(), "{}", board.name);
+                let mut rest = ends(theirs, files.shift);
+                for hole in ends(&ours, [0.0, 0.0]) {
+                    let at = rest.iter().position(|t| same(&hole, t)).unwrap_or_else(|| panic!("{}, {function:?}: {hole:?} is not in KiCad's file; left there: {rest:?}", board.name));
+                    rest.swap_remove(at);
+                }
+            }
+            println!("{}: {} {} holes and slots agree", board.name, theirs.items.len(), function.join(","));
+        }
+    }
+}
+
+/// Position, side and rotation, against KiCad's own placement file. KiCad gives the angle of a part
+/// on the bottom as seen from the top, for a part that was flipped over its x axis.
+#[test]
+#[ignore]
+fn placement_agrees_with_kicads() {
+    let board = &boards()[0];
+    let files = export(board, "place");
+    let out = files.dir.join("pos.csv");
+    kicad(&["pcb", "export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", out.to_str().unwrap(), files.board.to_str().unwrap()]);
+    let ours = place::rows(&board.project, &netlist(&board.project), &header(&files.plot, files.layers));
+    let mut compared = [0, 0];
+    for line in std::fs::read_to_string(&out).unwrap().lines().skip(1) {
+        let f: Vec<&str> = line.split(',').map(|v| v.trim_matches('"')).collect();
+        let Some(row) = ours.iter().find(|r| r.reference == f[0]) else { continue };
+        let value = |i: usize| f[i].parse::<f64>().unwrap();
+        let bottom = f[6] == "bottom";
+        assert_eq!(bottom, row.side == electura_core::BoardSide::Bottom, "{}", f[0]);
+        let expected = if bottom { 180.0 - value(5) } else { value(5) };
+        let turn = (row.rotation - expected).rem_euclid(360.0);
+        assert!(turn.min(360.0 - turn) < 1e-3, "{}: {} and {expected}", f[0], row.rotation);
+        if row.mounting == "SMD" {
+            assert!((row.at[0] - value(3) - files.shift[0]).abs() < 1e-3 && (row.at[1] - value(4) - files.shift[1]).abs() < 1e-3, "{}: {:?}", f[0], row.at);
+            compared[usize::from(bottom)] += 1;
+        }
+    }
+    println!("{} parts on top and {} on the bottom agree", compared[0], compared[1]);
+    assert!(compared[0] > 5 && compared[1] > 5);
+}
+
+/// Every pad and via of KiCad's net list for the electrical test, at the same place, on the same
+/// net, with the same access.
+#[test]
+#[ignore]
+fn the_test_net_list_agrees_with_kicads() {
+    for (n, board) in boards().iter().enumerate() {
+        let files = export(board, &format!("net{n}"));
+        let out = files.dir.join("board.d356");
+        kicad(&["pcb", "export", "ipcd356", "-o", out.to_str().unwrap(), files.board.to_str().unwrap()]);
+        let b = board.project.board.as_ref().unwrap();
+        let list = netlist(&board.project);
+        let ours = electura_fab::netlist::write(&placed_pads(&board.project, &list), &b.vias, &header(&files.plot, files.layers));
+        /// Records by component, pin, type and access: net (by who shares it), position.
+        type Records = BTreeMap<(String, String), Vec<(String, i64, i64)>>;
+        let records = |text: &str| -> Records {
+            let mut map = Records::new();
+            for l in text.lines().filter(|l| ["307", "027", "317", "327", "367"].contains(&&l[..3])) {
+                let access = l[39..41].to_string();
+                let int = |a: usize, b: usize| l[a..b].parse::<i64>().unwrap();
+                map.entry((format!("{} {} {access}", l[20..26].trim(), l[27..31].trim()), format!("{}{}", &l[..3], l.get(74..).unwrap_or("").trim()))).or_default().push((l[3..17].trim().to_string(), int(42, 49), int(50, 57)));
+            }
+            map.values_mut().for_each(|v| v.sort_by_key(|r| (r.1, r.2)));
+            map
+        };
+        let (a, k) = (records(&ours), records(&std::fs::read_to_string(&out).unwrap()));
+        let left: Vec<_> = a.keys().filter(|r| !k.contains_key(r)).map(|r| ("ours", r)).chain(k.keys().filter(|r| !a.contains_key(r)).map(|r| ("KiCad's", r))).collect();
+        assert!(left.is_empty(), "{}: only in one list: {left:?}", board.name);
+        let units = |mm: f64| (mm / 25.4 * 1e4).round() as i64;
+        // Names may be shortened differently; what counts is that they stand for the same nets.
+        let mut same: BTreeMap<String, String> = BTreeMap::new();
+        let mut total = 0;
+        for (key, mine) in &a {
+            assert_eq!(mine.len(), k[key].len(), "{key:?}");
+            for (m, t) in mine.iter().zip(&k[key]) {
+                let off = [m.1 - t.1 - units(files.shift[0]), m.2 - t.2 - units(files.shift[1])];
+                assert!(off.iter().all(|v| v.abs() <= 2), "{key:?}: {m:?} and {t:?}");
+                if m.0 != "N/C" && t.0 != "N/C" {
+                    assert_eq!(same.entry(m.0.clone()).or_insert(t.0.clone()), &t.0, "{key:?}");
+                }
+                total += 1;
+            }
+        }
+        println!("{}: {total} records on {} nets agree", board.name, same.len());
+        assert!(total > 20);
+    }
+}

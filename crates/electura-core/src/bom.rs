@@ -50,7 +50,7 @@ pub fn bom(netlist: &Netlist) -> Vec<BomRow> {
 }
 
 fn csv_field(s: &str) -> String {
-    if s.contains([',', '"', '\n']) {
+    if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
         s.to_string()
@@ -58,40 +58,85 @@ fn csv_field(s: &str) -> String {
 }
 
 /// Short footprint name without its library, as assembly houses expect: `R_0603_1608Metric`.
-fn footprint_name(footprint: &str) -> &str {
+pub fn footprint_name(footprint: &str) -> &str {
     footprint.rsplit(':').next().unwrap_or(footprint)
+}
+
+/// What a column of a parts list or placement file holds. Board houses name and order their columns
+/// differently; the contents are these.
+fn cell(row: &BomRow, field: &str, item: usize, separator: &str) -> String {
+    let join = |a: &str, b: &str| [a, b].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+    match field {
+        "item" => item.to_string(),
+        "qty" => row.qty.to_string(),
+        "refs" => row.refs.join(separator),
+        "value" => row.value.clone(),
+        "footprint" => footprint_name(&row.footprint).to_string(),
+        "footprintId" => row.footprint.clone(),
+        "manufacturer" => row.manufacturer.clone(),
+        "mpn" => row.mpn.clone(),
+        "lcsc" => row.lcsc.clone(),
+        "description" => row.description.clone(),
+        "valueAndDescription" => join(&row.value, &row.description),
+        _ => String::new(),
+    }
+}
+
+/// Lines of cells as CSV.
+pub fn csv(lines: impl IntoIterator<Item = Vec<String>>) -> String {
+    lines.into_iter().map(|cells| cells.iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(",") + "\n").collect()
+}
+
+/// A bill of materials with the columns `(title, field)`. The fields are `item`, `qty`, `refs`,
+/// `value`, `footprint` (without its library), `footprintId`, `manufacturer`, `mpn`, `lcsc`,
+/// `description` and `valueAndDescription`; `extra` fills in others, by row. `separator` stands
+/// between references.
+pub fn table(rows: &[BomRow], columns: &[(String, String)], separator: &str, extra: impl Fn(&BomRow, &str) -> Option<String>) -> String {
+    let title = columns.iter().map(|c| c.0.clone()).collect();
+    let line = |(i, row): (usize, &BomRow)| columns.iter().map(|(_, field)| extra(row, field).unwrap_or_else(|| cell(row, field, i + 1, separator))).collect();
+    csv(std::iter::once(title).chain(rows.iter().enumerate().map(line)))
 }
 
 /// Render a BOM as CSV. `style` is `generic` or `jlcpcb` (the column layout JLCPCB's assembly
 /// service accepts: Comment, Designator, Footprint, LCSC Part #).
 pub fn bom_csv(rows: &[BomRow], style: &str) -> String {
-    let mut out = String::new();
-    if style == "jlcpcb" {
-        out.push_str("Comment,Designator,Footprint,LCSC Part #\n");
-        for r in rows {
-            out.push_str(&format!(
-                "{},{},{},{}\n",
-                csv_field(&r.value),
-                csv_field(&r.refs.join(",")),
-                csv_field(footprint_name(&r.footprint)),
-                csv_field(&r.lcsc)
-            ));
-        }
+    let columns: &[(&str, &str)] = if style == "jlcpcb" {
+        &[("Comment", "value"), ("Designator", "refs"), ("Footprint", "footprint"), ("LCSC Part #", "lcsc")]
     } else {
-        out.push_str("Qty,References,Value,Footprint,Manufacturer,MPN,LCSC,Description\n");
-        for r in rows {
-            out.push_str(&format!(
-                "{},{},{},{},{},{},{},{}\n",
-                r.qty,
-                csv_field(&r.refs.join(" ")),
-                csv_field(&r.value),
-                csv_field(&r.footprint),
-                csv_field(&r.manufacturer),
-                csv_field(&r.mpn),
-                csv_field(&r.lcsc),
-                csv_field(&r.description)
-            ));
-        }
+        &[
+            ("Qty", "qty"),
+            ("References", "refs"),
+            ("Value", "value"),
+            ("Footprint", "footprintId"),
+            ("Manufacturer", "manufacturer"),
+            ("MPN", "mpn"),
+            ("LCSC", "lcsc"),
+            ("Description", "description"),
+        ]
+    };
+    let columns: Vec<(String, String)> = columns.iter().map(|(t, f)| (t.to_string(), f.to_string())).collect();
+    table(rows, &columns, if style == "jlcpcb" { "," } else { " " }, |_, _| None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_come_from_the_caller() {
+        let row = BomRow {
+            refs: vec!["R1".into(), "R2".into()],
+            qty: 2,
+            value: "10k".into(),
+            footprint: "Resistor_SMD:R_0603_1608Metric".into(),
+            lcsc: "C25804".into(),
+            mpn: String::new(),
+            manufacturer: String::new(),
+            description: "Resistor, 1 %".into(),
+        };
+        let columns = [("Item #", "item"), ("Refs", "refs"), ("What", "valueAndDescription"), ("Type", "mounting")].map(|(t, f)| (t.to_string(), f.to_string()));
+        let text = table(std::slice::from_ref(&row), &columns, ",", |_, f| (f == "mounting").then(|| "SMD".into()));
+        assert_eq!(text, "Item #,Refs,What,Type\n1,\"R1,R2\",\"10k, Resistor, 1 %\",SMD\n");
+        assert_eq!(bom_csv(&[row], "jlcpcb"), "Comment,Designator,Footprint,LCSC Part #\n10k,\"R1,R2\",R_0603_1608Metric,C25804\n");
     }
-    out
 }

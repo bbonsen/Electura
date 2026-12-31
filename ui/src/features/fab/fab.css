@@ -1,0 +1,58 @@
+/* The dialog for fabrication files. */
+
+dialog.fab-dialog { width: min(1240px, 96vw); height: min(820px, 92vh); max-height: 92vh; }
+dialog.fab-dialog[open] { display: flex; flex-direction: column; }
+.fab-title { font-size: 14px; margin-right: 6px; white-space: nowrap; }
+.fab-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.fab-pick select { color: var(--text); width: auto; max-width: 220px; font-size: 13px; }
+
+.fab-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr); }
+.fab-side { overflow-y: auto; border-right: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 16px; user-select: text; }
+.fab-side section { display: flex; flex-direction: column; gap: 4px; }
+.fab-side h3 { margin: 0 0 4px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.fab-side p { margin: 0 0 4px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.fab-side section > button.outline { align-self: flex-start; }
+
+.fab-issue, button.fab-issue { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: auto; padding: 4px 6px; border-radius: 6px; font-size: 12px; line-height: 1.45; text-align: left; white-space: normal; }
+.fab-issue > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.fab-set { justify-content: flex-start; }
+.fab-set.active { background: var(--hover); font-weight: 600; }
+.fab-set .dot { margin: 0; }
+.dot.ok { background: var(--ok); }
+
+.fab-file { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.fab-file > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fab-file strong { font-size: 12px; overflow-wrap: anywhere; }
+.fab-file div span { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+.fab-side details { font-size: 12px; }
+.fab-side summary { cursor: pointer; color: var(--muted); }
+.fab-side ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; }
+.fab-side li { margin-bottom: 6px; }
+.fab-source { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+
+.fab-look { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.fab-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.fab-bar .seg { display: flex; background: var(--panel-2); border-radius: 8px; padding: 2px; }
+.fab-bar .seg button { height: 26px; border-radius: 6px; font-size: 12px; }
+.fab-bar .seg button.active { background: var(--accent); color: var(--accent-text); }
+.fab-place { font-size: 12px; font-variant-numeric: tabular-nums; }
+.fab-view { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 216px; }
+.fab-canvas { width: 100%; height: 100%; min-height: 0; cursor: grab; touch-action: none; display: block; }
+.fab-canvas:active { cursor: grabbing; }
+.fab-layers { border-left: 1px solid var(--border); padding: 8px; overflow-y: auto; font-size: 12px; }
+.fab-layer { display: flex; align-items: center; gap: 7px; padding: 4px; border-radius: 6px; cursor: pointer; }
+.fab-layer:hover { background: var(--hover); }
+.fab-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; border: 1px solid var(--border); }
+.fab-none { margin-left: auto; color: var(--muted); font-size: 11px; }
+
+.fab-table { flex: 1; overflow: auto; user-select: text; }
+.fab-table table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.fab-table th { position: sticky; top: 0; background: var(--panel-2); text-align: left; font-weight: 600; }
+.fab-table th, .fab-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 860px) {
+  .fab-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 420px; overflow-y: auto; }
+  .fab-side { border-right: 0; border-bottom: 1px solid var(--border); }
+  dialog.fab-dialog .dialog-head { flex-wrap: wrap; }
+}

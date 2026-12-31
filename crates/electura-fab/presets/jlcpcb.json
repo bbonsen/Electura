@@ -1,0 +1,70 @@
+{
+  "id": "jlcpcb",
+  "name": "JLCPCB",
+  "files": {
+    "copperTop": "{name}.GTL",
+    "copperInner": "{name}.G{i}",
+    "copperBottom": "{name}.GBL",
+    "maskTop": "{name}.GTS",
+    "maskBottom": "{name}.GBS",
+    "pasteTop": "{name}.GTP",
+    "pasteBottom": "{name}.GBP",
+    "silkTop": "{name}.GTO",
+    "silkBottom": "{name}.GBO",
+    "outline": "{name}.GKO",
+    "drillPlated": "{name}-PTH.drl",
+    "drillUnplated": "{name}-NPTH.drl"
+  },
+  "attributes": "x2",
+  "drill": "excellon",
+  "unplatedSlots": "outline",
+  "maskMargin": 0,
+  "silkWidth": 0.15,
+  "bom": {
+    "columns": [["Comment", "value"], ["Designator", "refs"], ["Footprint", "footprint"], ["LCSC Part #", "lcsc"]],
+    "separator": ",",
+    "maxRefs": 200
+  },
+  "placement": {
+    "columns": [["Designator", "ref"], ["Mid X", "x"], ["Mid Y", "y"], ["Layer", "side"], ["Rotation", "rotation"]],
+    "sides": ["Top", "Bottom"]
+  },
+  "orderNumbers": { "fields": ["lcsc"], "label": "LCSC number", "pattern": "C#" },
+  "upload": {
+    "board": "On the quote page, under \"Add gerber file\"",
+    "bom": "With PCB assembly switched on: \"Add BOM File\"",
+    "placement": "With PCB assembly switched on: \"Add CPL File\""
+  },
+  "services": [
+    {
+      "id": "standard",
+      "name": "Standard, 1 or 2 layers",
+      "maxLayers": 2,
+      "blindVias": false,
+      "limits": { "track": 0.1, "clearance": 0.1, "viaDrill": 0.15, "viaRing": 0.05, "drill": 0.15, "ring": 0.18, "unplatedDrill": 0.5, "slot": 0.5, "unplatedSlot": 1.0, "edge": 0.2, "holes": 0.2, "minSize": [3, 3], "maxSize": [670, 600] }
+    },
+    {
+      "id": "multilayer",
+      "name": "Standard, 4 or 6 layers",
+      "minLayers": 3,
+      "maxLayers": 6,
+      "blindVias": false,
+      "limits": { "track": 0.09, "clearance": 0.09, "viaDrill": 0.15, "viaRing": 0.05, "drill": 0.15, "ring": 0.15, "unplatedDrill": 0.5, "slot": 0.35, "unplatedSlot": 1.0, "edge": 0.2, "holes": 0.2, "minSize": [3, 3], "maxSize": [656, 586] }
+    }
+  ],
+  "sources": [
+    { "facts": "File names of the layers (.GTL, .GBL, .GTS, .GBS, .GTO, .GBO, .GKO); two inner layers as .G1 and .G2", "url": "https://jlcpcb.com/help/article/Suggested-Naming-Patterns", "dated": "2026-11-10", "read": "2026-12-30" },
+    { "facts": "Layer attributes inside a file count before its name", "url": "https://jlcpcb.com/help/article/Misidentified-Layers-Why-Not-Follow-Gerber-X2-Standards", "dated": "2024-08-09", "read": "2026-12-30" },
+    { "facts": "Limits; solder mask openings as large as the pad; unplated slots drawn with the outline; no blind vias", "url": "https://jlcpcb.com/capabilities/pcb-capabilities", "read": "2026-12-30" },
+    { "facts": "Columns of the bill of materials", "url": "https://jlcpcb.com/help/article/bill-of-materials-for-pcb-assembly", "dated": "2026-09-09", "read": "2026-12-30" },
+    { "facts": "Columns, unit and direction of rotation of the placement file", "url": "https://jlcpcb.com/help/article/pick-place-file-for-pcb-assembly", "dated": "2026-09-09", "read": "2026-12-30" },
+    { "facts": "At most 200 references per line; both sides in one placement file", "url": "https://jlcpcb.com/help/article/advice-for-bom-and-cpl-files-preparation", "dated": "2026-09-09", "read": "2026-12-30" }
+  ],
+  "unconfirmed": [
+    "Which side a rotation on the bottom is counted from. Written as seen from the bottom, which is what users report; compare every bottom part in JLCPCB's placement preview.",
+    "The zero position of each part. JLCPCB turns parts as their own library draws them; correct the angle in their preview where a part is shown turned.",
+    "The names of the solder paste files (.GTP, .GBP) and of inner layers 4 and 5 (.G3, .G4). The layer attributes in the files say what they are.",
+    "The drill settings (Excellon, millimetres, slots as G85, plated and unplated holes in files of their own) were taken from a summary of JLCPCB's KiCad guide; the guide itself could not be opened.",
+    "The exact column title for the LCSC number, and the names of the upload buttons."
+  ]
+}

@@ -1,0 +1,16 @@
+[package]
+name = "electura-fab"
+description = "Electura fabrication files: Gerber X2, Excellon, IPC-D-356, pick-and-place, presets for board houses, and a reader to check them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Only the tests that compare with KiCad use these.
+[dev-dependencies]
+electura-kicad.workspace = true
+electura-footprints.workspace = true

@@ -1,0 +1,71 @@
+{
+  "id": "pcbway",
+  "name": "PCBWay",
+  "files": {
+    "copperTop": "{name}.GTL",
+    "copperInner": "{name}.G{i}",
+    "copperBottom": "{name}.GBL",
+    "maskTop": "{name}.GTS",
+    "maskBottom": "{name}.GBS",
+    "pasteTop": "{name}.GTP",
+    "pasteBottom": "{name}.GBP",
+    "silkTop": "{name}.GTO",
+    "silkBottom": "{name}.GBO",
+    "outline": "{name}.GKO",
+    "drillPlated": "{name}-PTH.drl",
+    "drillUnplated": "{name}-NPTH.drl"
+  },
+  "attributes": "comments",
+  "drill": "excellon",
+  "unplatedSlots": "drill",
+  "maskMargin": 0.05,
+  "silkWidth": 0.15,
+  "bom": {
+    "columns": [["Item #", "item"], ["*Designator", "refs"], ["*Qty", "qty"], ["Manufacturer", "manufacturer"], ["*Mfg Part #", "mpn"], ["Description / Value", "valueAndDescription"], ["*Package/Footprint", "footprint"], ["Type", "mounting"], ["Your Instructions / Notes", "empty"]],
+    "separator": ","
+  },
+  "placement": {
+    "columns": [["Designator", "ref"], ["Footprint", "footprint"], ["Mid X", "x"], ["Mid Y", "y"], ["TB", "side"], ["Rotation", "rotation"], ["Comment", "value"]],
+    "sides": ["T", "B"],
+    "smdOnly": true,
+    "perSide": true
+  },
+  "orderNumbers": { "fields": ["mpn"], "label": "manufacturer part number" },
+  "upload": {
+    "board": "On the instant quote page, as the Gerber file",
+    "bom": "With assembly chosen, as the BOM file",
+    "placement": "With assembly chosen, as the centroid file"
+  },
+  "services": [
+    {
+      "id": "standard",
+      "name": "Standard, 1 or 2 layers",
+      "maxLayers": 2,
+      "limits": { "track": 0.1, "clearance": 0.1, "viaDrill": 0.15, "viaRing": 0.15, "drill": 0.15, "ring": 0.15, "slot": 0.5, "unplatedSlot": 0.8, "edge": 0.25, "holes": 0.28, "minSize": [3, 3], "maxSize": [600, 1200] }
+    },
+    {
+      "id": "multilayer",
+      "name": "Standard, 4 to 14 layers",
+      "minLayers": 3,
+      "maxLayers": 14,
+      "limits": { "track": 0.1, "clearance": 0.1, "viaDrill": 0.15, "viaRing": 0.15, "drill": 0.15, "ring": 0.15, "slot": 0.5, "unplatedSlot": 0.8, "edge": 0.25, "holes": 0.28, "minSize": [3, 3], "maxSize": [560, 1150] }
+    }
+  ],
+  "sources": [
+    { "facts": "File names of the layers; Gerber without the extended X2 format; one .zip", "url": "https://www.pcbway.com/blog/help_center/Generate_Gerber_file_from_Kicad.html", "dated": "2017-07-03", "read": "2026-12-30" },
+    { "facts": "Names of the solder paste files; plated and unplated holes in files of their own", "url": "https://www.pcbway.com/helpcenter/generate_gerber/Gerber_File_Extension_from_Different_Software.html", "dated": "2024", "read": "2026-12-30" },
+    { "facts": "Limits: the \"Standard PCB\" table, and the \"Advanced PCB\" table (normal process) for slots, holes and the board edge", "url": "https://www.pcbway.com/capabilities.html", "read": "2026-12-30" },
+    { "facts": "Columns of the bill of materials, from the sample file", "url": "https://www.pcbway.com/img/images/pcbway/Sample_BOM_PCBWay.xlsx", "read": "2026-12-30" },
+    { "facts": "Columns and T/B of the centroid file, from the sample file", "url": "https://www.pcbway.com/img/images/pcbway/a-sample-of-PCBWay-Centroid-File.txt", "read": "2026-12-30" },
+    { "facts": "Surface-mount parts only; millimetres", "url": "https://www.pcbway.com/helpcenter/pcb_assembly_ordering/What_files_are_requested_for_assembly_production_.html", "dated": "2020", "read": "2026-12-30" },
+    { "facts": "A centroid file for each side", "url": "https://www.pcbway.com/helpcenter/Assembly_files_problems/Top_13_suggestions_for_solving_PCB_Assembly_files_problems.html", "dated": "2020", "read": "2026-12-30" }
+  ],
+  "unconfirmed": [
+    "Whether files with Gerber X2 attributes are accepted by now: the page that says no is from 2017. The attributes are written as comments, which every reader may skip.",
+    "The names of inner layers (.G1, .G2 …) on boards with four or more layers.",
+    "How slots are to be given in the drill file. Written as G85.",
+    "The direction of rotation, its zero position, and how the bottom side is counted. Written counter-clockwise, as seen from the side the part is on.",
+    "The two tables of limits differ in places; where they do, the \"Standard PCB\" table was used.",
+    "The names of the fields on the order page."
+  ]
+}
