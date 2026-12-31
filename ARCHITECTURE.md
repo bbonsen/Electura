@@ -20,7 +20,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | One core, many faces | The desktop app, the web UI, the CLI and the assistant all drive the same Rust core through the same commands. No capability lives only in the GUI. |
 | Open by construction | Plain-text project files, documented commands, importers and exporters for other tools' formats. The assistant talks to any model provider, and any external agent can use the same tool surface. |
 | Self-contained projects | A project file embeds the symbols and footprints it uses. Opening it never depends on which libraries are installed. |
-| Friendly defaults | Parts get numbered as they are placed. The electrical check runs while you draw and explains itself in plain words. No "power flag" rituals. |
+| Friendly defaults | Parts get numbered as they are placed. The electrical check runs while you draw and explains itself in plain words. No "power flag" rituals: a supply symbol, a regulator or a connector is enough, and the flag *Supplied* is for the net that has none of these. |
 | Rules in one place | One set of design rules feeds the DRC, the interactive router, the autorouter and placement, so what the tools produce passes the check. |
 | The schematic is the truth | The board refers to nets by name and to components by reference. Connectivity is never duplicated in the board file. |
 
@@ -47,15 +47,15 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Buses (`D[0..7]`, `I2C{SDA,SCL}`) through ports and blocks | ✓ | |
 | Electrical check while you draw, in plain words, with a click to the place | ✓ | |
 | Automatic numbering, and renumbering that keeps the board's placement | ✓ | |
-| Find a part, net or value across all sheets; drag block pins along the edge | ○ | `B1` |
-| A symbol that marks a net as supplied; marking a part as "do not fit" | ◐ | `B1` |
-| Print and export sheets as PDF and SVG, with a title block | ○ | `B1` |
+| Find a part, net or value across all sheets; drag block pins along the edge | ✓ | |
+| A symbol that marks a net as supplied; marking a part as "do not fit" | ✓ | |
+| Print and export sheets as PDF and SVG, with a title block | ✓ | |
 
 ### 2.3 Components and libraries
 
 | Feature | State | Package |
 |---|---|---|
-| Built-in library: 487 symbols and about 400 standard footprints | ✓ | |
+| Built-in library: 488 symbols and about 400 standard footprints | ✓ | |
 | LCSC / JLCPCB part search with symbol and footprint | ✓ | |
 | More sources with stock and price: Digi-Key, Mouser, Octopart | ○ | `B3` |
 | New component from a pin table | ✓ | |
@@ -203,7 +203,7 @@ Electura/
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop and current; heat is planned (S2)
-│   ├── electura-plot/        sheets as SVG and PDF                            planned  B1
+│   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
 │   ├── electura-wasm/        the command surface for the interface
 │   ├── electura-cli/         `electura`
@@ -340,6 +340,10 @@ undriven inputs, power nets with nothing that could supply them, duplicate and m
 numbers, ports and block pins that do not match, bus width and membership mistakes, and recursive
 sheets. Each issue has a stable code, a plain-language message and a location.
 
+The flag *Supplied* (`builtin:Supplied`) marks a net that gets its supply from outside the drawing. It
+is a symbol with one power output and no component: it is in no netlist and on no parts list. In a
+KiCad schematic it is `power:PWR_FLAG`, and a `PWR_FLAG` from KiCad does the same here.
+
 ---
 
 ## 5. Command surface
@@ -458,6 +462,13 @@ for tracks around parts with many pads (more where the board has space), and con
 Locked components are fixed points, and so are those with tracks on their pads. Small boards are
 arranged several times and the best result counts. The outcome depends on the project and a seed
 only, down to the last digit, in the browser as on the desktop.
+
+**Sheets on paper** (`electura-plot`). Every use of every sheet is a page, made of paths and text in
+millimetres; one writer turns pages into SVG, another into PDF. The drawing follows
+`ui/src/render.js` in the colours of the light theme, so a change to how a part or a label looks goes
+in both. A page is the smallest ISO paper the sheet fits on at its true size, and the sheet is
+enlarged there to at most twice its size. The PDF uses the fonts every reader has (Helvetica, Symbol)
+and embeds none: a letter they lack prints as `?` and is reported.
 
 **Automatic routing** (`electura-autoroute`, `C2`). Searches paths on a layered grid derived from
 the rules, with the exact shapes of pads, holes and edges. First every track is laid without

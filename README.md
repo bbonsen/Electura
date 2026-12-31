@@ -4,7 +4,7 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Automatic routing and heat analysis are planned:
+Heat analysis, a 3D view and pushing tracks aside are among what is planned:
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
 way there, in work packages.
 
@@ -12,13 +12,20 @@ way there, in work packages.
 
 * **Schematic editor** — place, wire, label, move with wires following, rotate, flip, copy and
   paste, undo and redo, light and dark theme.
+* **Find** (`Ctrl+F`) — a part by reference, value or part number, a net, a note or a sub-sheet, on
+  all sheets at once.
 * **Hierarchy** — draw a block to create a sub-sheet; ports inside the sheet become pins on the
-  block. A sheet can be used several times, each use with its own part numbers.
+  block, which you drag along its edge. A sheet can be used several times, each use with its own
+  part numbers.
 * **Buses** — `D[0..7]` and `I2C{SDA,SCL}`, through ports and blocks; wires that end on a bus are
   its members.
 * **Live electrical check** — unconnected pins, conflicting outputs, undriven inputs, unpowered
-  supply nets, labels that go nowhere, duplicate references. Click a finding to jump to it.
-* **Library** — 487 built-in symbols (passives, discretes, connectors, logic, analog, power,
+  supply nets, labels that go nowhere, duplicate references. Click a finding to jump to it. The flag
+  *Supplied* marks a net that gets its supply from outside the drawing.
+* **Do not fit** — a part that stays in the drawing and on the board, but not in the parts list.
+* **Sheets as PDF and SVG** (File ▸ Sheets as PDF or SVG…) — every sheet with a title block, on
+  A4 to A0, Letter or Tabloid, in colour or black only.
+* **Library** — 488 built-in symbols (passives, discretes, connectors, logic, analog, power,
   MCUs, interface, sensors, modules), plus your own:
   * **New component** from a pin table, or paste a pin list.
   * **Symbol editor** — draw pins, lines, shapes and text freely, with several units per part, or
@@ -77,8 +84,8 @@ way there, in work packages.
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
-* **Command line** — `electura check | netlist | bom | annotate | board | drc | place | route | sim |
-  fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
+* **Command line** — `electura check | netlist | bom | annotate | find | plot | board | drc |
+  place | route | sim | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
 
 Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
 
@@ -128,7 +135,7 @@ footprints, so the Board tab can make a board from it right away.
 | `Q` | No-connect flag | `Esc` | Step back |
 | `T` | Note | `/` | Flip the wire corner |
 
-`Ctrl+Shift+P` (`⌘⇧P` on a Mac) finds every command by name.
+`Ctrl+F` (`⌘F` on a Mac) finds things on the sheets, `Ctrl+Shift+P` (`⌘⇧P`) every command by name.
 
 On the board (`F1` schematic, `F2` board):
 
@@ -156,6 +163,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-place` | Automatic placement |
 | `crates/electura-sim` | Voltage drop, current and loss in the copper of a net |
 | `crates/electura-autoroute` | Automatic routing |
+| `crates/electura-plot` | Sheets on paper: title block, SVG and PDF |
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |

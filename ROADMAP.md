@@ -11,7 +11,7 @@ build at the same time.
 
 ## 1. Today
 
-* **Schematic capture** — hierarchy, ports, buses, live electrical check, numbering, 487 built-in
+* **Schematic capture** — hierarchy, ports, buses, live electrical check, numbering, 488 built-in
   symbols, LCSC search and import, KiCad schematics and symbols, bill of materials, command line.
 * **Board** — made from the schematic; placement with locking; 45° routing with vias; 2, 4 or 6
   layers; net classes; ratsnest; design rule check with 21 rules; 401 generated footprints; KiCad
@@ -31,7 +31,6 @@ Known limits, each with the package that removes it:
 
 | Limit today | Package |
 |---|---|
-| No symbol that marks a net as supplied | `B1` |
 | KiCad import drops alternate body styles; only single footprint files, not folders | `B2` |
 | A component or footprint of your own can be changed but not deleted from the library | `B2` |
 | Text on the board cannot be turned; text and lines on a KiCad board are exported but not imported; a logo cannot be made from a picture | open |
@@ -429,4 +428,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
 | `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane | `claude/c2-autoroute-fa8b5d` |
+| `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | all others | open | – |
