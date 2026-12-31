@@ -38,6 +38,7 @@ areas! {
     autoroute,
     autoboard,
     kicad,
+    altium,
     fab,
     cost,
     solid,

@@ -1,0 +1,9 @@
+[package]
+name = "electura-altium"
+description = "Electura Altium Designer interoperability: schematics, boards, libraries and projects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
