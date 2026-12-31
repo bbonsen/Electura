@@ -10,6 +10,8 @@ import { h, toast } from '../ui.js';
 import * as M from './model.js';
 import { initBoardEditor, setLayer, fitBoard, drawingLayer } from './editor.js';
 import { initBoard, updateFromSchematic, runBoardCheck, renumberByPlace } from './board.js';
+import { initRoute } from './route/index.js';
+import { trackTool, pairTool, tuneTool, modeOption } from './route/tools.js';
 import { initBoardPanels, openFootprintChooser, openFreeChooser } from './panels.js';
 
 style(new URL('./board.css', import.meta.url));
@@ -62,11 +64,26 @@ const withBoard = (...make) => (bar) => { const b = M.board(); if (b) bar.append
 
 const CUTOUT = 'M4 5h16v14H4z M9 9h6a3 3 0 0 1 0 6H9a3 3 0 0 1 0-6z';
 const KEEPOUT = 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M6.5 6.500l11 11';
+const PAIR = 'M4 8h5l7 7h4 M4 13h3l7 7h6';
+const TUNE = 'M3 15h3V7h4v10h4V7h4v8h3';
 const TOOLS = [
   { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
   {
-    id: 'route', icon: 'route', tip: 'Route a track', key: 'W', options: withBoard(widthOption, layerOption),
-    hint: 'Click a pad to start · click to turn · a pad of the same net finishes · V drops a via and changes side · / flips the corner · Backspace steps back',
+    id: 'route', icon: 'route', tip: 'Route a track', key: 'W', options: withBoard(widthOption, layerOption, modeOption), ...trackTool,
+    hint: 'Click a pad, then click to turn · V via to the other side · / flips the corner · Backspace one back · Enter keeps, Esc drops',
+  },
+  {
+    id: 'pair', icon: PAIR, tip: 'Route a differential pair', key: 'P', options: withBoard(layerOption, modeOption), ...pairTool,
+    hint: 'Click a pad of one of the two nets · V two vias · / flips the corner · which nets are a pair is set under Lengths',
+  },
+  {
+    id: 'tune', icon: TUNE, tip: 'Make a track longer', key: 'U', ...tuneTool,
+    options: withBoard(
+      () => numberOption('Length', 'length', 'group', 'The length the net is to have; empty follows its group under Lengths'),
+      () => numberOption('Height', 'height', '2', 'How far a meander may reach from the track'),
+      () => numberOption('Gap', 'gap', 'auto', 'Between two legs of a meander; empty is twice the track width'),
+    ),
+    hint: 'Press on a track and move along it, as far as there may be meanders',
   },
   { id: 'via', icon: 'via', tip: 'Via', key: 'I', hint: 'Click a track, a pad or the copper of a zone to add a via on its net' },
   { id: 'outline', group: 'shapes', icon: 'outline', tip: 'Draw the board outline', key: 'O', hint: 'Click the corners of the board · click the first corner again or press Enter to close' },
@@ -133,6 +150,7 @@ export function initBoardView({ save, open }) {
   initBoardEditor($('board-canvas'), { save, open, chooseFootprint: openFootprintChooser });
   initBoard();
   initBoardPanels();
+  initRoute();
   register({
     id: 'board',
     tools: TOOLS.map((t) => ({ mode: 'board', ...t })),

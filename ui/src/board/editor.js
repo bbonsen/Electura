@@ -10,14 +10,14 @@ import { nextFrame } from '../frame.js';
 import * as M from './model.js';
 import { renderBoard } from './render.js';
 import { footprintByName, placeFree } from './board.js';
+import { routing, cancel as cancelRoute, finish as finishRoute, live } from './route/session.js';
+import { grab, release } from './route/tools.js';
 
 let canvas;
 let hooks = {};
 const mouse = { x: 0, y: 0, sx: 0, sy: 0, inside: false };
 /** Pan, rubber band, or a move in progress. */
 let drag = null;
-/** The track being routed: { net, layer, width, pts, steps, posture }. */
-let draft = null;
 /** The outline, zone, area or line being drawn: { pts }. */
 let poly = null;
 let spaceDown = false;
@@ -131,7 +131,7 @@ function viaAt(x, y, slack = 0) {
 }
 
 /** The nearest track under a point: { track, segment, dist }, the active layer first. */
-function trackAt(x, y, slack = 0) {
+export function trackAt(x, y, slack = 0) {
   let best = null;
   for (const t of M.board()?.tracks || []) {
     if (!layerVisible(t.layer)) continue;
@@ -183,7 +183,7 @@ function hitTest(x, y) {
  * Where a routing click lands: on a pad, a via, a track, or the grid.
  * Returns { x, y, snapped, net, pad, via, track }.
  */
-function snapPoint(x, y) {
+export function snapPoint(x, y) {
   const slack = 2 * px();
   const pad = padAt(x, y, slack);
   if (pad) return { x: pad.x, y: pad.y, snapped: true, net: pad.net, pad };
@@ -216,109 +216,7 @@ function describeAt(x, y) {
   return '';
 }
 
-// ---- routing --------------------------------------------------------------------------------------
-
-/** Corner points from `a` to `b` with one 45° bend: diagonal first or straight first. */
-function bend(a, b, posture) {
-  const dx = b[0] - a[0], dy = b[1] - a[1];
-  const ax = Math.abs(dx), ay = Math.abs(dy);
-  if (ax < 1e-6 || ay < 1e-6 || Math.abs(ax - ay) < 1e-6) return [b];
-  const d = Math.min(ax, ay);
-  const diag = [Math.sign(dx) * d, Math.sign(dy) * d];
-  const corner = posture === 'diag' ? [a[0] + diag[0], a[1] + diag[1]] : [b[0] - diag[0], b[1] - diag[1]];
-  return [[M.tidy(corner[0]), M.tidy(corner[1])], b];
-}
-
-function simplify(pts) {
-  const out = [];
-  for (const p of pts) {
-    const q = [M.tidy(p[0]), M.tidy(p[1])];
-    const n = out.length;
-    if (n && Math.hypot(out[n - 1][0] - q[0], out[n - 1][1] - q[1]) < 1e-6) continue;
-    if (n >= 2) {
-      const a = out[n - 2], b = out[n - 1];
-      const cross = (b[0] - a[0]) * (q[1] - b[1]) - (b[1] - a[1]) * (q[0] - b[0]);
-      const dot = (b[0] - a[0]) * (q[0] - b[0]) + (b[1] - a[1]) * (q[1] - b[1]);
-      if (Math.abs(cross) < 1e-9 && dot > 0) { out[n - 1] = q; continue; }
-    }
-    out.push(q);
-  }
-  return out;
-}
-
-function widthFor(net) {
-  return pcb().toolOpts.width || M.rulesFor(net).trackWidth;
-}
-
-function startRoute() {
-  const s = snapPoint(mouse.x, mouse.y);
-  if (s.pad && !s.pad.net) return toast('This pad is not connected in the schematic.');
-  if (!s.snapped) return toast('Start a track on a pad, a via or another track.');
-  let layer = pcb().layer;
-  if (s.pad && !(layer >= s.pad.first && layer <= s.pad.last)) layer = s.pad.first;
-  if (s.track) layer = s.track.layer;
-  if (s.via && !(layer >= Math.min(s.via.from, s.via.to) && layer <= Math.max(s.via.from, s.via.to))) layer = s.via.from;
-  setLayer(layer);
-  draft = { net: s.net || '', layer, width: widthFor(s.net || ''), pts: [[s.x, s.y]], steps: [], posture: 'diag' };
-  pcb().highlightNet = draft.net || null;
-  emit('highlight');
-  requestBoardDraw();
-}
-
-/** Where the next click would take the track: { pts, end, blocked }. */
-function routePreview() {
-  const s = snapPoint(mouse.x, mouse.y);
-  const last = draft.pts[draft.pts.length - 1];
-  const blocked = s.snapped && s.net !== draft.net && !(s.track && !s.track.net);
-  return { pts: [last, ...bend(last, [s.x, s.y], draft.posture)], end: s, blocked };
-}
-
-function commitRoute() {
-  if (!draft) return;
-  const pts = simplify(draft.pts);
-  const d = draft;
-  draft = null;
-  if (pts.length >= 2) {
-    const id = uid('t');
-    mutate((p) => { p.board.tracks.push({ id, net: d.net, layer: d.layer, width: d.width, pts }); });
-  }
-  requestBoardDraw();
-}
-
-function routeClick() {
-  const pv = routePreview();
-  if (pv.blocked) return toast(pv.end.net ? `That belongs to net ${pv.end.net}, not ${draft.net}.` : 'That pad is not connected in the schematic.');
-  const before = draft.pts.length;
-  draft.pts.push(...pv.pts.slice(1));
-  draft.pts = simplify(draft.pts);
-  draft.steps.push(before);
-  const s = pv.end;
-  const lands = s.snapped && s.net === draft.net
-    && (!s.pad || (draft.layer >= s.pad.first && draft.layer <= s.pad.last))
-    && (!s.track || s.track.layer === draft.layer);
-  if (lands && draft.pts.length >= 2) commitRoute();
-  else requestBoardDraw();
-}
-
-/** Drop a via at the cursor and carry on routing on the other side. */
-function routeVia() {
-  const pv = routePreview();
-  if (pv.blocked || pv.end.pad) return toast('A via needs free space: move off the pad first.');
-  const b = M.board();
-  const r = M.rules();
-  const bottom = M.bottomLayer(b);
-  const pts = simplify([...draft.pts, ...pv.pts.slice(1)]);
-  const end = pts[pts.length - 1];
-  const d = draft;
-  const next = d.layer === 0 ? bottom : d.layer === bottom ? 0 : d.layer + 1;
-  mutate((p) => {
-    if (pts.length >= 2) p.board.tracks.push({ id: uid('t'), net: d.net, layer: d.layer, width: d.width, pts });
-    p.board.vias.push({ id: uid('v'), net: d.net, x: end[0], y: end[1], diameter: r.viaDiameter, drill: r.viaDrill, from: 0, to: bottom });
-  });
-  setLayer(next);
-  draft = { net: d.net, layer: next, width: d.width, pts: [[end[0], end[1]]], steps: [], posture: d.posture };
-  requestBoardDraw();
-}
+// ---- vias ----------------------------------------------------------------------------------------
 
 function placeVia() {
   const s = snapPoint(mouse.x, mouse.y);
@@ -627,13 +525,13 @@ function onPointerDown(e) {
   canvas.focus();
   updateMouse(e);
   canvas.setPointerCapture(e.pointerId);
-  if (e.button === 1 || spaceDown || (e.button === 2 && !draft && !poly)) {
+  if (e.button === 1 || spaceDown || (e.button === 2 && !routing() && !poly)) {
     drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view().x, vy: view().y };
     canvas.style.cursor = 'grabbing';
     return;
   }
   if (e.button === 2) {
-    if (draft) commitRoute();
+    if (routing()) finishRoute();
     else if (poly) commitPoly();
     return;
   }
@@ -641,7 +539,6 @@ function onPointerDown(e) {
   const b = M.board();
   if (!b) return;
   const tool = pcb().tool;
-  if (tool === 'route') return draft ? routeClick() : startRoute();
   if (tool === 'via') return placeVia();
   if (DRAWN[tool]) return polyClick();
   if (tool === 'text') return placeText();
@@ -649,7 +546,9 @@ function onPointerDown(e) {
   if (toolPointer('down', at(e))) return requestBoardDraw();
 
   const handle = handleAt(mouse.x, mouse.y);
-  if (handle) {
+  // A track goes along with what the rules allow; its loose ends are put where the pointer is.
+  const inTrack = handle?.kind === 'track' && !(e.altKey && handle.index != null) && handle.index !== 0 && handle.index !== handle.pts.length - 1;
+  if (handle && !inTrack) {
     if (e.altKey && handle.index != null) {
       const min = handle.open ? 2 : 3;
       if (handle.pts.length > min) mutate(() => { handle.pts.splice(handle.index, 1); byHand(selectedItems()[0].item); });
@@ -678,10 +577,19 @@ function onPointerMove(e) {
     emit('view');
   } else if (drag?.type === 'move') {
     if (!drag.started && Math.hypot(mouse.sx - drag.sx, mouse.sy - drag.sy) > 3) {
-      drag.started = beginMove();
-      if (!drag.started) drag = null;
+      // One track or via makes room for itself; several things are moved as they are.
+      const { selection } = pcb();
+      const pull = selection.size === 1 && grab([...selection][0], drag.x0, drag.y0);
+      if (pull) drag = { type: 'route', pull };
+      else {
+        drag.started = beginMove();
+        if (!drag.started) drag = null;
+      }
     }
-    if (drag?.started) moveTo(mouse.x, mouse.y);
+    if (drag?.type === 'route') drag.pull(mouse.x, mouse.y);
+    else if (drag?.started) moveTo(mouse.x, mouse.y);
+  } else if (drag?.type === 'route') {
+    drag.pull(mouse.x, mouse.y);
   } else if (drag?.type === 'handle') {
     if (!drag.started) {
       beginGesture();
@@ -712,6 +620,7 @@ function onPointerUp(e) {
   updateMouse(e);
   if (!drag) toolPointer('up', at(e));
   if (drag?.type === 'pan') canvas.style.cursor = pcb().tool === 'select' ? 'default' : 'crosshair';
+  else if (drag?.type === 'route') release();
   else if (drag?.type === 'move' || drag?.type === 'handle') { if (drag.started) endGesture(); }
   else if (drag?.type === 'band') {
     const x1 = Math.min(drag.x0, mouse.x), x2 = Math.max(drag.x0, mouse.x);
@@ -746,7 +655,7 @@ function onPointerUp(e) {
 function onDoubleClick(e) {
   if (!active()) return;
   updateMouse(e);
-  if (draft) return commitRoute();
+  if (routing()) return finishRoute();
   if (poly) return commitPoly();
   if (pcb().tool !== 'select') return;
   const handle = handleAt(mouse.x, mouse.y);
@@ -784,7 +693,7 @@ function onWheel(e) {
 // ---- keyboard -------------------------------------------------------------------------------------
 
 export function escapeBoard() {
-  if (draft) { draft = null; return requestBoardDraw(); }
+  if (routing()) { drag = null; return cancelRoute(); }
   if (poly) { poly = null; return requestBoardDraw(); }
   if (inGesture()) { drag = null; cancelGesture(); return; }
   if (pcb().tool !== 'select') return setBoardTool('select');
@@ -803,7 +712,7 @@ function onKeyDown(e) {
   let handled = true;
   if (toolPress(e)) requestBoardDraw();
   else if (mod) {
-    if (k === 'z') { draft = null; poly = null; (e.shiftKey ? redo : undo)(); }
+    if (k === 'z') { poly = null; (e.shiftKey ? redo : undo)(); }
     else if (k === 'y') redo();
     else if (k === 'a') selectAllBoard();
     else if (k === 's') hooks.save?.(e.shiftKey);
@@ -811,15 +720,10 @@ function onKeyDown(e) {
     else handled = false;
   } else if (k === 'Escape') escapeBoard();
   else if (k === 'Delete' || k === 'Backspace') {
-    if (draft) {
-      if (draft.steps.length) draft.pts.length = draft.steps.pop(); else draft = null;
-      requestBoardDraw();
-    } else if (poly) { poly.pts.pop(); if (!poly.pts.length) poly = null; requestBoardDraw(); }
+    if (poly) { poly.pts.pop(); if (!poly.pts.length) poly = null; requestBoardDraw(); }
     else deleteBoardSelection();
-  } else if (k === 'Enter') { if (draft) commitRoute(); else if (poly) commitPoly(); }
+  } else if (k === 'Enter') { if (poly) commitPoly(); }
   else if (k === ' ') { spaceDown = true; canvas.style.cursor = 'grab'; }
-  else if (k === 'v' && draft) routeVia();
-  else if (k === '/' && draft) { draft.posture = draft.posture === 'diag' ? 'straight' : 'diag'; requestBoardDraw(); }
   else if (k === 'r' && pcb().tool === 'footprint') { pcb().toolOpts.rot = ((pcb().toolOpts.rot || 0) + (e.shiftKey ? 270 : 90)) % 360; requestBoardDraw(); }
   else if (k === 'x' && pcb().tool === 'footprint') { pcb().toolOpts.side = pcb().toolOpts.side === 'bottom' ? 'top' : 'bottom'; requestBoardDraw(); }
   else if (k === 'r') rotateBoardSelection(e.shiftKey ? -90 : 90);
@@ -832,13 +736,11 @@ function onKeyDown(e) {
   else if (k === 'ArrowRight') nudge(g, 0);
   else if (k === 'ArrowUp') nudge(0, -g);
   else if (k === 'ArrowDown') nudge(0, g);
-  else if (/^[1-9]$/.test(k)) { if (!draft) setLayer(+k - 1); }
+  else if (/^[1-9]$/.test(k)) setLayer(+k - 1);
   else if (k === 'PageDown' || k === 'PageUp') {
-    if (!draft) {
-      const n = M.bottomLayer() + 1;
-      setLayer((pcb().layer + (k === 'PageDown' ? 1 : n - 1)) % n);
-    }
-  } else if (toolKey(k)) { draft = null; poly = null; }
+    const n = M.bottomLayer() + 1;
+    setLayer((pcb().layer + (k === 'PageDown' ? 1 : n - 1)) % n);
+  } else if (toolKey(k)) poly = null;
   else handled = false;
   if (handled) e.preventDefault();
 }
@@ -848,11 +750,12 @@ function onKeyDown(e) {
 function draw() {
   const overlay = {};
   const tool = pcb().tool;
-  if (draft) {
-    const pv = mouse.inside ? routePreview() : null;
-    overlay.draft = { layer: draft.layer, width: draft.width, clearance: M.rulesFor(draft.net).clearance, pts: draft.pts, preview: pv?.pts, blocked: pv?.blocked };
-    if (pv) overlay.cursor = { x: pv.end.x, y: pv.end.y, snapped: pv.end.snapped };
-  } else if (mouse.inside && (tool === 'route' || tool === 'via')) {
+  const shown = live();
+  if (shown) {
+    Object.assign(overlay, shown);
+    const [x, y] = routing().step.end;
+    if (drag?.type !== 'route') overlay.cursor = { x, y, snapped: !!routing().want?.exact && !routing().blocked };
+  } else if (mouse.inside && ['route', 'pair', 'via'].includes(tool)) {
     const s = snapPoint(mouse.x, mouse.y);
     overlay.cursor = { x: s.x, y: s.y, snapped: s.snapped };
   }
@@ -888,10 +791,9 @@ export function initBoardEditor(canvasEl, h = {}) {
   for (const evt of ['draw', 'change', 'selection', 'analysis', 'drc', 'layers', 'highlight', 'mode']) on(evt, requestBoardDraw);
   on('tool', () => {
     if (!active()) return;
-    draft = null;
     poly = null;
     canvas.style.cursor = pcb().tool === 'select' ? 'default' : 'crosshair';
     requestBoardDraw();
   });
-  on('project', () => { draft = null; poly = null; drag = null; });
+  on('project', () => { poly = null; drag = null; });
 }
