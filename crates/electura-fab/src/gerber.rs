@@ -190,7 +190,7 @@ impl Writer {
         let upright = |w: f64, h: f64, rot: f64| {
             let quarters = rot / 90.0;
             let whole = (quarters - quarters.round()).abs() < 1e-9;
-            whole.then(|| if quarters.round() as i64 % 2 == 0 { [w, h] } else { [h, w] })
+            whole.then_some(if quarters.round() as i64 % 2 == 0 { [w, h] } else { [h, w] })
         };
         let definition = match stamp {
             Stamp::Round { d } => format!("C,{}", num(*d)),
