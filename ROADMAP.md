@@ -48,7 +48,7 @@ Each stage ends with something a user can do from start to finish.
 | **0 Foundation** | (nothing new; opens the way for parallel work) | `P0` |
 | **1 Order a board** | draw their own parts, pour ground planes, and send files to JLCPCB, PCBWay or Eurocircuits | `L1` `A1` `B1` `B2` `F1` |
 | **2 Let Electura do the work** | have the board placed and routed, keep what they lock, keep several configurations of one design, and ask the assistant | `A2` `A4` `C1` `C2` `D1` `D2` |
-| **3 Know that it works** | see voltage drop and heat, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `C3` `D3` |
+| **3 Know that it works** | see voltage drop and heat, make an FMEDA for a safety application, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `S3` `C3` `D3` |
 | **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
 | **5 Release 1.0** | install a signed app that updates itself | `R1` |
 
@@ -70,6 +70,7 @@ they need is there.
         └── P0 ───┼── C1 placement ────────────┐
         founda-   ├── C2 autorouter ───────────┴── C3 both together
         tion      ├── S1 voltage drop ── S2 heat
+                  ├── S3 functional safety (FMEDA)
                   ├── F1 fabrication
                   ├── B1 schematic finishing
                   ├── B2 KiCad, complete
@@ -81,17 +82,17 @@ they need is there.
 | Wave | Can run at the same time | Starts when |
 |---|---|---|
 | **0** | `P0`, `L1` | the footprint model is committed on `main` |
-| **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` | `P0` is merged |
+| **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` `S3` | `P0` is merged |
 | **2** | `A2` `A3` `A4` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
 | **3** | `R1` | stage 1 at least is merged |
 
-**How many at once.** Twelve packages can run in wave 1; every result has to be reviewed and merged,
+**How many at once.** Thirteen packages can run in wave 1; every result has to be reviewed and merged,
 so three or four at a time is a sensible number. Suggested order:
 
 1. `P0` and `L1`
 2. `A1`, `F1`, `C1`, `D1` — the shortest way to stages 1 and 2
 3. `B1`, `B2`, `C2`, `S1`
-4. `A2`, `A4`, `A3`, `D2`, `E1`, `C3`
+4. `A2`, `A4`, `S3`, `A3`, `D2`, `E1`, `C3`
 5. the rest
 
 ---
@@ -392,6 +393,28 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 * **Done when** cases with a known answer match within 5 %, a published measurement within 20 %, and the
   assumptions are shown with every result.
 
+### S3 · Functional safety: FMEDA — size L
+
+* **Owns** `electura-fmeda`, `ui/src/features/fmeda/`; the field `Project.safety` in a small commit of
+  its own first.
+* **Builds** the FMEDA of ARCHITECTURE §2.10 and §7 as a full-size table over the parts list: component
+  classes with proposed rates and failure modes; safety goals, mission and mechanisms; effects per goal;
+  the metrics of ISO 26262 and IEC 61508 with a verdict against the target; the largest contributors;
+  loading rate tables and a manufacturer's failure modes from CSV; the report as XLSX and CSV.
+* **Commands** `fmeda.draft` (from the parts list), `fmeda.calculate`, `fmeda.check`, `fmeda.report`,
+  `import.failureRates`; `electura fmeda` in the CLI, which fails when a target is missed.
+* **Rules** a fitted component without a rate, shares that do not add up to 100 %, a failure mode nobody
+  has judged, a mechanism that is used but has no coverage, an entry whose part has changed, an entry
+  whose part is gone. As long as one of these is open, the result is called incomplete, whatever the
+  numbers say.
+* **Done when** a published worked example for each of the two standards gives the published numbers; the
+  example project has an FMEDA with two safety goals that reaches one target and misses the other, and
+  names the failure modes responsible; changing, removing or not fitting a part shows at once in the
+  table and in the numbers; the spreadsheet recalculates to the same values in a spreadsheet program.
+* **Needs from the user** the text of the standards that count (ISO 26262-5 and -10, IEC 61508-2 and -6),
+  or someone who has them, to confirm formulas and limits; if possible one finished FMEDA to compare
+  with.
+
 ### R1 · Release — size M · needs stage 1
 
 * **Owns** `.github/`, `electura-app/tauri.conf.json`, `docs/`.
@@ -410,6 +433,7 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | How to treat the licence notice on EasyEDA / LCSC part data | `B3`, `R1` |
 | Which part services besides LCSC come first | `B3` |
 | Whether a configuration may also change a component's value or part number (now: no) | `A4` |
+| Which safety standard comes first, ISO 26262 or IEC 61508, and whether others follow, such as ISO 13849 for machines | `S3` |
 | Signing accounts for macOS and Windows | `R1` |
 
 ---

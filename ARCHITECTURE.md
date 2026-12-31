@@ -130,7 +130,24 @@ components are fitted.
 | Heat from copper losses and from components; temperature across the board | ○ | `S2` |
 | Findings in words: "+5V loses 180 mV between J1 and U3; widen this track" (for voltage and current; heat is `S2`) | ◐ | `S2` |
 
-### 2.10 Assistant
+### 2.10 Functional safety
+
+An FMEDA (failure modes, effects and diagnostic analysis) made from the parts list, for ISO 26262 and
+IEC 61508.
+
+| Feature | State | Package |
+|---|---|---|
+| A table with every fitted component, its failure rate and its failure modes, filled in as far as the parts list allows and kept in step with the schematic | ○ | `S3` |
+| Failure rates and distributions from free handbooks, from the maker of a part, or from tables you load; every number shows where it comes from | ○ | `S3` |
+| Several safety goals or safety functions, each with its target and its own effects | ○ | `S3` |
+| Safety mechanisms with their diagnostic coverage, used by any number of failure modes | ○ | `S3` |
+| ISO 26262: failure rates per fault class, SPFM, LFM and PMHF against the ASIL | ○ | `S3` |
+| IEC 61508: λS, λDD, λDU, SFF, DC, PFH and PFDavg against the SIL, for the hardware fault tolerance you state | ○ | `S3` |
+| What weighs most: which failure modes keep the target out of reach, and what a better mechanism would change | ○ | `S3` |
+| Click from a row to the part on the sheet and the board; entries whose part has changed since are marked for review | ○ | `S3` |
+| Report as a spreadsheet and CSV, per board configuration, with all assumptions and sources | ○ | `S3` |
+
+### 2.11 Assistant
 
 | Feature | State | Package |
 |---|---|---|
@@ -140,7 +157,7 @@ components are fitted.
 | The same tools for outside agents over the Model Context Protocol | ○ | `D2` |
 | Symbol and footprint from a datasheet | ○ | `D3` |
 
-### 2.11 Working with others and with other tools
+### 2.12 Working with others and with other tools
 
 | Feature | State | Package |
 |---|---|---|
@@ -150,7 +167,7 @@ components are fitted.
 | Altium: schematic, board, library | ○ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
-### 2.12 Not planned
+### 2.13 Not planned
 
 Circuit simulation (SPICE), electromagnetic field simulation, real-time editing by several people
 at once, and an Electura cloud service. They are left out on purpose, so that the parts above get
@@ -203,6 +220,7 @@ Electura/
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop and current; heat is planned (S2)
+│   ├── electura-fmeda/       failure rates, failure modes, safety metrics      planned  S3
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
 │   ├── electura-wasm/        the command surface for the interface
@@ -272,6 +290,7 @@ here gives them their function.
 | `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
+| `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted`; not in the model yet | `S3` |
 | `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
 
@@ -297,6 +316,18 @@ and is computed by `board.pour`.
   Checks, placement, routing, fabrication and analysis therefore need to know one board only.
 * A change to the schematic concerns every layout. Each is brought in step on its own, and the
   interface shows which ones are behind.
+
+### Safety data
+
+* `goals: [{id, name, target, …}]`: a safety goal with its ASIL, or a safety function with its SIL, mode
+  of operation, element type and hardware fault tolerance.
+* `mission`: lifetime, proof test interval, repair time and the temperature profile the rates hold for.
+* `mechanisms: [{id, name, coverage, latentCoverage?}]`: how a failure is noticed or controlled.
+* `parts: {source: {rate, basis, modes: [{name, share, effects}], checked}}`: `rate` in FIT (failures in
+  10⁹ hours), `basis` where it comes from, and per goal what a failure mode does, which mechanism
+  covers it, and whether a person has accepted that. `checked` holds the value, part number and footprint the entry was made for, so that a
+  change to the part shows.
+* What is calculated is not stored.
 
 ### Board conventions
 
@@ -363,7 +394,7 @@ the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads t
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -506,6 +537,33 @@ not from the standard. `Analysis::heat` has the loss of every piece of copper wi
 `Network::equations` takes the temperature by place. `S2` adds the dissipation of the components, and
 spreads heat through copper and board material and gives it off to the air. Results are estimates,
 and the interface says with which assumptions.
+
+**Functional safety** (`electura-fmeda`, `S3`). Starts from the fitted components of the chosen
+configuration. A component gets a class (film resistor, ceramic capacitor, MOSFET, connector, …) from
+its symbol, value and footprint, and with it a proposal for failure rate and failure modes. What
+nothing is known about stays empty and is a finding; it never counts as zero.
+
+* *What a person decides.* Whether a failure mode violates a safety goal, alone or together with another
+  fault, and what a mechanism covers. The program and the assistant may suggest it; it counts when
+  someone has accepted it, and the report tells accepted entries from suggested ones.
+* *What is calculated.* The rate of a failure mode is the rate of its component times its share, and the
+  shares of a component add up to 100 %. For ISO 26262 each is split by its coverage into single-point,
+  residual, latent, detected or perceived multiple-point, and safe. From the sums over the safety-related
+  components follow `SPFM = 1 − Σ(λSPF + λRF) / Σλ` and `LFM = 1 − Σλlatent / Σ(λ − λSPF − λRF)`; the
+  PMHF adds to the single-point and residual faults the pairs of faults within the lifetime. For IEC
+  61508 each is split into safe, dangerous detected and dangerous undetected, with `SFF = (ΣλS + ΣλDD) /
+  (ΣλS + ΣλDD + ΣλDU)`; failures without any effect are left out of it. PFH and PFDavg follow for the
+  stated architecture, with common causes where there is more than one channel. The report shows the
+  formula used with every result.
+* *Where rates come from.* Only data that may be passed on is shipped: MIL-HDBK-217F for rates and
+  MIL-HDBK-338B for failure modes, both marked for public release. They are from the 1990s and often far
+  from today's parts, and the interface says so. Tables from standards that are sold, such as SN 29500
+  and IEC 61709, are not included; a user who owns them loads them as a CSV file, which stays on their
+  computer and out of the project except for the values used. The same way takes in a manufacturer's
+  FMEDA of an integrated circuit.
+* *What it is not.* Electura is not a qualified tool and gives no certificate. The analysis covers random
+  hardware failures of the components on the schematic, not software, systematic faults or the common
+  causes nobody entered.
 
 **Assistant** (`ui/src/features/assistant`, `D1`). An adapter per protocol, not per vendor: Anthropic
 Messages, OpenAI Responses, and OpenAI Chat Completions, which OpenRouter, Ollama, LM Studio and
