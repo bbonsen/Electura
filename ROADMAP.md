@@ -426,4 +426,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `A1` Zones, holes and the rest of the rules | done, on `main` | `claude/a1-zones-5d13c1` |
 | `F1` Fabrication files | done, on `main`; not yet uploaded to the three online viewers, nor saved from the desktop app by hand | `claude/f1-fabrication-42c9fe` |
 | `C1` Automatic placement | done, on `main` | `claude/c1-placement-51872c` |
+| `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
 | all others | open | – |

@@ -4,7 +4,7 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Automatic routing, board analysis and the assistant are planned:
+Automatic routing and board analysis are planned:
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
 way there, in work packages.
 
@@ -63,6 +63,11 @@ way there, in work packages.
   placement file as JLCPCB, PCBWay, Eurocircuits or any other board house wants them, with a check
   against the limits of the house, a preview read back from the files, and one set per configuration.
   Electura sends nothing: you upload the files.
+* **Assistant** (Tools → Assistant) — ask about the design or have it changed, with a model of your
+  choice: Anthropic, OpenAI, OpenRouter, another compatible service, or one on your own computer
+  (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
+  key; the desktop app keeps the key in the system's key store. It has not been tried with the live
+  services yet.
 * **Command line** — `electura check | netlist | bom | annotate | board | drc | place | fab |
   import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
 

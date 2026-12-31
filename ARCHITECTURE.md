@@ -134,9 +134,9 @@ components are fitted.
 
 | Feature | State | Package |
 |---|---|---|
-| Built in, with the model of your choice: Anthropic, any OpenAI-compatible service, or a model on your own computer | ○ | `D1` |
-| Your own key, stored on your computer; nothing passes through an Electura server | ○ | `D1` |
-| Explains a net, reviews the schematic, finds parts, makes changes as proposals you accept | ○ | `D1` |
+| Built in, with the model of your choice: Anthropic, any OpenAI-compatible service, or a model on your own computer (tried against a stand-in only, not yet with a live service) | ◐ | `D1` |
+| Your own key, stored on your computer; nothing passes through an Electura server (tried on macOS) | ✓ | `D1` |
+| Explains a net, reviews the schematic, finds parts, makes changes as proposals you accept (tried against a stand-in only) | ◐ | `D1` |
 | The same tools for outside agents over the Model Context Protocol | ○ | `D2` |
 | Symbol and footprint from a datasheet | ○ | `D3` |
 
@@ -357,7 +357,7 @@ the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads t
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `config.*` `A4`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `sim.*` `S1` `S2`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -476,9 +476,22 @@ follows from the sources and loads on a net and the resistance of the copper; he
 and the dissipation of the components, spread through copper and board material and given off to
 the air. Results are estimates, and the interface says with which assumptions.
 
-**Assistant** (`ui/features/assistant`, `D1`). A provider adapter per kind of service, a loop that
-offers the commands as tools, and proposals for every change. The user sees which data goes to
-which provider before the first request.
+**Assistant** (`ui/src/features/assistant`, `D1`). An adapter per protocol, not per vendor: Anthropic
+Messages, OpenAI Responses, and OpenAI Chat Completions, which OpenRouter, Ollama, LM Studio and
+others speak too. No service is chosen beforehand. The user sees which data goes where before the
+first request.
+
+* `tools.json` lists the tools with their descriptions and schemas; most name one command of section 5.
+  Five commands were added for them, because a model cannot read or write a whole project file:
+  `design.overview`, `design.nets`, `design.parts` and `design.sheet` read a part of it;
+  `design.edit` adds, connects, changes and removes by part and pin (`edit.rs`). It places new parts
+  itself and refuses an edit that would join nets nobody named.
+* The assistant works on a draft. What it changed there becomes one proposal; the project itself
+  changes only when the user accepts.
+* In the desktop app the requests go through the shell (`keys.rs`). It adds the key, which the page
+  never gets back. In the browser build the page sends them itself, so a service that refuses
+  requests from web pages, such as OpenAI, works in the desktop app only.
+* Conversations are not saved.
 
 **GitHub** (`E1`). The desktop app works on a local clone; the browser build uses GitHub's web
 interface for programs. `diff.projects` compares two versions by what changed in the design, not
