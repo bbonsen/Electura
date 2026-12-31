@@ -86,11 +86,11 @@ components are fitted.
 
 | Feature | State | Package |
 |---|---|---|
-| Several layouts of the same schematic, each with its own outline, layers, placement and routing | ○ | `A4` |
-| Components fitted or not fitted per configuration; the same layout can serve several | ○ | `A4` |
-| Leaving a component out of one layout altogether, without a finding about it | ○ | `A4` |
-| A table of all components against all configurations, to set and compare them | ○ | `A4` |
-| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once (the files are there; making configurations is `A4`) | ◐ | `A4` `F1` |
+| Several layouts of the same schematic, each with its own outline, layers, placement and routing | ● | `A4` |
+| Components fitted or not fitted per configuration; the same layout can serve several | ● | `A4` |
+| Leaving a component out of one layout altogether, without a finding about it | ● | `A4` |
+| A table of all components against all configurations, to set and compare them | ● | `A4` |
+| Parts list, pick-and-place file and fabrication archive per configuration, or for all at once | ● | `A4` `F1` |
 
 ### 2.6 Automatic placement and routing
 
@@ -306,16 +306,23 @@ and is computed by `board.pour`.
   numbers do not differ per configuration.
 * **Not fitted** and **left out** are different things. A component that is not fitted keeps its pads
   and tracks and is only missing from the parts list and the pick-and-place file. A component that is
-  left out (`Board.omitted`) has no footprint on that layout; `board.sync` does not add it, and its
-  pins do not count as open connections there.
+  left out (`Board.omitted`) has no footprint on that layout; `board.sync` does not add it, its pins do
+  not count as open connections there, and the lists of every configuration with that layout are
+  without it. One that is missing without having been left out is a finding.
 * `source` is the key a board component already has (sheet instance and part), so a sheet that is used
   twice can have a part fitted in one use and not in the other.
 * `core::config::resolve(project, configuration)` returns the project with the chosen layout as its
   `board` and the fitting applied; `core::config::store` puts a changed layout back in its place.
   Commands take an optional `config`, and `electura-api` resolves it before it calls a feature crate.
   Checks, placement, routing, fabrication and analysis therefore need to know one board only.
-* A change to the schematic concerns every layout. Each is brought in step on its own, and the
+* A change to the schematic concerns every layout. `config.sync` brings each in step on its own, and the
   interface shows which ones are behind.
+* The commands `config.*` change configurations and layouts; to them the first layout has the id `''`.
+* The window shows one configuration at a time, `state.config`, on the sheets and on the board. The
+  layout it uses stands in `state.project.board` and the first one in its place (`ui/src/view.js`), so a
+  tool or feature works on `state.project.board` and need not know which layout that is. What asks
+  the core what is fitted passes `config: state.config`; what concerns the whole project, saving and
+  the KiCad project among it, takes `wholeProject()`, which has every layout in its own place.
 
 ### Safety data
 
@@ -447,12 +454,12 @@ over it and never lose the place you were at.
 
 | Module | Role |
 |---|---|
-| `store.js` | project state, navigation, selection, undo and redo |
+| `store.js`, `view.js` | project state, navigation, selection, undo and redo; which layout is in view |
 | `geom.js`, `render.js`, `editor.js` | the schematic: geometry, drawing, tools |
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
 | `board/` | the board: model, drawing, editor, panels, footprint chooser |
-| `features/configurations/` | configuration picker and table, layouts (planned, `A4`) |
+| `features/configurations/` | configuration picker and table, layouts |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
 | `features/<name>/` | each later feature in a folder of its own, registered with the shell |
