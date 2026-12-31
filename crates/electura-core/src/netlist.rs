@@ -98,7 +98,8 @@ pub struct Component {
     pub symbol: String,
     pub description: String,
     pub props: BTreeMap<String, String>,
-    /// Not fitted: by the part's own mark, or by the configuration the project is resolved for.
+    /// Not fitted: by the part's own mark, by the configuration the project is resolved for, or
+    /// because the board leaves the component out.
     pub dnp: bool,
     pub units: Vec<ComponentUnit>,
 }
@@ -1101,6 +1102,10 @@ pub fn analyze(project: &Project) -> Analysis {
         // The configuration has the last word; any unit may be the one it names the component by.
         if let Some(fitted) = c.sources().iter().find_map(|s| project.fitting.get(s)) {
             c.dnp = !fitted;
+        }
+        // Without a footprint there is nothing to fit it on.
+        if project.board.as_ref().is_some_and(|b| b.leaves_out(c)) {
+            c.dnp = true;
         }
     }
     components.sort_by(|a, b| natural_cmp(&a.reference, &b.reference));

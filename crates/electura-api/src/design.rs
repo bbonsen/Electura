@@ -59,7 +59,7 @@ fn overview(args: &Value) -> Result<Value, String> {
         .collect();
     let shared: Vec<&str> = a.netlist.nets.iter().filter(|n| n.global).map(|n| n.name.as_str()).collect();
     let board = project.board.as_ref().map(|b| {
-        let missing: Vec<&str> = a.netlist.components.iter().map(|c| c.reference.as_str()).filter(|r| !b.components.iter().any(|c| c.reference == *r) && !b.omitted.iter().any(|o| o == r)).collect();
+        let missing: Vec<&str> = a.netlist.components.iter().filter(|c| !b.leaves_out(c)).map(|c| c.reference.as_str()).filter(|r| !b.components.iter().any(|c| c.reference == *r)).collect();
         brief(json!({ "copperLayers": b.stackup.copper.len(), "hasOutline": !b.outline.is_empty(), "components": b.components.len(), "tracks": b.tracks.len(), "vias": b.vias.len(), "zones": b.zones.len(), "notOnBoardYet": missing }))
     });
     let configurations: Vec<&str> = project.configurations.iter().map(|c| c.name.as_str()).collect();
