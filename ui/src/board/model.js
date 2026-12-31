@@ -4,6 +4,7 @@
 
 import { padExtent, onPad } from './pads.js';
 import { state } from '../store.js';
+import { useOf } from '../panels/fit.js';
 
 export const board = () => state.project.board || null;
 export const footprintOf = (comp) => state.project.footprints?.[comp.footprint] || null;
@@ -188,6 +189,8 @@ function netData() {
 export const padNet = (ref, number) => netData().map.get(ref + '|' + number) || '';
 /** The schematic's component for a reference: { ref, value, footprint, units, ... }. */
 export const schematicComponent = (ref) => netData().values.get(ref) || null;
+/** Whether a component on the board stays without its part, in the configuration in view. */
+export const isUnfitted = (comp) => !comp.free && (comp.source ? useOf(comp.source) !== 'fitted' : !!schematicComponent(comp.ref)?.dnp);
 export const netNames = () => (state.analysis?.netlist?.nets || []).filter((n) => n.nodes.length > 0).map((n) => n.name);
 
 /** The net a new zone gets unless told otherwise: ground when there is one. */

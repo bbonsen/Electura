@@ -11,7 +11,7 @@ import { renderPreview } from '../render.js';
 import { rotateSelection, flipSelection, duplicateSelection, deleteSelection, fitView } from '../editor.js';
 import { boardInspector, openFootprintChooser } from '../board/panels.js';
 import { centerOnBoard } from '../board/editor.js';
-import { isComponent, setFitted, leftOut } from './fit.js';
+import { isComponent, fitField, sourceOf } from './fit.js';
 
 let root;
 
@@ -54,15 +54,6 @@ function textField(label, value, commit, opts = {}) {
 function selectField(label, value, options, commit) {
   return h('div', { class: 'field' }, h('label', {}, label),
     h('select', { onchange: (e) => commit(e.target.value) }, options.map(([v, text]) => h('option', { value: v, selected: v === value }, text))));
-}
-
-/** The choice whether parts are fitted, for one part or several. */
-function fitField(parts) {
-  const now = leftOut(parts);
-  const box = h('input', { type: 'checkbox', checked: now === 'yes', onchange: (e) => setFitted(parts, !e.target.checked) });
-  box.indeterminate = now === 'mixed';
-  return h('div', { class: 'field' }, h('label', {}, 'Assembly'),
-    h('label', { class: 'inline', title: 'It keeps its place on the board, but the parts list and the placement file leave it out.' }, box, 'Do not fit'));
 }
 
 const actions = (...buttons) => h('div', { class: 'actions' }, ...buttons);
@@ -116,9 +107,11 @@ function partView(part) {
       textField('MPN', prop('mpn'), setProp('mpn')),
       textField('Manufacturer', prop('manufacturer'), setProp('manufacturer')),
       textField('Datasheet', prop('datasheet'), setProp('datasheet'), { placeholder: 'https://…' }),
-      fitField([part]));
+      fitField([sourceOf(part)]));
     if (usesOf(currentSheet().id) > 1) {
-      fields.append(h('div', { class: 'muted', style: 'font-size:12px' }, 'This sheet is used more than once. The reference belongs to this use of it; everything else, also "Do not fit", counts for every use.'));
+      fields.append(h('div', { class: 'muted', style: 'font-size:12px' }, state.config
+        ? 'This sheet is used more than once. The reference and "Do not fit" belong to this use of it; everything else counts for every use.'
+        : 'This sheet is used more than once. The reference belongs to this use of it; everything else, also "Do not fit", counts for every use.'));
     }
   }
   const onBoard = !flag && state.project.board?.components.find((c) => c.ref === ref);
@@ -253,7 +246,7 @@ function multiView(items) {
     out.push(h('div', { class: 'fields' },
       textField('Value', common((p) => p.value), setAll((p, v) => { p.value = v; }), { placeholder: 'mixed' }),
       textField('Footprint', common((p) => p.props?.footprint ?? ''), setAll((p, v) => { (p.props ||= {}).footprint = v; }), { placeholder: 'mixed' }),
-      fitField(parts.map((p) => p.item))));
+      fitField(parts.map((p) => sourceOf(p.item)))));
   }
   out.push(actions(act('Rotate', 'rotate', rotateSelection), act('Duplicate', 'plus', duplicateSelection), act('Delete', 'trash', deleteSelection, 'danger')));
   return out;

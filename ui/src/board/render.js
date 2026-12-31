@@ -396,6 +396,20 @@ export function renderBoard(canvas, overlay = {}) {
       text(ctx, c.ref, (box[0] + box[2]) / 2, box[1] - 7 * px, 10.5 * px, colors.text);
       ctx.globalAlpha = 1;
     }
+    if (M.isUnfitted(c)) {
+      // The same cross as on the sheet: the place is there, the component is not.
+      const q = M.componentCorners(c, fp);
+      ctx.globalAlpha = side === 'bottom' ? 0.6 : 1;
+      ctx.beginPath();
+      for (const [a, z] of [[0, 2], [1, 3]]) { ctx.moveTo(...q[a]); ctx.lineTo(...q[z]); }
+      // An edge in the colour of the background keeps it apart from copper of the same colour.
+      for (const [color, width] of [[colors.bg, 4.2], [colors.error, 1.6]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width * px;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     if (c.locked) {
       // A pin in the corner marks a component that is fixed in place.
       ctx.beginPath();

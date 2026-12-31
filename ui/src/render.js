@@ -2,6 +2,7 @@
 
 import { state, currentSheet, symbolOf, refOf, unitSuffix, pathKey, sheetById } from './store.js';
 import * as G from './geom.js';
+import { sourceOf, useOf } from './panels/fit.js';
 
 /** Colours, read from the CSS custom properties `--sch-*` so themes live in style.css. */
 export const theme = {};
@@ -232,7 +233,8 @@ function drawPart(ctx, part, colors, detail, ghost = false) {
     ctx.textBaseline = t.baseline;
     ctx.fillText(t.text, t.x, t.y);
   }
-  if (part.dnp) {
+  // A part that is only being placed or proposed has its own mark and no place in the project yet.
+  if (ghost ? part.dnp : useOf(sourceOf(part)) !== 'fitted') {
     const b = G.partBox(part, sym);
     ctx.strokeStyle = theme.error;
     ctx.lineWidth = 0.8;
