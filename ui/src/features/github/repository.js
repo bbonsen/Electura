@@ -15,7 +15,7 @@ const PAGE = 30;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 let ui = null;
-/** What the dialog knows. `ask` is the form that is open: 'address', 'sign-in', 'author', 'copy', 'branch'. */
+/** What the dialog knows. `ask` is the form that is open: 'address', 'sign-in', 'copy', 'branch'. */
 let now = null;
 /** What was typed and not used yet, kept when the dialog draws itself again. Never a token. */
 let typed = {};
@@ -289,10 +289,10 @@ const note = (...text) => h('p', { class: 'repo-note muted' }, ...text);
 const focusForm = () => ui.body.querySelector('form input')?.focus();
 
 /** A form of one or more fields; Enter does what its button does. */
-function form(label, fields, what, run) {
+function form(label, fields, what, run, cancel = true) {
   return h('form', { class: 'repo-form', onsubmit: (e) => { e.preventDefault(); doing(what, run); } },
     fields, h('div', { class: 'repo-buttons' },
-      h('button', { type: 'button', onclick: () => { now.ask = null; now.problem = null; draw(); } }, 'Cancel'),
+      cancel && h('button', { type: 'button', onclick: () => { now.ask = null; now.problem = null; draw(); } }, 'Cancel'),
       h('button', { class: 'primary', type: 'submit', disabled: !!now.busy }, label)));
 }
 function field(label, key, attrs = {}) {
@@ -333,13 +333,12 @@ function changesSection() {
       : list.length ? h('ul', { class: 'repo-changes' }, list.slice(0, 6).map((c) => h('li', {}, c.text)), list.length > 6 ? h('li', { class: 'muted' }, `and ${list.length - 6} more`) : null)
         : note('Only the way the file is written differs.'),
     message,
-    now.ask === 'author' || !status.author ? form('Keep', [
+    !status.author ? form('Keep', [
       note('Every version says who made it. Everyone who can see the repository sees this; GitHub has an address without your own in it for you, under Settings, Emails.'),
       field('Name', 'name'), field('E-mail', 'email')], 'Keeping your name…', async () => {
       await repo('author', { path: path(), name: typed.name || '', email: typed.email || '' });
-      now.ask = null;
       await look();
-    }) : h('div', { class: 'repo-buttons' }, h('span', { class: 'muted' }, `as ${status.author.name}`), button('Commit', 'Making the version…', () => commit(), { class: 'primary' })));
+    }, false) : h('div', { class: 'repo-buttons' }, h('span', { class: 'muted' }, `as ${status.author.name}`), button('Commit', 'Making the version…', () => commit(), { class: 'primary' })));
 }
 
 function exchangeSection() {
@@ -383,7 +382,7 @@ function historySection() {
     h('div', { class: 'repo-version' },
       h('span', { class: 'repo-title', title: v.message }, title(v)),
       h('span', { class: 'muted' }, `${v.author}, ${when(v.date)}`, now.status.remote && v.local ? h('span', { class: 'repo-local' }, 'not pushed') : null)),
-    button('What changed', 'Comparing…', () => compareWithin(v), { class: 'small' }),
+    v.parent ? button('What changed', 'Comparing…', () => compareWithin(v), { class: 'small' }) : null,
     button('Compare with now', 'Comparing…', () => compareWith(v), { class: 'small' }));
   return h('section', {}, h('h3', {}, 'Versions'),
     now.versions.length ? h('ol', { class: 'repo-versions' }, now.versions.map(row)) : note('None yet.'),
@@ -426,13 +425,13 @@ function draw() {
   ui.body.replaceChildren(...content().flat(2).filter(Boolean));
   ui.body.scrollTop = top;
   ui.body.setAttribute('aria-busy', String(!!now.busy));
-  ui.foot.replaceChildren(h('span', { class: 'muted', role: 'status' }, now.busy || ''), h('span', { class: 'spacer' }),
+  ui.foot.replaceChildren(...[h('span', { class: 'muted', role: 'status' }, now.busy || ''), h('span', { class: 'spacer' }),
     now.status ? h('button', { disabled: !!now.busy, onclick: () => doing('Unlinking…', async () => {
       if (!await confirm('Forget the link? The repository and its versions stay as they are.')) return;
       await repo('unlink', { path: path() });
       await load();
     }) }, 'Unlink') : null,
-    h('button', { disabled: !!now.busy && !now.away, onclick: () => ui.dialog.close() }, 'Close'));
+    h('button', { disabled: !!now.busy && !now.away, onclick: () => ui.dialog.close() }, 'Close')].filter(Boolean));
   if (focus?.startsWith('repo-')) document.getElementById(focus)?.focus();
 }
 
@@ -448,7 +447,8 @@ function mount(dialog) {
   ui = { dialog, problem: h('p', { class: 'repo-problem', role: 'alert' }), body: h('div', { class: 'repo-body' }), foot: h('div', { class: 'dialog-foot' }) };
   dialog.append(h('div', { class: 'dialog-head' }, h('strong', {}, 'Versions and GitHub')), ui.problem, ui.body, ui.foot);
   dialog.addEventListener('cancel', (e) => { if (now?.busy && !now.away) e.preventDefault(); });
-  dialog.addEventListener('close', () => { if (!now?.busy) forget(); });
+  // The event may come late, when the dialog is open again.
+  dialog.addEventListener('close', () => { if (!dialog.open && !now?.busy) forget(); });
 }
 
 /** For tests: what the dialog knows. */

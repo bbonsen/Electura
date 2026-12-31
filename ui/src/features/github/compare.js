@@ -350,7 +350,8 @@ function mount(dialog) {
     },
   });
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); leave().catch(fail); });
-  dialog.addEventListener('close', () => { clearTimeout(checkTimer); open = null; });
+  // The event may come late, when the dialog is open again with something else.
+  dialog.addEventListener('close', () => { if (dialog.open) return; clearTimeout(checkTimer); open = null; });
 }
 
 register({ id: 'compare', dialogs: [{ id: 'compare-versions', className: 'sheet-dialog diff-dialog', mount }] });

@@ -477,4 +477,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `A3` 3D view | done, on `main`; not yet tried in the desktop app, nor the STEP file in a mechanical program (KiCad reads it) | `claude/a3-view3d-b1ad08` |
 | `A2` Interactive routing | done, on `main`; not yet tried in the desktop app | `claude/a2-routing-2a738a` |
 | `D2` MCP server | done, on `main`; tried with a scripted client only, a program of others still to try | `claude/d2-mcp-5bd1e5` |
+| `E1` GitHub and comparing versions | done, not merged; tried with local repositories and a local server that asks for a token, not with GitHub itself nor by hand in the desktop app; the browser build compares and merges files but has no repository | `claude/e1-github-098ae8` |
 | all others | open | – |

@@ -153,7 +153,7 @@ fn explain(done: &Done, what: &str) -> Failure {
     let said = done.err.to_lowercase();
     let has = |list: &[&str]| list.iter().any(|w| said.contains(w));
     if has(&["could not read username", "could not read password", "authentication failed", "invalid username or", "permission denied (publickey", "terminal prompts disabled"]) {
-        return Failure::new("sign-in", format!("{what} needs a sign-in, and the one there is was not accepted."));
+        return Failure::new("sign-in", format!("{what} needs a sign-in that the repository accepts."));
     }
     if has(&["error: 403", "write access to repository not granted", "permission to"]) {
         return Failure::new("sign-in", format!("{what} was refused: your sign-in is not allowed to do this in the repository."));
@@ -257,10 +257,17 @@ pub fn checked_address(url: &str) -> Result<Address> {
 // ---------------------------------------------------------------------------------------------
 // The repository
 
+/// The full path without links in it. Windows gives it a prefix (`\\?\`) that git does not understand.
+pub fn real(path: &Path) -> std::io::Result<PathBuf> {
+    let full = path.canonicalize()?;
+    let bare = full.to_str().and_then(|p| p.strip_prefix(r"\\?\")).filter(|p| !p.starts_with("UNC")).map(PathBuf::from);
+    Ok(bare.unwrap_or(full))
+}
+
 /// The folder of the repository a file is in, found without starting git: only a repository the user
 /// has agreed to gets to run anything.
 pub fn root_of(file: &Path) -> Option<PathBuf> {
-    let file = file.canonicalize().ok()?;
+    let file = real(file).ok()?;
     file.ancestors().skip(1).find(|d| d.join(".git").exists()).map(Path::to_path_buf)
 }
 
@@ -371,7 +378,7 @@ pub fn same_project(a: &str, b: &str) -> bool {
 impl Repo {
     /// The repository `file` is in. `root` is the one the user agreed to.
     pub fn open(git: Git, root: &Path, file: &Path, sign_in: Option<SignIn>) -> Result<Repo> {
-        let file = file.canonicalize().map_err(|e| Failure::new("other", format!("Could not read {}: {e}", file.display())))?;
+        let file = real(file).map_err(|e| Failure::new("other", format!("Could not read {}: {e}", file.display())))?;
         let inside = file.strip_prefix(root).map_err(|_| Failure::new("other", "The project is not in this repository."))?;
         let names: Option<Vec<&str>> = inside.components().map(|c| c.as_os_str().to_str()).collect();
         let file = names.filter(|n| !n.is_empty() && !n.contains(&".git")).ok_or_else(|| Failure::new("other", "The name of this file cannot be used in a repository."))?.join("/");

@@ -10,7 +10,7 @@ mod repo;
 use crate::files::{fingerprint, Granted};
 use crate::keys::{System, Vault};
 use crate::ask;
-use repo::{address, checked_address, projects_in, root_of, same_project, Address, Failure, Git, Incoming, Repo, SignIn, Status, Version};
+use repo::{address, checked_address, projects_in, real, root_of, same_project, Address, Failure, Git, Incoming, Repo, SignIn, Status, Version};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -126,8 +126,7 @@ pub struct Found {
 }
 
 fn shown(path: &Path) -> String {
-    // Windows writes a canonical path with a prefix nobody knows.
-    path.to_string_lossy().trim_start_matches(r"\\?\").to_string()
+    path.to_string_lossy().into_owned()
 }
 
 #[tauri::command]
@@ -140,7 +139,7 @@ pub async fn repo_find(app: AppHandle, path: String) -> Result<Found> {
             git: Git::find().is_ok(),
             linked: root.as_ref().is_some_and(|r| list.contains(r)),
             root: root.as_deref().map(shown),
-            folder: path.canonicalize().ok().and_then(|p| p.parent().map(shown)),
+            folder: real(path).ok().and_then(|p| p.parent().map(shown)),
         })
     })
     .await
@@ -150,7 +149,7 @@ pub async fn repo_find(app: AppHandle, path: String) -> Result<Found> {
 #[tauri::command]
 pub async fn repo_link(window: WebviewWindow, path: String) -> Result<bool> {
     let app = window.app_handle().clone();
-    let file = Path::new(&path).canonicalize().map_err(|e| format!("Could not read {path}: {e}"))?;
+    let file = real(Path::new(&path)).map_err(|e| format!("Could not read {path}: {e}"))?;
     let found = root_of(&file);
     let folder = found.clone().or_else(|| file.parent().map(Path::to_path_buf)).ok_or_else(|| Failure::new("other", "The project is not in a folder."))?;
     let question = match found {
@@ -203,7 +202,7 @@ pub async fn repo_copy(app: AppHandle, url: String) -> Result<Option<Copied>> {
     let list = list_file(&app)?;
     blocking(app, move || {
         Repo::copy(&Git::find()?, &from.url, &into, sign_in(from.origin.as_deref())?.as_ref())?;
-        let root = into.canonicalize().map_err(|e| e.to_string())?;
+        let root = real(&into).map_err(|e| e.to_string())?;
         agree(&list, &root, true)?;
         Ok(Some(Copied { folder: shown(&root), projects: projects_in(&root) }))
     })

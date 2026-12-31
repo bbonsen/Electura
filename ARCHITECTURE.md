@@ -35,7 +35,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | One plain-text file per project (`*.electura`), self-contained, readable in a diff | ✓ | |
 | Undo and redo across schematic and board, autosave, recovery after a crash | ✓ | |
 | The same project opens in the desktop app, the browser and the command line | ✓ | |
-| Visual comparison of two versions of a project, on the sheet and on the board | ○ | `E1` |
+| Visual comparison of two versions of a project, on the sheet and on the board, and merging two copies with a choice per change | ✓ | `E1` |
 
 ### 2.2 Schematic
 
@@ -163,7 +163,7 @@ IEC 61508.
 
 | Feature | State | Package |
 |---|---|---|
-| Project linked to a GitHub repository: commit, push, pull, history, compare | ○ | `E1` |
+| Project linked to a GitHub repository: commit, push, pull, branches, history, compare (desktop app; not in the browser build yet, and not yet tried with GitHub itself) | ◐ | `E1` |
 | KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
 | Eagle: schematic, board, library | ○ | `G1` |
 | Altium: schematic, board, library | ○ | `G2` |
@@ -467,6 +467,7 @@ over it and never lose the place you were at.
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
 | `board/` | the board: model, drawing, editor, panels, footprint chooser |
 | `board/route/` | tools for tracks, pairs and meanders, dragging tracks, the panel Lengths |
+| `features/github/` | comparing and merging versions with a drawing of its own, the repository of a project |
 | `features/configurations/` | configuration picker and table, layouts |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
@@ -651,9 +652,26 @@ every request stands on its own, and serves clients of earlier revisions that be
 * Calls are carried out one after the other. Jobs report progress and can be stopped, by the client or
   after a given time with the best result so far.
 
-**GitHub** (`E1`). The desktop app works on a local clone; the browser build uses GitHub's web
-interface for programs. `diff.projects` compares two versions by what changed in the design, not
-by lines of text.
+**Versions and GitHub** (`E1`).
+
+* `diff.projects` compares two versions by what changed in the design, not by lines of text, and says so
+  in words. `diff.merge` joins two copies with the version both come from. What only one side changed is
+  taken over; what both changed, or what cannot go together, is a question and is never decided by
+  itself. Without a common version every difference is a question. A suggestion in the safety data stays
+  a suggestion.
+* The desktop app works on a local clone with the `git` program of the user (`electura-app/src/git/`).
+  Git runs programs a repository asks for, so it is not started in a folder before the user has agreed to
+  that repository in a dialog of the app.
+* A version holds the project file and nothing else. Changing the branch and taking over new versions
+  need the project to be in a version first. A file that was changed outside the window is shown before
+  it is replaced. The project is merged by `diff.merge`, other files by git; when git cannot, nothing
+  changes.
+* Only the Push button sends anything: one branch, never with force.
+* A token is kept in the system's key store by host and handed to git for that host only, in the
+  environment of the one call. It is in no argument, address, message or file. Without a token git
+  uses the sign-in the user has set up for it.
+* The browser build compares and merges files. GitHub from the browser, through its web interface for
+  programs, is still open.
 
 **Other formats** (`G1`, `G2`). A reader and a writer per format, each returning the project plus
 notes on everything that could not be carried over. Nothing is dropped silently.
@@ -665,7 +683,8 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 * The page can reach only hosts on a fixed list, kept in one file (`hosts.json`) and checked
   by the desktop shell and the development server alike. A model service the user adds is confirmed
   by the user.
-* The desktop app writes only to files the user picked, and to the folder of a linked repository.
+* The desktop app writes only to files the user picked, and to the folder of a linked repository, where
+  only the project file is its own; other files there change when git takes over a version.
 * The server for outside agents reads and writes the one project file the user named, writes it only
   when told to, and contains nothing that reaches the network.
 * Keys and tokens are kept in the system's key store by the desktop app. The browser build keeps

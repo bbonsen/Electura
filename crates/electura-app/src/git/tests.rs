@@ -18,7 +18,7 @@ impl Place {
         let dir = std::env::temp_dir().join(format!("electura-git-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("empty"), "").unwrap();
-        Place(dir.canonicalize().unwrap())
+        Place(real(&dir).unwrap())
     }
     fn git(&self) -> Git {
         let at = |n: &str| self.0.join(n).to_string_lossy().into_owned();

@@ -243,3 +243,13 @@ test('branches: changes are committed first', { skip }, async () => {
   await choose('side');
   assert.deepEqual([git.branch, value('R1'), state.file.path], ['side', '9k1', '/work/board.electura']);
 });
+
+test('a close event that comes late does not empty the dialog', { skip }, async () => {
+  await begin();
+  await showRepository();
+  document.getElementById('repository').dispatch('close');
+  assert.ok(known()?.status);
+  await press('Compare with now');
+  document.getElementById('compare-versions').dispatch('close');
+  assert.ok(shown());
+});
