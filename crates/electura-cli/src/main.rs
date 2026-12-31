@@ -35,6 +35,7 @@ areas! {
     sim,
     fmeda,
     autoroute,
+    autoboard,
     kicad,
     fab,
     solid,

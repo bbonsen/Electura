@@ -27,10 +27,15 @@ fn route(args: &Args) -> Outcome {
         eprint!("\r\x1b[K");
     }
     println!("{}: {}", result["title"].as_str().unwrap_or(""), result["summary"].as_str().unwrap_or(""));
+    print_open(&result);
+    args.save(&args.accept(&request, &result)?)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What stayed open, one per line, with what is in the way.
+pub fn print_open(result: &Value) {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     for open in result["report"]["open"].as_array().into_iter().flatten() {
         println!("  open: {}, {} to {}. {}", text(&open["net"]), text(&open["fromItem"]), text(&open["toItem"]), text(&open["why"]));
     }
-    args.save(&args.accept(&request, &result)?)?;
-    Ok(ExitCode::SUCCESS)
 }

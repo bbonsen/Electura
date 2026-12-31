@@ -57,6 +57,7 @@ areas! {
     sim,
     fmeda,
     autoroute,
+    autoboard,
     route,
     kicad,
     lcsc,
