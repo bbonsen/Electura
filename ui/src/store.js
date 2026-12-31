@@ -1,6 +1,8 @@
 // Application state: the open project, where we are in the hierarchy, selection, undo history.
 // Everything that changes the project goes through mutate() or a gesture so it can be undone.
 
+import { seenAs, layoutSeen, hasLayout, markAs } from './view.js';
+
 export const KINDS = ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts'];
 
 export const state = {
@@ -21,6 +23,11 @@ export const state = {
   dirty: false,
   /** { name, path } of the file the project was opened from or saved to. */
   file: null,
+  /**
+   * Id of the configuration that schematic and board show, or null when the project has none.
+   * `project.board` is the layout it uses, see view.js.
+   */
+  config: null,
   /** Which editor is showing: 'schematic' or 'board'. */
   mode: 'schematic',
   /** Board editor state. Selection keys are 'c:<ref>', 't:<track id>', 'v:<via id>', 'z:<zone id>', 'outline'. */
@@ -46,7 +53,8 @@ export const state = {
 // ---------------------------------------------------------------------------------------------
 // Events: 'project' (another project loaded), 'change' (project edited), 'draw' (repaint only),
 // 'nav' (moved to another sheet), 'selection', 'tool', 'analysis', 'mode' (schematic <-> board),
-// 'drc' (board check finished), 'layers' (visible or active layer), 'highlight', 'view', 'theme'.
+// 'config' (another configuration in view), 'drc' (board check finished),
+// 'layers' (visible or active layer), 'highlight', 'view', 'theme'.
 
 const handlers = new Map();
 export function on(evt, fn) {
@@ -78,6 +86,10 @@ export function learnIds(project) {
   scanIds(project.board);
   scanIds(project.layouts);
   scanIds(project.configurations);
+  // What is said about components that are gone must not come to belong to a new one.
+  const keys = [project.board, ...(project.layouts || []).map((l) => l.board)].flatMap((b) => b?.omitted || []);
+  for (const c of project.configurations || []) keys.push(...Object.keys(c.fitted || {}));
+  scanIds(keys.map((k) => ({ id: k.split('|').pop() })));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -104,6 +116,8 @@ let gesture = null;
 
 export function setProject(project, file = null) {
   state.project = normalize(project);
+  state.config = null;
+  look();
   state.path = [];
   state.selection.clear();
   state.highlightNet = null;
@@ -114,19 +128,21 @@ export function setProject(project, file = null) {
   redoStack.length = 0;
   idCounter = 0;
   learnIds(project);
-  state.pcb.selection.clear();
   state.pcb.highlightNet = null;
-  state.pcb.report = null;
-  state.pcb.pending = null;
-  state.pcb.layer = 0;
-  state.pcb.sync = null;
-  state.pcb.fitted = false;
+  forgetBoard();
   syncBlocks();
   state.rev++;
   emit('project');
   emit('nav');
   emit('selection');
   emit('change');
+}
+
+/** Nothing that is known of the board on screen holds any more: another one takes its place. */
+function forgetBoard() {
+  const pcb = state.pcb;
+  pcb.selection.clear();
+  Object.assign(pcb, { report: null, pending: null, sync: null, layer: 0, fitted: false });
 }
 
 export const sheetById = (id) => state.project.sheets.find((s) => s.id === id);
@@ -220,11 +236,74 @@ export function setBoardTool(tool, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Editing with undo
+// Configurations
 
-function committed(before) {
+/** The configuration in view, or the one with this id; null when there is none. */
+export const configuration = (id = state.config) => state.project?.configurations?.find((c) => c.id === id) || null;
+
+/** The layout in view: its id, or '' for the first one. */
+export const layoutInView = () => layoutSeen(state.project);
+
+/** Show the project as this configuration sees it, or as the first one that has a layout. */
+function look(id = state.config) {
+  const p = seenAs(state.project);
+  const usable = (c) => !!c && hasLayout(p, c.layout || '');
+  const c = usable(configuration(id)) ? configuration(id) : p.configurations?.find(usable);
+  state.config = c?.id ?? null;
+  seenAs(p, c?.layout || '');
+}
+
+/** Tell everyone, when something put another configuration or layout on screen than `was`. */
+function announce(was) {
+  if (was.config === state.config && was.layout === layoutInView()) return;
+  if (was.layout !== layoutInView()) {
+    forgetBoard();
+    // A track or shape that is being drawn belongs to the board that has gone.
+    if (state.pcb.tool !== 'select') setBoardTool('select');
+    emit('layers');
+    emit('drc');
+  }
+  emit('config', { layout: was.layout !== layoutInView() });
+}
+const inView = () => ({ config: state.config, layout: layoutInView() });
+
+/** Show another configuration, on the sheets and on the board. False when its layout is gone. */
+export function showConfiguration(id) {
+  if (gesture !== null || !configuration(id)) return false;
+  const was = inView();
+  look(id);
+  if (state.config !== id) { look(was.config); return false; }
+  if (was.config === id) return true;
+  repairNavigation();
+  state.rev++;
+  announce(was);
+  emit('selection');
+  emit('change');
+  return true;
+}
+
+/** Show a layout, in the configuration in view when that uses it. False when none does. */
+export function showLayout(id) {
+  if (id === layoutInView()) return true;
+  const c = wholeProject().configurations?.find((x) => (x.layout || '') === id);
+  return !!c && showConfiguration(c.id);
+}
+
+/** A copy of the project with every layout in its own place: as it is saved. */
+export const wholeProject = () => seenAs(JSON.parse(JSON.stringify(state.project)));
+
+/** Put a changed copy from wholeProject() in the place of the project, as one undo step. */
+export function replaceWhole(next, config = state.config) {
+  mutate(() => { state.project = normalize(next); state.config = config; });
+  learnIds(next);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Editing with undo. Every step remembers the configuration it was made in, and undo goes back there.
+
+function committed(before, config) {
   syncBlocks();
-  undoStack.push(before);
+  undoStack.push({ text: before, config });
   if (undoStack.length > 100) undoStack.shift();
   redoStack.length = 0;
   state.dirty = true;
@@ -234,10 +313,12 @@ function committed(before) {
 
 /** Apply an edit as one undo step. `fn` receives the project and the current sheet. */
 export function mutate(fn) {
-  const before = JSON.stringify(state.project);
+  const before = JSON.stringify(state.project), was = inView();
   fn(state.project, currentSheet());
+  look();
   repairNavigation();
-  committed(before);
+  announce(was);
+  committed(before, was.config);
 }
 
 /**
@@ -245,7 +326,8 @@ export function mutate(fn) {
  * one that is open, as one undo step.
  */
 export function replaceProject(next) {
-  mutate(() => { state.project = normalize(next); });
+  // The core does not know which layout is in view.
+  mutate((p) => { state.project = normalize(markAs(next, p)); });
   learnIds(next);
 }
 
@@ -261,7 +343,7 @@ export function endGesture() {
   if (gesture === null) return;
   const before = gesture;
   gesture = null;
-  if (before !== JSON.stringify(state.project)) committed(before);
+  if (before !== JSON.stringify(state.project)) committed(before, state.config);
 }
 export function cancelGesture() {
   if (gesture === null) return;
@@ -275,11 +357,14 @@ export const inGesture = () => gesture !== null;
 
 function restore(from, to) {
   if (!from.length) return;
-  to.push(JSON.stringify(state.project));
-  state.project = JSON.parse(from.pop());
+  const { text, config } = from.pop(), was = inView();
+  to.push({ text: JSON.stringify(state.project), config });
+  state.project = JSON.parse(text);
+  look(config);
   repairNavigation();
   state.dirty = true;
   state.rev++;
+  announce(was);
   emit('nav');
   emit('selection');
   emit('change');
@@ -444,7 +529,7 @@ export const usesOf = (sheetId) => state.project.sheets.reduce((n, s) => n + s.b
 
 /** Project as saved: without symbols no part uses any more. */
 export function serialize() {
-  const p = JSON.parse(JSON.stringify(state.project));
+  const p = wholeProject();
   const used = new Set();
   for (const s of p.sheets) for (const part of s.parts) used.add(part.symbol);
   for (const id of Object.keys(p.symbols)) if (!used.has(id)) delete p.symbols[id];
