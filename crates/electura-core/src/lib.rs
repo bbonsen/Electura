@@ -25,5 +25,6 @@ pub mod proposal;
 pub mod renumber;
 pub mod safety;
 pub mod sexpr;
+pub mod solid;
 
 pub use model::*;

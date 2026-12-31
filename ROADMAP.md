@@ -453,4 +453,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
 | `S3` Functional safety: FMEDA | done; formulas and limits compared with public descriptions only, not with the text of the standards; no published example with numbers was found for IEC 61508, so that part is worked out by hand in the tests | `main` |
 | `A4` Board configurations | done, on `main`; not yet used in the desktop app | `claude/a4-configurations-c1e624` |
+| `A3` 3D view | done, on `main`; not yet tried in the desktop app, nor the STEP file in a mechanical program (KiCad reads it) | `claude/a3-view3d-b1ad08` |
 | all others | open | – |

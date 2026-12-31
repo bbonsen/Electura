@@ -77,7 +77,9 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Copper zones poured around other nets, with thermal reliefs and priorities | ✓ | `A1` |
 | Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ✓ | `A1` |
 | Text and drawings on the silkscreen (text is upright; it cannot be turned yet) | ◐ | `A1` |
-| 3D view of the board with its components | ○ | `A3` |
+| 3D view of the board with its components, as simple bodies the size of each package | ✓ | `A3` |
+| Components that are in each other's way in height, also through the board | ✓ | `A3` |
+| Board with components as a STEP file (vias are left out) | ✓ | `A3` |
 
 ### 2.5 Board configurations
 
@@ -207,7 +209,7 @@ Three rules keep the parts independent, and with that the work on them:
 ```
 Electura/
 ├── crates/
-│   ├── electura-core/        model, netlist, ERC, board geometry, zones, DRC, project diff
+│   ├── electura-core/        model, netlist, ERC, board geometry, zones, DRC, solids, project diff
 │   ├── electura-library/     built-in symbols, box-symbol generator
 │   ├── electura-footprints/  standard packages, package wizard
 │   ├── electura-kicad/       KiCad, all file types
@@ -290,6 +292,7 @@ here gives them their function.
 | `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
+| `Part.props.height` | how high a part stands above the board, in millimetres: `5.2`. Without it the height follows from the footprint | `A3` |
 | `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted` | `S3` |
 | `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
@@ -405,7 +408,7 @@ the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads t
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -440,7 +443,7 @@ changes that were accepted.
 `ui/` is plain ES modules, canvas 2D and CSS custom properties for theming; there is no bundler
 and no framework.
 
-**One window.** Schematic and Board are two views of one project (`F1`, `F2`), 3D and Analysis are
+**One window.** Schematic and Board are two views of one project (`F1`, `F2`), 3D (`F3`) and Analysis are
 two ways of looking at the board. Left: what the design contains. Middle: the drawing and its
 tools. Right: the properties of what is selected, or the assistant. Bottom: findings of the
 checks. Library editors, the component picker and fabrication output open as full-size dialogs
@@ -533,6 +536,24 @@ from with the date and what could not be confirmed. The board goes in one archiv
 placement file stand beside it, because every house asks for them separately. The check before export
 looks at the copper of the zones itself, without knowing how zones are made. The preview reads the files that were written, with a reader that shares no code with
 the writers; the tests compare them with KiCad's through the same reader.
+
+**3D view** (`electura-core/src/solid.rs`, `ui/src/features/view3d`, `A3`). One shape does for
+everything: a flat outline with holes, drawn out along an axis. The same shapes become triangles to look
+at, are compared for collisions, and are written to STEP as exact solids with round holes.
+
+* *The board* comes from the plot that the fabrication files are written from, so the view shows what
+  will be made. Each side is cut into areas that do not overlap (mask on laminate, mask on copper, bare
+  copper, print) on whole nanometres (`clip.rs`). It is built in a job, `solid.board`.
+* *A component* gets its outline and pins from its footprint and its shape from the package family
+  (`solid/body.rs`). Its height is the one entered as `Part.props.height`, else what the name of the
+  footprint says, else what is usual for the family, else a guess from its size; `basis` says which. No
+  models are included, and none are read from KiCad.
+* *Collisions* are bodies that share more than 0.02 mm in height and width. A module on pins leaves room
+  beneath it, and pins that come through the board are compared with what is mounted on the other side.
+* *STEP rather than glTF*, because a board leaves this program in three dimensions to get an enclosure
+  around it. That needs solids to measure and to subtract, and glTF has only triangles to look at.
+  `electura-api/tests/solid.rs` has KiCad's geometry kernel read the file and compares size and volume.
+* *Drawing* is WebGL 2 without a library: one program, and a picture only when something has changed.
 
 **Analysis** (`electura-sim`, `S1`, `S2`). One net at a time, for direct current. Its copper (tracks,
 pads, poured zones) is united per layer and cut into triangles, small at edges, contacts and bends
