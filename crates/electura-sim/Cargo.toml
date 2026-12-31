@@ -1,0 +1,14 @@
+[package]
+name = "electura-sim"
+description = "Voltage drop, current and loss in the copper of an Electura board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+electura-footprints.workspace = true

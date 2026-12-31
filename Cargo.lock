@@ -862,6 +862,7 @@ dependencies = [
  "electura-kicad",
  "electura-library",
  "electura-place",
+ "electura-sim",
  "serde",
  "serde_json",
 ]
@@ -953,6 +954,16 @@ dependencies = [
  "electura-core",
  "electura-footprints",
  "electura-library",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "electura-sim"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
+ "electura-footprints",
  "serde",
  "serde_json",
 ]

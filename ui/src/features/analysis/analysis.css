@@ -1,0 +1,58 @@
+/* Voltage drop: the panel on the right, the legend and the values under the pointer. */
+
+#analysis { padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+#analysis section { display: flex; flex-direction: column; gap: 6px; }
+#analysis h3 { margin: 0; font-size: 13px; }
+#analysis p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#analysis summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+#analysis details[open] > summary { margin-bottom: 6px; }
+#analysis .seg { display: flex; background: var(--panel-2); border-radius: 7px; padding: 2px; }
+#analysis .seg button { flex: 1; min-width: 0; justify-content: center; height: 24px; padding: 0 4px; border-radius: 5px; color: var(--muted); overflow: hidden; }
+#analysis .seg button.active { background: var(--accent); color: var(--accent-text); }
+
+.analysis-parts { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.analysis-part { display: grid; grid-template-columns: minmax(0, 1fr) 96px 58px 12px; align-items: center; gap: 5px; font-size: 12px; }
+.analysis-part > div { min-width: 0; line-height: 1.3; }
+.analysis-part > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analysis-part small { color: var(--muted); font-size: 11px; }
+.analysis-part select, .analysis-part input { height: 26px; padding: 0 5px; font-size: 12px; }
+.analysis-part input { text-align: right; font-variant-numeric: tabular-nums; }
+.analysis-part > span { color: var(--muted); }
+
+.analysis-headline { font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.analysis-headline small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.analysis-error { font-size: 12px; line-height: 1.5; color: var(--danger); user-select: text; }
+.analysis-stale { font-size: 12px; line-height: 1.4; padding: 5px 8px; border: 1px solid var(--warn); border-radius: 7px; }
+
+.analysis-finding, button.analysis-finding { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: auto; padding: 5px 6px; border-radius: 6px; font-size: 12px; line-height: 1.45; text-align: left; white-space: normal; }
+.analysis-finding > span:last-child { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+
+.analysis-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.analysis-table th { text-align: left; font-weight: 500; color: var(--muted); }
+.analysis-table th, .analysis-table td { padding: 3px 4px; border-bottom: 1px solid var(--border); }
+.analysis-table :is(th, td):not(:first-child) { text-align: right; }
+.analysis-table button { height: auto; padding: 0; white-space: normal; text-align: left; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.analysis-table .over { color: var(--warn); font-weight: 600; }
+.analysis-scroll { max-height: 220px; overflow-y: auto; }
+
+#analysis ul { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.5; color: var(--muted); user-select: text; }
+#analysis li { margin-bottom: 5px; }
+
+#analysis-legend {
+  position: absolute; right: 12px; bottom: 40px; max-width: 230px; display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; z-index: 3;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#analysis-legend[hidden], #analysis-readout[hidden] { display: none; }
+.analysis-bands { margin: 4px 0; }
+.analysis-bands > div { display: flex; align-items: center; gap: 8px; height: 17px; white-space: nowrap; }
+.analysis-band { width: 22px; height: 100%; flex: none; border: solid var(--border); border-width: 0 1px; }
+.analysis-bands > div:first-child .analysis-band { border-top-width: 1px; border-radius: 3px 3px 0 0; }
+.analysis-bands > div:last-child .analysis-band { border-bottom-width: 1px; border-radius: 0 0 3px 3px; }
+.analysis-marks { display: flex; gap: 12px; }
+
+#analysis-readout {
+  position: absolute; width: 160px; padding: 6px 9px; z-index: 6; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#analysis-readout > div { display: flex; justify-content: space-between; gap: 10px; }
+#analysis-readout > div > span:first-child { color: var(--muted); }

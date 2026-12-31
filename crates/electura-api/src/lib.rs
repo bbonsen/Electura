@@ -51,6 +51,7 @@ areas! {
     design,
     board,
     place,
+    sim,
     kicad,
     lcsc,
     fab,

@@ -30,6 +30,7 @@ areas! {
     schematic,
     board,
     place,
+    sim,
     kicad,
     fab,
     call,
