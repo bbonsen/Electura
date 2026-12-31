@@ -156,7 +156,7 @@ IEC 61508.
 | Built in, with the model of your choice: Anthropic, any OpenAI-compatible service, or a model on your own computer (tried against a stand-in only, not yet with a live service) | ◐ | `D1` |
 | Your own key, stored on your computer; nothing passes through an Electura server (tried on macOS) | ✓ | `D1` |
 | Explains a net, reviews the schematic, finds parts, makes changes as proposals you accept (tried against a stand-in only) | ◐ | `D1` |
-| The same tools for outside agents over the Model Context Protocol | ○ | `D2` |
+| The same tools for outside agents over the Model Context Protocol (tried with a scripted client only, not yet with a program of others) | ✓ | `D2` |
 | Symbol and footprint from a datasheet | ○ | `D3` |
 
 ### 2.12 Working with others and with other tools
@@ -227,7 +227,7 @@ Electura/
 │   ├── electura-api/         commands and jobs, one module per area
 │   ├── electura-wasm/        the command surface for the interface
 │   ├── electura-cli/         `electura`
-│   ├── electura-mcp/         Model Context Protocol server                    planned  D2
+│   ├── electura-mcp/         Model Context Protocol server
 │   └── electura-app/         desktop shell: files, network, keys, git
 ├── ui/                       the interface: plain ES modules and canvas, no build step
 └── scripts/
@@ -594,7 +594,8 @@ nothing is known about stays empty and is a finding; it never counts as zero.
 
 * *What a person decides.* Whether a failure mode violates a safety goal, alone or together with another
   fault, and what a mechanism covers. The program and the assistant may suggest it; it counts when
-  someone has accepted it, and the report tells accepted entries from suggested ones.
+  someone has accepted it, and the report tells accepted entries from suggested ones. What an outside
+  agent enters through the MCP server is always a suggestion.
 * *What is calculated.* The rate of a failure mode is the rate of its component times its share, and the
   shares of a component add up to 100 %. For ISO 26262 each is split by its coverage into single-point,
   residual, latent, detected or perceived multiple-point, and safe. From the sums over the safety-related
@@ -633,6 +634,23 @@ first request.
   requests from web pages, such as OpenAI, works in the desktop app only.
 * Conversations are not saved.
 
+**Outside agents** (`crates/electura-mcp`, `D2`). A server for the Model Context Protocol over standard
+input and output, written from the specification without an SDK. It speaks revision 2026-07-28, where
+every request stands on its own, and serves clients of earlier revisions that begin with `initialize`.
+
+* Its list of tools is the assistant's `tools.json`, built in, without the tools that search the
+  internet. It adds what belongs to a file (`open_project`, `list_changes`, `save_project`,
+  `close_project`) and, with `list_commands` and `run_command`, the whole command surface: a command
+  that is added to the core is there for agents at once. Whether a command works on the project is read
+  from its description, so that has to begin with its arguments: `{project, …} -> …`.
+* The file is named by the user when the server is set up, never by the agent. An agent works on a
+  *draft*, which every call names, because the protocol allows no memory tied to a connection. A
+  proposal from the core goes into the draft at once; the decision of the user is about saving, which
+  is a call of its own that the client can ask about. Saving is refused when the file has changed since
+  the draft was started, and writes the project the way the app does.
+* Calls are carried out one after the other. Jobs report progress and can be stopped, by the client or
+  after a given time with the best result so far.
+
 **GitHub** (`E1`). The desktop app works on a local clone; the browser build uses GitHub's web
 interface for programs. `diff.projects` compares two versions by what changed in the design, not
 by lines of text.
@@ -648,10 +666,13 @@ notes on everything that could not be carried over. Nothing is dropped silently.
   by the desktop shell and the development server alike. A model service the user adds is confirmed
   by the user.
 * The desktop app writes only to files the user picked, and to the folder of a linked repository.
+* The server for outside agents reads and writes the one project file the user named, writes it only
+  when told to, and contains nothing that reaches the network.
 * Keys and tokens are kept in the system's key store by the desktop app. The browser build keeps
   them for the session only. They are never written to a project file or a log.
 * Content from outside (datasheets, part data, imported files, a repository) is data. The
-  assistant never treats it as instructions, and never changes a design without a proposal.
+  assistant never treats it as instructions, and never changes a design without a proposal. An outside
+  agent is told the same with every reply; whether it keeps to it is up to that program.
 * No usage data is collected.
 
 ---

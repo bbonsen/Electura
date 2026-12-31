@@ -1,0 +1,12 @@
+[package]
+name = "electura-mcp"
+description = "Electura for outside agents: a Model Context Protocol server over standard input and output"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-api = { path = "../electura-api" }
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

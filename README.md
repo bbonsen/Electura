@@ -108,6 +108,8 @@ way there, in work packages.
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
+* **For outside agents** — a Model Context Protocol server with the same tools, for the one project
+  file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | annotate | find | plot | board | config |
   drc | place | route | sim | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
@@ -145,6 +147,52 @@ npm test
 **File → Open the example** loads a 555 blinker with a sub-sheet used twice. Its parts have
 footprints, so the Board tab can make a board from it right away. **Open the example with two
 layouts** is the same circuit as three products.
+
+## Connect an agent
+
+`electura-mcp` lets a program that works with a language model read, check and change a project over
+the [Model Context Protocol](https://modelcontextprotocol.io). Build it once:
+
+```bash
+cargo build --release -p electura-mcp
+```
+
+The program starts the server itself and talks to it over standard input and output. Most programs
+have a file with their servers that looks like this; give both paths in full (on Windows the program
+is `electura-mcp.exe`):
+
+```json
+{
+  "mcpServers": {
+    "electura": {
+      "command": "/path/to/Electura/target/release/electura-mcp",
+      "args": ["/path/to/my-board.electura"]
+    }
+  }
+}
+```
+
+In Claude Code, one command does it:
+
+```bash
+claude mcp add electura -- /path/to/Electura/target/release/electura-mcp /path/to/my-board.electura
+```
+
+Then ask, for example: "Check the schematic, fix what is wrong and save it."
+
+* The server reads and writes the file you named and no other, and has no access to the network. What
+  the agent reads of your design goes to the model that program uses.
+* The agent works on a draft. The file changes when it calls `save_project`; your program can ask you
+  before it does. When the file was changed in the meantime, saving is refused.
+* If the project is open in the Electura app as well, save it there first and open it again
+  afterwards: the app does not notice that the file has changed.
+* The agent has the tools of the built-in assistant, without the search for parts on the internet and
+  your own libraries, and with `run_command` every command of `electura call --list`: placing, routing,
+  voltage drop, fabrication and KiCad files as text.
+* In the safety analysis an agent can only suggest what a failure does. It stays open until you accept it
+  in Electura.
+* The tools look at the first layout. A command takes the id of another board configuration as `config`;
+  `config.overview` lists them.
 
 ## Keys
 
@@ -199,6 +247,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |
+| `crates/electura-mcp` | The Model Context Protocol server for outside agents |
 | `crates/electura-app` | Desktop shell (Tauri 2) |
 | `ui/` | The interface: plain ES modules and a canvas, no build step. New features go in `ui/src/features/` |
 | `hosts.json` | The hosts the app may reach |
