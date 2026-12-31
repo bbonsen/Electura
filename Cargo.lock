@@ -984,6 +984,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "electura-route"
+version = "0.1.0"
+dependencies = [
+ "electura-autoroute",
+ "electura-core",
+ "electura-footprints",
+ "electura-library",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "electura-sim"
 version = "0.1.0"
 dependencies = [

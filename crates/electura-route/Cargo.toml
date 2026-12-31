@@ -1,0 +1,16 @@
+[package]
+name = "electura-route"
+description = "Interactive routing for Electura: tracks that push others aside, pairs, equal lengths"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+electura-autoroute.workspace = true
+electura-library.workspace = true
+electura-footprints.workspace = true
