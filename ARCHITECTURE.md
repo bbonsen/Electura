@@ -129,8 +129,8 @@ components are fitted.
 | Feature | State | Package |
 |---|---|---|
 | Voltage drop, current density and loss in tracks, vias and planes, as a colour map with labelled lines | ✓ | |
-| Heat from copper losses and from components; temperature across the board | ○ | `S2` |
-| Findings in words: "+5V loses 180 mV between J1 and U3; widen this track" (for voltage and current; heat is `S2`) | ◐ | `S2` |
+| Heat from copper losses and from components; temperature across the board | ✓ | |
+| Findings in words: "+5V loses 180 mV between J1 and U3; widen this track"; what gets hottest, why, and what would help | ✓ | |
 
 ### 2.10 Functional safety
 
@@ -221,7 +221,7 @@ Electura/
 │   ├── electura-place/       automatic placement
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
-│   ├── electura-sim/         voltage drop and current; heat is planned (S2)
+│   ├── electura-sim/         voltage drop, current and heat
 │   ├── electura-fmeda/       failure rates, failure modes, safety metrics, the report as a workbook
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
@@ -289,7 +289,8 @@ here gives them their function.
 | `DesignRules.pairs: [{name, nets: [p, n], width, gap}]` | differential pairs | `A2` |
 | `DesignRules.lengths: [{nets, target?, tolerance}]` | nets to match in length | `A2` |
 | `DesignRules.holeClearance`, `DesignRules.silkClearance` | further minimum distances | `A1` |
-| `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
+| `Part.props.power` | what a part dissipates, in watts: `1.2` or `800m`. The value can name the pins the heat goes through, `2,4=1.2`, also several: `1=0.5; 2=0.3` | `S2` |
+| `Part.props.rth` | thermal resistance from the chip to those pads or the case beneath (θJB, θJC), in K/W. Not the one to the air | `S2` |
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
 | `Part.props.height` | how high a part stands above the board, in millimetres: `5.2`. Without it the height follows from the footprint | `A3` |
@@ -572,7 +573,7 @@ at, are compared for collisions, and are written to STEP as exact solids with ro
   `electura-api/tests/solid.rs` has KiCad's geometry kernel read the file and compares size and volume.
 * *Drawing* is WebGL 2 without a library: one program, and a picture only when something has changed.
 
-**Analysis** (`electura-sim`, `S1`, `S2`). One net at a time, for direct current. Its copper (tracks,
+**Voltage drop** (`electura-sim`, `S1`). One net at a time, for direct current. Its copper (tracks,
 pads, poured zones) is united per layer and cut into triangles, small at edges, contacts and bends
 and large in open planes; where a gap runs through a triangle, each side of it is a conductor of its
 own, so that a coarse mesh never connects what the board keeps apart. Plated holes link the layers.
@@ -583,9 +584,35 @@ within 2 %, and half the mesh size changes less than that. The result has the vo
 corner of the mesh, what each track and via carries, the findings, and the assumptions; the current
 that counts as sensible comes from the curve known from IPC-2221, taken from public calculators and
 not from the standard. `Analysis::heat` has the loss of every piece of copper with its place, and
-`Network::equations` takes the temperature by place. `S2` adds the dissipation of the components, and
-spreads heat through copper and board material and gives it off to the air. Results are estimates,
-and the interface says with which assumptions.
+`Network::equations` takes the temperature by place. Results are estimates, and the interface says with
+which assumptions.
+
+**Heat** (`electura-sim/src/thermal.rs`, `S2`). The board is cut into square columns, small under tracks
+with current and under pads that give heat, large elsewhere, with a node at every copper layer and more
+of them in the laminate between. The copper is drawn on a fine raster once, and what two columns pass to
+each other follows from the pixels between them, so a slit in a plane conducts along and not across.
+Plated holes are links from layer to layer.
+
+* *What gives heat.* The property `power` of the fitted parts, through the pads it names; else through a
+  pad much larger than those on other nets and what is on its net; else through all pads. And the loss in
+  every net that has a source and a load.
+* *What takes it away.* Both faces: convection by textbook formulas for a plate of the size of the board,
+  lying, standing or in moving air, and radiation. Or a number the user enters.
+* *Heat and current agree.* The voltages are solved for with the copper as warm as it gets, the
+  temperature with the loss that follows, in turn until neither changes. The drop in the result is that of
+  the warm copper, next to the cold one.
+* *Why it is hot.* One more solution, for one watt at the hottest place, gives the share of every part and
+  net in its temperature exactly. Another one, in air of 1 m/s, says what a fan would do.
+* *How good it is.* Boards with a formula for an answer match within 5 %: equally warm, a fin, a round pad
+  in a plane, through laminate and holes, a track that warms itself. On large boards the squares are too
+  coarse for tracks of 0.25 mm, whose own warming comes out up to a tenth too small; the result says so.
+  Two published boards were compared (`tests/heat.rs`), and nothing was adjusted to them. A TO-252 with
+  twelve patterns of copper (ROHM 64AN140E) comes out between 21 % too cool and 9 % too warm, eleven of the
+  twelve within 20 %; the note gives its curves for the surroundings of JESD51-2A and does not say of each
+  point that it was measured. A SOT-223 (TI SNVA036B), which was measured, comes out 40 to 80 % too warm:
+  a small package also gives heat to the air itself and through its other leads, and that is not modelled.
+* *Not done.* Heat that leaves through the housing of a part or a heat sink, enclosures, warming up over
+  time, layers at unequal distances.
 
 **Functional safety** (`electura-fmeda`, `S3`). Starts from the fitted components of the chosen
 configuration. A component gets a class (film resistor, ceramic capacitor, MOSFET, connector, …) from

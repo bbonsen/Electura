@@ -4,7 +4,7 @@ An open-source electronics CAD with a clean, quiet interface. Electura runs as a
 (Tauri) and in a browser, with one Rust core behind both.
 
 **Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Heat analysis and parts from more services are among what is planned:
+Parts from more services are among what is planned:
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
 way there, in work packages.
 
@@ -89,6 +89,11 @@ way there, in work packages.
   as a map with numbers, with the values under the pointer. Findings in words: the largest drop and
   where, tracks and vias that carry more than is sensible with the width that would do, loads
   without a connection. Every result says what it assumes. Sources and loads are kept with the parts.
+* **Heat** (*Tools → Heat*) — say what the parts dissipate and how the board is cooled, and see its
+  temperature on every layer as a map, with the values under the pointer. The loss in the copper counts
+  as well, and the voltage drop is given for copper as warm as it gets. Findings in words: what gets
+  hottest, which part or net it comes from, and what would help. Every result says what it assumes and
+  how far it was off on published boards: small packages come out clearly too warm.
 * **Functional safety** (*Tools → Functional safety (FMEDA)*) — for ISO 26262 and IEC 61508. Every
   fitted part gets a failure rate and failure modes from public handbooks, from a table you load or
   from what you enter. You say what each failure does to your safety goals and which mechanism
@@ -188,7 +193,7 @@ Then ask, for example: "Check the schematic, fix what is wrong and save it."
   afterwards: the app does not notice that the file has changed.
 * The agent has the tools of the built-in assistant, without the search for parts on the internet and
   your own libraries, and with `run_command` every command of `electura call --list`: placing, routing,
-  voltage drop, fabrication and KiCad files as text.
+  voltage drop, heat, fabrication and KiCad files as text.
 * In the safety analysis an agent can only suggest what a failure does. It stays open until you accept it
   in Electura.
 * The tools look at the first layout. A command takes the id of another board configuration as `config`;
@@ -239,7 +244,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
-| `crates/electura-sim` | Voltage drop, current and loss in the copper of a net |
+| `crates/electura-sim` | Voltage drop, current and loss in the copper of a net; temperature of the board and its parts |
 | `crates/electura-fmeda` | Functional safety: failure rates, failure modes, metrics and the report |
 | `crates/electura-route` | Interactive routing: pushing aside, pairs, lengths |
 | `crates/electura-autoroute` | Automatic routing |

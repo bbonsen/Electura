@@ -469,6 +469,7 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `C1` Automatic placement | done, on `main` | `claude/c1-placement-51872c` |
 | `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
 | `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
+| `S2` Heat | done; a TO-252 on published boards comes out within 20 % on eleven of twelve, a measured SOT-223 40 to 80 % too warm, as heat leaving through the housing is not modelled; not yet tried in the desktop app | `claude/s2-heat-7adf81` |
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane | `claude/c2-autoroute-fa8b5d` |
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
