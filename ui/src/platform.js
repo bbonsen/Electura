@@ -73,7 +73,17 @@ export async function saveTextFile(name, text, { path = null, description = 'Fil
     if (path) { await tauri.invoke('write_text_file', { path, text }); return path; }
     return await tauri.invoke('save_text_file', { name, description, extensions: ext, text });
   }
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  return download(name, text, 'text/plain');
+}
+
+/** Save bytes (a Uint8Array), such as an archive. Returns the path or name written, or null. */
+export async function saveDataFile(name, bytes, { description = 'File', ext = [] } = {}) {
+  if (tauri) return await tauri.invoke('save_data_file', { name, description, extensions: ext, data: Array.from(bytes) });
+  return download(name, bytes, 'application/octet-stream');
+}
+
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;

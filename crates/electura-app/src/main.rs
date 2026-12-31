@@ -37,6 +37,7 @@ fn main() {
             files::save_text_file,
             files::write_text_file,
             files::save_text_files,
+            files::save_data_file,
             net::http_get,
         ])
         .run(tauri::generate_context!())

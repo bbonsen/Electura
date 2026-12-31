@@ -44,8 +44,8 @@ fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))
 }
 
-fn write(path: &Path, text: &str) -> Result<(), String> {
-    std::fs::write(path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))
+fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<(), String> {
+    std::fs::write(path, data).map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
 
 #[tauri::command]
@@ -99,6 +99,18 @@ pub async fn save_text_file(
     let path = picked.into_path().map_err(|e| e.to_string())?;
     write(&path, &text)?;
     granted.add(&path);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Save a file that is not text, such as an archive, where the user picks.
+#[tauri::command]
+pub async fn save_data_file(app: tauri::AppHandle, name: String, description: String, extensions: Vec<String>, data: Vec<u8>) -> Result<Option<String>, String> {
+    let ext: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let Some(picked) = app.dialog().file().set_file_name(name).add_filter(description, &ext).blocking_save_file() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    write(&path, &data)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
