@@ -74,9 +74,9 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Placement by hand on both sides; **locking** of components, tracks and vias | ✓ | |
 | 45° routing with vias, 2, 4 or 6 copper layers, net classes | ✓ | |
 | Routing that pushes other tracks aside; differential pairs; length matching | ○ | `A2` |
-| Copper zones poured around other nets, with thermal reliefs and priorities | ◐ | `A1` |
-| Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ○ | `A1` |
-| Text and drawings on the silkscreen | ○ | `A1` |
+| Copper zones poured around other nets, with thermal reliefs and priorities | ✓ | `A1` |
+| Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ✓ | `A1` |
+| Text and drawings on the silkscreen (text is upright; it cannot be turned yet) | ◐ | `A1` |
 | 3D view of the board with its components | ○ | `A3` |
 
 ### 2.5 Board configurations
@@ -109,7 +109,7 @@ components are fitted.
 | Feature | State | Package |
 |---|---|---|
 | Design rule check while you work: clearances, shorts, widths, vias, drills, rings, edge distance, component spacing, open connections | ✓ | |
-| The same for zones, cut-outs, keep-outs, holes, silkscreen over pads | ○ | `A1` |
+| The same for zones, cut-outs, keep-outs, holes, silkscreen over pads | ✓ | `A1` |
 | Rule sets per board house and service level | ○ | `F1` |
 
 ### 2.8 Fabrication
@@ -315,8 +315,8 @@ and is computed by `board.pour`.
   the rules.
 * A free-form pad (`shape: "polygon"`) is the union of its `polygons`, given in the pad's own frame.
   `geom::convex_pieces` cuts it into convex pieces for the checks; the pieces are one conductor.
-* A zone is, for now, solid copper of its net over its whole outline: it connects what lies in
-  it. Package A1 pours it around other nets.
+* A zone counts as the copper it is poured to: it connects a pad, via or track of its net where
+  that copper reaches it, and two pieces of one zone are two islands.
 
 ### Connectivity rules
 
@@ -432,10 +432,18 @@ styles are in its own folder. `ui/src/features/README.md` describes the registry
 
 ## 7. How the larger parts work
 
-**Zones** (`electura-core/src/pour.rs`, `A1`; until then `pour` returns the outline as drawn). The outline, minus the board edge and every other net's copper
-grown by its clearance, minus keep-outs and zones of higher priority; islands that reach no pad are
-removed; pads of the net connect by thermal bridges. The result feeds the DRC, the ratsnest,
-Gerber output and the analysis, so all four see the same copper.
+**Zones** (`electura-core/src/pour.rs`, `A1`). The outline, minus the board edge and every other
+net's copper grown by its clearance, minus keep-outs and zones of higher priority; islands that reach
+no pad are removed; pads of the net connect by thermal bridges, narrowed where the full width has no
+room. The result feeds the DRC, the ratsnest, Gerber output and the analysis, so all four see the
+same copper. The polygons are cut and grown on whole nanometres (`clip.rs`), so the result does not
+depend on the order of the items. `pour` remembers the zones it poured last by their exact input: an
+edit pours only the zones it reaches, and undo pours nothing. The rules follow KiCad's, and
+`electura-footprints/tests/kicad_zones.rs` compares the copper and the findings with KiCad's own.
+
+**Renumbering on the board** (`electura-core/src/renumber.rs`, `A1`). Numbers the parts by their place
+and gives a proposal, which changes the schematic and the board together. A component that is only on
+the board keeps its name.
 
 **Interactive routing** (`electura-route`, `A2`). Works on the shapes near the cursor only. A new
 segment pushes unlocked tracks and vias away by the clearance of their classes, and gives up

@@ -44,17 +44,22 @@ planned: [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and
   * **Routing** — 45° tracks that snap to pads, vias with a layer change, 2, 4 or 6 copper
     layers, track width from the design rules or the net's class. The connections still to make
     are shown as thin lines and counted per net.
-  * **Board outline and copper zones** — draw them, drag corners and edges, or type a size.
+  * **Board outline, cut-outs, slots and areas to keep free** — draw them, drag corners and edges,
+    or type a size.
+  * **Copper zones** — poured around everything else while you work, with thermal bridges,
+    clearance and priority per zone; copper that reaches no pad is left out.
+  * **Mounting holes, logos, text and lines** — on the board only; an update from the schematic
+    leaves them alone.
+  * **Number parts by their place** — a proposal that renames them in the schematic too.
   * **Live design rule check** — clearances, shorts, track widths, via and drill sizes, annular
-    rings, distance to the board edge, component spacing, unrouted connections. Click a finding
-    to jump to it.
+    rings, distance to the board edge and between holes, component spacing, areas to keep free,
+    silkscreen on pads, thermal bridges, unrouted connections. Click a finding to jump to it.
   * **KiCad** — export and import the board as `.kicad_pcb`.
 * **Command line** — `electura check | netlist | bom | annotate | board | drc | import-kicad |
   export-kicad | export-kicad-pcb | import-kicad-pcb`.
 
 Not there yet on the board side: automatic placement and routing, pushing other tracks aside
-while routing, zones poured around other nets (a zone is treated as solid copper of its net),
-Gerber output, a 3D view.
+while routing, Gerber output, a 3D view.
 
 ## Run it
 
@@ -113,6 +118,8 @@ On the board (`F1` schematic, `F2` board):
 | `I` | Via | `L` | Lock or unlock |
 | `O` | Board outline | `1` `2` … | Work on that copper layer |
 | `Z` | Copper zone | Arrow keys | Nudge by one grid step |
+| `C` | Cut-out or slot | `H` | Mounting hole or logo |
+| `K` | Area to keep free | `T` / `D` | Text / line |
 | `Backspace` | Step back while routing | `Enter` | Finish a track or shape |
 
 ## Layout

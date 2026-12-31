@@ -31,14 +31,11 @@ Known limits, each with the package that removes it:
 
 | Limit today | Package |
 |---|---|
-| A zone counts as solid copper of its net and is not poured around others | `A1` |
-| No cut-outs, keep-outs, or parts without a schematic symbol; *Update from schematic* removes an imported board's mounting holes and logos | `A1` |
-| Distances between holes, and between unplated holes and copper, are not checked | `A1` |
-| Component boxes are axis-aligned: a part at 45° can raise a false spacing warning | `A1` |
-| Renumbering on the board does not go back to the schematic | `A1` |
 | No symbol that marks a net as supplied | `B1` |
 | KiCad import drops alternate body styles; only single footprint files, not folders | `B2` |
 | A component or footprint of your own can be changed but not deleted from the library | `B2` |
+| Text on the board cannot be turned; text and lines on a KiCad board are exported but not imported; a logo cannot be made from a picture | open |
+| The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
 | One layout per project, and one choice of what is fitted | `A4` |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
 
@@ -146,7 +143,7 @@ first implementation. Their shape stays; what is behind them gets better.
 
 | Contract | First version (`P0`) | Real one | Used by |
 |---|---|---|---|
-| `core::pour::pour(&Project) -> Vec<PouredZone>`; a zone's copper as outlines with holes | the zone outline as drawn | `A1` | `A2` `A3` `B2` `C2` `F1` `S1` |
+| `core::pour::pour(&Project) -> Vec<PouredZone>`; a zone's copper as outlines with holes | the zone outline as drawn | `A1`, done | `A2` `A3` `B2` `C2` `F1` `S1` |
 | Jobs: `trait Job { step(budget) -> Progress; cancel(keep) }` in `core::job`, commands `job.*` | complete, with a counting example job | – | `C1` `C2` `C3` `S1` `S2` |
 | Proposal `{title, summary, project, changes}` and the panel that shows it | complete | – | `A1` `C1` `C2` `C3` `D1` `D3` |
 | `shell.register({menu, tools, panels, dialogs, overlays, commands, shortcuts})` | complete; today's features use it | – | every package with an interface |
@@ -426,4 +423,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 |---|---|---|
 | `L1` Library editors, with the footprint model | done, on `main` | `footprint-editor` |
 | `P0` Foundation | done, on `main`; CI not run yet | `claude/p0-foundation-f37ee6` |
+| `A1` Zones, holes and the rest of the rules | done, on `main` | `claude/a1-zones-5d13c1` |
 | all others | open | – |
