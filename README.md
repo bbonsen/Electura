@@ -48,6 +48,10 @@ way there, in work packages.
   * **Routing** — 45° tracks that snap to pads, vias with a layer change, 2, 4 or 6 copper
     layers, track width from the design rules or the net's class. The connections still to make
     are shown as thin lines and counted per net.
+  * **Automatic routing** (*Tools → Route automatically*) — everything that is open, one net, or what
+    leads to a selection. Tracks you drew and locked ones stay; earlier automatic ones give way after
+    you moved something. Stop it at any time and keep what is finished. You see the result first, and
+    a list of what stayed open with what is in the way.
   * **Board outline, cut-outs, slots and areas to keep free** — draw them, drag corners and edges,
     or type a size.
   * **Copper zones** — poured around everything else while you work, with thermal bridges,
@@ -73,11 +77,10 @@ way there, in work packages.
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
-* **Command line** — `electura check | netlist | bom | annotate | board | drc | place | sim |
+* **Command line** — `electura check | netlist | bom | annotate | board | drc | place | route | sim |
   fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb`.
 
-Not there yet on the board side: automatic routing, pushing other tracks aside
-while routing, a 3D view.
+Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
 
 ## Run it
 
@@ -152,6 +155,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
 | `crates/electura-sim` | Voltage drop, current and loss in the copper of a net |
+| `crates/electura-autoroute` | Automatic routing |
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |

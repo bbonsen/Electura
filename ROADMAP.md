@@ -428,4 +428,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `C1` Automatic placement | done, on `main` | `claude/c1-placement-51872c` |
 | `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
 | `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
+| `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane | `claude/c2-autoroute-fa8b5d` |
 | all others | open | – |

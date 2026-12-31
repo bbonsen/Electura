@@ -99,10 +99,10 @@ components are fitted.
 | Places components for short connections and few crossings | ✓ | |
 | Keeps decoupling capacitors at their supply pins | ✓ | |
 | Leaves room around parts with many pads, from pad count and pitch | ✓ | |
-| Routes everything still open, and says what it could not route and why | ○ | `C2` |
-| May redo its own earlier routing; never touches what is locked or drawn by hand | ○ | `C2` |
+| Routes everything still open, and says what it could not route and why | ✓ | `C2` |
+| May redo its own earlier routing; never touches what is locked or drawn by hand | ✓ | `C2` |
 | Moves unlocked components a little when that makes a route possible | ○ | `C3` |
-| Shows the result as a proposal: accept, accept in part, or reject; one undo step (placement does; routing does not exist yet) | ◐ | `C2` |
+| Shows the result as a proposal: accept, accept in part, or reject; one undo step | ✓ | `C2` |
 
 ### 2.7 Checks
 
@@ -200,7 +200,7 @@ Electura/
 │   ├── electura-parts/       Digi-Key, Mouser, Octopart: requests and replies  planned  B3
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths  planned  A2
 │   ├── electura-place/       automatic placement
-│   ├── electura-autoroute/   automatic routing                                planned  C2
+│   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop and current; heat is planned (S2)
 │   ├── electura-plot/        sheets as SVG and PDF                            planned  B1
@@ -460,9 +460,17 @@ arranged several times and the best result counts. The outcome depends on the pr
 only, down to the last digit, in the browser as on the desktop.
 
 **Automatic routing** (`electura-autoroute`, `C2`). Searches paths on a layered grid derived from
-the rules. Nets that compete for a place are taken out and routed again at rising cost until no
-conflict is left; then paths are pulled tight to 45° lines. The result counts only when
-`board.drc` finds no new error.
+the rules, with the exact shapes of pads, holes and edges. First every track is laid without
+conflict: one that is in the way is taken out, waits for its turn again, and the place in dispute gets
+dearer. What is open after that is dealt with in rounds in which tracks may overlap at a rising price,
+until none do; where that is not enough, on a grid twice as fine with tracks down to the narrowest the
+board allows, which afterwards get back the width there is room for. Copper zones are poured again in
+between: a zone of the same net connects, one that a track cuts in two is joined. Then each net is
+laid once more where that is shorter. A track goes back when `board.drc` finds a new error in it.
+What stays open is searched once more through everything, which gives the list of what is in the way.
+The best state so far is kept, so stopping never loses work, and the result does not depend on the
+size of the steps. Nets whose new tracks need each other are one change in the proposal. Pairs and
+length rules (`A2`) are not looked at.
 
 **Fabrication** (`electura-fab`, `F1`). One plotter turns the board into layers of flashes, lines
 and areas; writers turn those into Gerber X2, Excellon and IPC-D-356. A preset is data, one file per
