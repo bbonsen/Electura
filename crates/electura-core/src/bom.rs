@@ -15,18 +15,23 @@ pub struct BomRow {
     pub mpn: String,
     pub manufacturer: String,
     pub description: String,
+    /// Order numbers at Mouser and Digi-Key.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mouser: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub digikey: String,
 }
 
 /// Group the components of a netlist into BOM rows. Parts marked "do not populate" and virtual
 /// parts (references starting with `#`) are left out.
 pub fn bom(netlist: &Netlist) -> Vec<BomRow> {
-    let mut rows: BTreeMap<(String, String, String, String), BomRow> = BTreeMap::new();
+    let mut rows: BTreeMap<[String; 6], BomRow> = BTreeMap::new();
     for c in &netlist.components {
         if c.dnp || c.reference.starts_with('#') {
             continue;
         }
         let prop = |k: &str| c.props.get(k).cloned().unwrap_or_default();
-        let key = (c.value.clone(), c.footprint.clone(), prop("lcsc"), prop("mpn"));
+        let key = [c.value.clone(), c.footprint.clone(), prop("lcsc"), prop("mpn"), prop("mouser"), prop("digikey")];
         rows.entry(key)
             .and_modify(|r| r.refs.push(c.reference.clone()))
             .or_insert_with(|| BomRow {
@@ -38,6 +43,8 @@ pub fn bom(netlist: &Netlist) -> Vec<BomRow> {
                 mpn: prop("mpn"),
                 manufacturer: prop("manufacturer"),
                 description: c.description.clone(),
+                mouser: prop("mouser"),
+                digikey: prop("digikey"),
             });
     }
     let mut rows: Vec<BomRow> = rows.into_values().collect();
@@ -76,6 +83,8 @@ fn cell(row: &BomRow, field: &str, item: usize, separator: &str) -> String {
         "manufacturer" => row.manufacturer.clone(),
         "mpn" => row.mpn.clone(),
         "lcsc" => row.lcsc.clone(),
+        "mouser" => row.mouser.clone(),
+        "digikey" => row.digikey.clone(),
         "description" => row.description.clone(),
         "valueAndDescription" => join(&row.value, &row.description),
         _ => String::new(),
@@ -89,7 +98,7 @@ pub fn csv(lines: impl IntoIterator<Item = Vec<String>>) -> String {
 
 /// A bill of materials with the columns `(title, field)`. The fields are `item`, `qty`, `refs`,
 /// `value`, `footprint` (without its library), `footprintId`, `manufacturer`, `mpn`, `lcsc`,
-/// `description` and `valueAndDescription`; `extra` fills in others, by row. `separator` stands
+/// `mouser`, `digikey`, `description` and `valueAndDescription`; `extra` fills in others, by row. `separator` stands
 /// between references.
 pub fn table(rows: &[BomRow], columns: &[(String, String)], separator: &str, extra: impl Fn(&BomRow, &str) -> Option<String>) -> String {
     let title = columns.iter().map(|c| c.0.clone()).collect();
@@ -98,7 +107,8 @@ pub fn table(rows: &[BomRow], columns: &[(String, String)], separator: &str, ext
 }
 
 /// Render a BOM as CSV. `style` is `generic` or `jlcpcb` (the column layout JLCPCB's assembly
-/// service accepts: Comment, Designator, Footprint, LCSC Part #).
+/// service accepts: Comment, Designator, Footprint, LCSC Part #). The generic one has the order numbers
+/// of Mouser and Digi-Key where a part has one.
 pub fn bom_csv(rows: &[BomRow], style: &str) -> String {
     let columns: &[(&str, &str)] = if style == "jlcpcb" {
         &[("Comment", "value"), ("Designator", "refs"), ("Footprint", "footprint"), ("LCSC Part #", "lcsc")]
@@ -114,7 +124,14 @@ pub fn bom_csv(rows: &[BomRow], style: &str) -> String {
             ("Description", "description"),
         ]
     };
-    let columns: Vec<(String, String)> = columns.iter().map(|(t, f)| (t.to_string(), f.to_string())).collect();
+    let mut columns: Vec<(String, String)> = columns.iter().map(|(t, f)| (t.to_string(), f.to_string())).collect();
+    if style != "jlcpcb" {
+        for (title, field, used) in [("Mouser", "mouser", rows.iter().any(|r| !r.mouser.is_empty())), ("Digi-Key", "digikey", rows.iter().any(|r| !r.digikey.is_empty()))] {
+            if used {
+                columns.push((title.into(), field.into()));
+            }
+        }
+    }
     table(rows, &columns, if style == "jlcpcb" { "," } else { " " }, |_, _| None)
 }
 
@@ -133,10 +150,14 @@ mod tests {
             mpn: String::new(),
             manufacturer: String::new(),
             description: "Resistor, 1 %".into(),
+            mouser: "603-R10K".into(),
+            digikey: String::new(),
         };
         let columns = [("Item #", "item"), ("Refs", "refs"), ("What", "valueAndDescription"), ("Type", "mounting")].map(|(t, f)| (t.to_string(), f.to_string()));
         let text = table(std::slice::from_ref(&row), &columns, ",", |_, f| (f == "mounting").then(|| "SMD".into()));
         assert_eq!(text, "Item #,Refs,What,Type\n1,\"R1,R2\",\"10k, Resistor, 1 %\",SMD\n");
+        let generic = bom_csv(std::slice::from_ref(&row), "generic");
+        assert!(generic.starts_with("Qty,References,Value,Footprint,Manufacturer,MPN,LCSC,Description,Mouser\n") && generic.ends_with(",603-R10K\n"), "{generic}");
         assert_eq!(bom_csv(&[row], "jlcpcb"), "Comment,Designator,Footprint,LCSC Part #\n10k,\"R1,R2\",R_0603_1608Metric,C25804\n");
     }
 }
