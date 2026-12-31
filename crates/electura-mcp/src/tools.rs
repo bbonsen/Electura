@@ -262,9 +262,6 @@ impl Workbench {
         if command == "fmeda.confirm" {
             return Err("Whether an entry still holds for a changed part is for a person to say, in Electura.".into());
         }
-        if command == "fmeda.judge" && args.get("kind").is_some_and(|k| !k.is_null()) {
-            args.insert("suggested".into(), json!(true));
-        }
         let job = jobs().find(|j| j.name == command);
         let about = job.map(|j| j.about).or_else(|| commands().find(|c| c.name == command).map(|c| c.about));
         let about = about.ok_or_else(|| format!("There is no command '{command}'. See list_commands."))?;
@@ -303,7 +300,7 @@ impl Workbench {
         // A proposal shows one configuration of the project; this puts it where it belongs.
         let proposal = members.get("title").is_some_and(Value::is_string) && members.get("changes").is_some_and(Value::is_array);
         let mut step = step;
-        let after = if proposal {
+        let mut after = if proposal {
             step = members["title"].as_str().unwrap_or("").into();
             let proposal = json!({ "title": members["title"], "summary": members.get("summary").cloned().unwrap_or_default(), "project": after, "changes": members["changes"] });
             let texts = proposal["changes"].as_array().into_iter().flatten().map(|c| c["text"].clone()).collect();
@@ -312,6 +309,7 @@ impl Workbench {
         } else {
             after
         };
+        only_suggest(&draft.project, &mut after);
         let changed = between(&draft.project, &after)?.len();
         if (caller.cancelled)() {
             return Err("stopped".into());
@@ -328,6 +326,25 @@ impl Workbench {
         let others = self.drafts.others_unsaved(name);
         if !others.is_empty() {
             reply["otherDraftsWithUnsavedChanges"] = json!(others);
+        }
+    }
+}
+
+/// What a failure does to a safety goal counts when a person has accepted it. Whatever command an
+/// agent used, an entry that was not accepted in just this form before is a suggestion, and so are
+/// all entries of a part that is now said to have been looked at.
+fn only_suggest(before: &Value, after: &mut Value) {
+    let Some(parts) = after.pointer_mut("/safety/parts").and_then(Value::as_object_mut) else { return };
+    for (key, part) in parts {
+        let known = before.pointer("/safety/parts").and_then(|p| p.get(key)).filter(|k| k["checked"] == part["checked"]);
+        let accepted = |mode: &Value, goal: &str, effect: &Value| known.and_then(|k| k["modes"].as_array()).into_iter().flatten().any(|m| m["name"] == mode["name"] && m["effects"].get(goal) == Some(effect));
+        for mode in part.get_mut("modes").and_then(Value::as_array_mut).into_iter().flatten() {
+            let name = json!({ "name": mode["name"] });
+            for (goal, effect) in mode.get_mut("effects").and_then(Value::as_object_mut).into_iter().flatten() {
+                if effect["suggested"] != true && !accepted(&name, goal, effect) {
+                    effect["suggested"] = json!(true);
+                }
+            }
         }
     }
 }

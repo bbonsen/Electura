@@ -217,7 +217,7 @@ pub fn split(safety: &Safety, effect: &FailureEffect, rate: f64) -> Split {
 pub fn mode_rate(part: &SafetyPart, mode: &FailureMode) -> Option<f64> {
     let sum: f64 = part.modes.iter().map(|m| m.share).sum();
     let rate = part.rate.filter(|r| r.is_finite() && *r >= 0.0)?;
-    (sum > 0.0 && mode.share >= 0.0).then(|| rate * mode.share / sum)
+    (sum > 0.0 && mode.share >= 0.0).then_some(rate * mode.share / sum)
 }
 
 /// ISO 26262-5: smallest SPFM and LFM in percent, and the PMHF in FIT to stay below.
@@ -298,7 +298,7 @@ fn iso_metrics(s: &Split, target: &str, mission: &Mission) -> Vec<Metric> {
     let harm = s.single + s.residual;
     let total = s.total();
     let rest = total - harm;
-    let share = |part: f64, of: f64| (of > TOLERANCE).then(|| 100.0 * (1.0 - part / of));
+    let share = |part: f64, of: f64| (of > TOLERANCE).then_some(100.0 * (1.0 - part / of));
     // A latent fault and any second one within the lifetime: at most this often, on average.
     let pairs = harm + 0.5 * s.latent * (s.latent + s.detected) * mission.lifetime * 1e-9;
     vec![
@@ -340,7 +340,7 @@ fn group(architecture: &str, dd: f64, du: f64, beta: f64, beta_d: f64, m: &Missi
 fn iec_metrics(s: &Split, goal: &SafetyGoal, mission: &Mission) -> Vec<Metric> {
     let level = goal.target.parse::<usize>().ok().filter(|n| (1..=4).contains(n));
     let (dd, du) = (s.detected, s.undetected);
-    let part = |x: f64, of: f64| (of > TOLERANCE).then(|| 100.0 * x / of);
+    let part = |x: f64, of: f64| (of > TOLERANCE).then_some(100.0 * x / of);
     let sff = part(s.safe + dd, s.total());
     let (pfh, pfd) = group(&goal.architecture, dd * 1e-9, du * 1e-9, goal.beta / 100.0, goal.beta_detected / 100.0, mission);
     let counted = s.total() > TOLERANCE;

@@ -479,6 +479,28 @@ fn an_agent_works_on_another_layout_and_only_suggests_in_a_safety_analysis() {
     client.tool("run_command", json!({ "command": "fmeda.judge", "draft": draft, "args": judge })).unwrap();
     let result = client.data("run_command", json!({ "command": "fmeda.check", "draft": draft }));
     assert_eq!(result["issues"][0]["code"], "not-accepted", "{result}");
+
+    // Nor by way of another copy, in which it says that somebody accepted it.
+    client.data("save_project", json!({ "draft": draft }));
+    let suggested = folder.project();
+    let judged = |p: &Value| -> Vec<bool> {
+        let modes = p["safety"]["parts"].as_object().unwrap().values().flat_map(|part| part["modes"].as_array().unwrap());
+        modes.filter_map(|m| m["effects"].as_object()).flat_map(|e| e.values()).map(|e| e["suggested"] == true).collect()
+    };
+    let open = judged(&suggested).iter().filter(|s| **s).count();
+    assert!(open > 0 && open < judged(&suggested).len(), "accepted ones stay accepted");
+    let mut theirs = suggested.clone();
+    for part in theirs["safety"]["parts"].as_object_mut().unwrap().values_mut() {
+        for mode in part["modes"].as_array_mut().unwrap() {
+            for effect in mode["effects"].as_object_mut().into_iter().flat_map(|e| e.values_mut()) {
+                effect.as_object_mut().unwrap().remove("suggested");
+            }
+        }
+    }
+    assert!(judged(&theirs).iter().all(|s| !s));
+    client.tool("run_command", json!({ "command": "diff.merge", "draft": draft, "args": { "base": suggested, "theirs": theirs } })).unwrap();
+    client.data("save_project", json!({ "draft": draft }));
+    assert_eq!(judged(&folder.project()), judged(&suggested));
     client.end();
 }
 
