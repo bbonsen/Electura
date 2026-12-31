@@ -30,6 +30,10 @@ way there, in work packages.
   * **New component** from a pin table, or paste a pin list.
   * **Symbol editor** — draw pins, lines, shapes and text freely, with several units per part, or
     start from a copy of a built-in symbol.
+  * **Part from a datasheet** (File ▸ Part from a datasheet (PDF)…) — reads the pins and the package
+    sizes from the PDF on your computer and shows each value next to the page it came from. Doubtful
+    ones are marked; you correct them and save in the editors. The model you chose for the assistant
+    can read what is only in pictures; you see beforehand which pages go where.
   * **LCSC / JLCPCB search** — find a part, get its symbol and footprint.
   * **KiCad** symbol libraries (`.kicad_sym`), footprints (`.kicad_mod`) and whole footprint
     folders (`.pretty`).

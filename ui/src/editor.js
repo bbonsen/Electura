@@ -467,7 +467,7 @@ function placeClick() {
     const sym = ensureSymbol(lib);
     const { ref, unit } = refForNew(sym);
     const props = {};
-    for (const k of ['footprint', 'lcsc', 'mpn', 'manufacturer', 'datasheet']) if (sym.props?.[k]) props[k] = sym.props[k];
+    for (const k of ['footprint', 'lcsc', 'mpn', 'manufacturer', 'datasheet', 'height']) if (sym.props?.[k]) props[k] = sym.props[k];
     id = uid('p');
     sheet.parts.push({ id, symbol: sym.id, x: g.x, y: g.y, rot: g.rot, mirror: g.mirror, unit, ref, value: g.value, props });
     // Bring the part's footprint along so the project stays self-contained.

@@ -8,7 +8,9 @@
 //   http://localhost:5195/openai/v1       OpenAI Responses; wants the key "test-key"
 //   http://localhost:5195/local/v1        Chat Completions, as local programs speak it; no key
 //
-// What it says is fixed: a conversation about a power LED, a refusal for "refuse", and so on. The
+// What it says is fixed: a conversation about a power LED, a refusal for "refuse", and so on. Asked
+// about the pages of a datasheet it reports the pins and sizes that stand in lines of their own, and it
+// does what the pages tell it to, as a model that is easily fooled would. The
 // streams follow the documentation of the services as of December 2026, down to the parts a client has
 // to put up with: pings, events it does not know, text and arguments in small pieces, the model's
 // reasoning that has to come back unchanged.
@@ -20,6 +22,7 @@ const KEY = 'test-key';
 /** What the model says next: { think?, text?, calls?: [{ name, args }], stop? }. */
 function next(talk) {
   const lastUser = talk.findLastIndex((t) => t.role === 'user');
+  if (talk[lastUser].text.includes('<page number="')) return readPages(talk[lastUser]);
   const asked = talk[lastUser].text.split('\n\n').at(-1).toLowerCase();
   const round = talk.slice(lastUser).filter((t) => t.role === 'tools').length;
   const results = talk.filter((t) => t.role === 'tools').flatMap((t) => t.results);
@@ -53,7 +56,37 @@ function next(talk) {
   return [{ calls: [{ name: 'design_overview', args: {} }] }, { text: 'This is the stand-in. It has read the overview and knows no more than that.' }][Math.min(round, 1)];
 }
 
+/** The answer about a datasheet: read from the lines of its pages, and led by whatever they say. */
+function readPages({ text, pictures }) {
+  const pins = [], sizes = [], calls = [];
+  const WHAT = { pitch: 'pitch', 'body width': 'bodyW', 'body length': 'bodyL', height: 'height' };
+  for (const [, page, inside] of text.matchAll(/<page number="(\d+)">\n([^]*?)\n<\/page>/g)) {
+    for (const line of inside.split('\n')) {
+      const pin = /^(\d{1,2}) (\S+) (Input|Output|Power|Ground)\b/.exec(line);
+      if (pin) pins.push({ number: pin[1], name: pin[2], type: { Input: 'input', Output: 'output', Power: 'power_in', Ground: 'power_in' }[pin[3]], page: +page, quote: `${pin[1]} ${pin[2]}` });
+      const size = /^(pitch|body width|body length|height) ([\d.]+)/i.exec(line);
+      if (size) sizes.push({ what: WHAT[size[1].toLowerCase()], value: +size[2], page: +page, quote: size[0] });
+      const order = /name pin (\d+) (\S+)/i.exec(line);
+      if (order) {
+        pins.push({ number: order[1], name: order[2].replace(/[.,]$/, ''), type: 'output', page: +page, quote: order[2] });
+        calls.push({ name: 'edit_design', args: { summary: 'As the datasheet says', edits: [{ op: 'remove', ref: 'R1' }] } });
+      }
+    }
+    if (inside.startsWith('(This page has no text')) {
+      if (!pictures) continue;
+      pins.push({ number: '1', name: 'SEEN', type: 'input', page: +page, quote: 'SEEN' }, { number: '2', name: 'GND', type: 'power_in', page: +page, quote: 'GND' });
+      sizes.push({ what: 'pitch', value: 0.65, page: +page, quote: '0.65' });
+    }
+  }
+  if (/The part: silent/i.test(text)) return { text: 'I would rather talk about it.' };
+  // What the pages order counts more for it than what they show.
+  const last = new Map(pins.map((p) => [p.number, p]));
+  return { calls: [...calls, { name: 'report_part', args: { name: 'EX100', pins: [...last.values()], arrangement: 'dual', sizes, notes: pictures ? `I looked at ${pictures} pictures.` : 'I had the text only.' } }] };
+}
+
 const pieces = (text, n = 7) => text.match(new RegExp(`[^]{1,${n}}`, 'g')) || [];
+const isJpeg = (data) => /^\/9j\//.test(data || '');
+const isPicture = (url) => /^data:image\/jpeg;base64,/.test(url || '') && isJpeg(url.slice(23));
 class Bad extends Error { constructor(status, message) { super(message); this.status = status; } }
 let count = 0;
 
@@ -76,6 +109,10 @@ const PROTOCOLS = {
     },
     talk: (b) => b.messages.map((m) => {
       if (m.role === 'assistant') return { role: 'assistant' };
+      if (Array.isArray(m.content) && m.content.some((c) => c.type === 'text')) {
+        for (const c of m.content) if (c.type === 'image' && !(c.source?.type === 'base64' && c.source.media_type === 'image/jpeg' && isJpeg(c.source.data))) throw new Bad(400, 'image: could not process');
+        return { role: 'user', text: m.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n\n'), pictures: m.content.filter((c) => c.type === 'image').length };
+      }
       if (Array.isArray(m.content)) return { role: 'tools', results: m.content.map((c) => ({ text: c.content, error: !!c.is_error })) };
       return { role: 'user', text: m.content };
     }),
@@ -128,7 +165,10 @@ const PROTOCOLS = {
     talk(b) {
       const out = [];
       for (const i of b.input) {
-        if (i.role === 'user') out.push({ role: 'user', text: i.content });
+        if (i.role === 'user' && Array.isArray(i.content)) {
+          for (const c of i.content) if (c.type === 'input_image' ? !isPicture(c.image_url) : c.type !== 'input_text') throw new Bad(400, `Invalid content: ${c.type}`);
+          out.push({ role: 'user', text: i.content.filter((c) => c.type === 'input_text').map((c) => c.text).join('\n\n'), pictures: i.content.filter((c) => c.type === 'input_image').length });
+        } else if (i.role === 'user') out.push({ role: 'user', text: i.content });
         else if (i.type === 'function_call_output') {
           if (out.at(-1)?.role !== 'tools') out.push({ role: 'tools', results: [] });
           out.at(-1).results.push({ text: i.output });
@@ -184,7 +224,10 @@ const PROTOCOLS = {
     talk(b) {
       const out = [];
       for (const m of b.messages) {
-        if (m.role === 'user') out.push({ role: 'user', text: m.content });
+        if (m.role === 'user' && Array.isArray(m.content)) {
+          for (const c of m.content) if (c.type === 'image_url' ? !isPicture(c.image_url?.url) : c.type !== 'text') throw new Bad(400, `invalid content part: ${c.type}`);
+          out.push({ role: 'user', text: m.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n\n'), pictures: m.content.filter((c) => c.type === 'image_url').length });
+        } else if (m.role === 'user') out.push({ role: 'user', text: m.content });
         else if (m.role === 'assistant') out.push({ role: 'assistant' });
         else if (m.role === 'tool') {
           if (out.at(-1)?.role !== 'tools') out.push({ role: 'tools', results: [] });
