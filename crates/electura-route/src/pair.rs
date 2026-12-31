@@ -202,8 +202,8 @@ impl Session {
                     let heads = [s.head(s.nets[0], layer, first), s.head(s.nets[1], layer, second)];
                     let mut all = heads.to_vec();
                     let pair = if vias.is_some() {
-                        all.push(s.new_via(s.nets[0], at[0], [layer, after]));
-                        all.push(s.new_via(s.nets[1], at[1], [layer, after]));
+                        all.push(s.new_via(s.nets[0], at[0]));
+                        all.push(s.new_via(s.nets[1], at[1]));
                         None
                     } else if landing.is_some() {
                         None

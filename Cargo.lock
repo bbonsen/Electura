@@ -864,6 +864,7 @@ dependencies = [
  "electura-library",
  "electura-place",
  "electura-plot",
+ "electura-route",
  "electura-sim",
  "serde",
  "serde_json",

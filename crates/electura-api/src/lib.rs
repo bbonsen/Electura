@@ -55,6 +55,7 @@ areas! {
     place,
     sim,
     autoroute,
+    route,
     kicad,
     lcsc,
     fab,

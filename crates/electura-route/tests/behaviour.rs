@@ -115,7 +115,8 @@ fn a_track_goes_on_on_the_other_side_after_a_via() {
     let p = after(&d, &s.finish());
     assert!((length_of(&p, "A") - step.lengths[0]).abs() < 1e-9, "the length that is shown is that of the board");
     // Step by step back to nothing.
-    assert!(s.back() && s.back() && !s.back());
+    assert_eq!(s.back().patch.tracks.len(), 1);
+    assert!(s.back().patch.is_empty() && s.back().patch.is_empty());
     assert!(s.finish().is_empty());
 }
 

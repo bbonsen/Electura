@@ -245,19 +245,16 @@ impl Session {
         true
     }
 
-    /// Take back what was placed last. False when nothing is.
-    pub fn back(&mut self) -> bool {
+    /// Take back what was placed last, and show what is left. With nothing placed: nothing.
+    pub fn back(&mut self) -> Step {
         self.next = None;
-        let mark = self.here().mark;
-        self.w.back_to(mark);
-        if self.stands.len() < 2 {
-            return false;
+        if self.stands.len() > 1 {
+            self.stands.pop();
         }
-        self.stands.pop();
         let mark = self.here().mark;
         self.w.back_to(mark);
         self.last = Step { patch: patch(&self.w, self.stands[0].mark), end: middle(&self.here().at), blocked: None, lengths: self.lengths() };
-        true
+        self.last.clone()
     }
 
     /// Everything that was placed, as a change to the board.
@@ -272,17 +269,18 @@ impl Session {
         self.base.first().copied().unwrap_or(0.0)
     }
 
-    fn lengths(&self) -> Vec<f64> {
+    /// The whole length of each net that is being drawn, in millimetres.
+    pub fn lengths(&self) -> Vec<f64> {
         let mut out = self.base.clone();
         for (id, before) in self.w.since(self.stands[0].mark) {
             let Some(item) = self.w.find(id) else { continue };
             let Some(n) = self.nets.iter().position(|n| *n == item.net) else { continue };
             match &item.what {
                 What::Line(l) => out[n] += length(&l.pts) - before.and_then(|b| b.line()).map_or(0.0, |l| length(&l.pts)),
-                What::Dot(d) if item.new && d.drill > 0.0 => {
-                    // A new via joins the layer it was drawn on and the one the track goes on on.
-                    let layers = d.lines.iter().map(|l| l.1);
-                    if let (Some(a), Some(b)) = (layers.clone().min(), layers.max()) {
+                What::Dot(_) if item.new => {
+                    // The way through the board between the layers on which something joins it.
+                    let joined = self.w.touching(id).into_iter().map(|t| self.w.get(t)).filter(|t| t.first == t.last).map(|t| t.first);
+                    if let (Some(a), Some(b)) = (joined.clone().min(), joined.max()) {
                         out[n] += self.depths[b] - self.depths[a];
                     }
                 }
@@ -309,9 +307,9 @@ impl Session {
         self.w.add(Item { net, first: layer, last: layer, half: self.half, what: What::Line(line), fixed: true, new: true })
     }
 
-    /// A via of the net being drawn. It keeps the layers it joins in the place of its lines.
-    pub(crate) fn new_via(&mut self, net: usize, p: P, layers: [usize; 2]) -> Id {
-        let dot = Dot { p, drill: self.via.1, lines: layers.iter().map(|&l| (0, l)).collect(), source: None, auto: false, zones: Vec::new() };
+    /// A via of the net being drawn.
+    pub(crate) fn new_via(&mut self, net: usize, p: P) -> Id {
+        let dot = Dot { p, drill: self.via.1, lines: Vec::new(), source: None, auto: false, zones: Vec::new() };
         self.w.add(Item { net, first: 0, last: self.w.layers - 1, half: self.via.0, what: What::Dot(dot), fixed: true, new: true })
     }
 
@@ -363,7 +361,7 @@ impl Session {
                 heads.push(s.head(net, layer, pts));
             }
             if how.via {
-                heads.push(s.new_via(net, end, [layer, after]));
+                heads.push(s.new_via(net, end));
             }
             Ok(Laid { heads, moved: None, stand: Stand { mark, at: vec![end], layer: after, pair: None } })
         })
