@@ -40,10 +40,14 @@ impl Args {
         self.flags.iter().any(|f| f == flag)
     }
 
+    /// The text given as `--name=text`.
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.flags.iter().find_map(|f| f.strip_prefix(name)?.strip_prefix('='))
+    }
+
     /// The number given as `--name=1.5`.
     pub fn number(&self, name: &str) -> Result<Option<f64>, String> {
-        let given = self.flags.iter().find_map(|f| f.strip_prefix(name)?.strip_prefix('='));
-        given.map(|n| n.parse().map_err(|_| format!("{name} needs a number, not '{n}'"))).transpose()
+        self.text(name).map(|n| n.parse().map_err(|_| format!("{name} needs a number, not '{n}'"))).transpose()
     }
 
     /// Positional argument `i`, or a message that says what the verb needs.

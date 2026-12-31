@@ -2,12 +2,14 @@
 
 use crate::args::{arg, opt, out};
 use crate::{Area, Command};
-use serde_json::Value;
+use electura_parts::source::{lcsc_search_url, read, source, Reply};
+use electura_parts::Found;
+use serde_json::{json, Value};
 
 pub const AREA: Area = Area {
     commands: &[
-        Command { name: "lcsc.searchUrl", about: "{query, limit?} -> URL of the part search.", run: search_url },
-        Command { name: "lcsc.parseSearch", about: "{json} -> search hits.", run: |a| out(electura_easyeda::parse_search(json(a)?)?) },
+        Command { name: "lcsc.searchUrl", about: "{query, limit?} -> URL of the LCSC part search; see parts.search for all sources.", run: search_url },
+        Command { name: "lcsc.parseSearch", about: "{json} -> search hits.", run: hits },
         Command {
             name: "lcsc.componentUrl",
             about: "{id} -> URL that returns the component data of an LCSC part.",
@@ -16,16 +18,26 @@ pub const AREA: Area = Area {
         Command {
             name: "import.easyeda",
             about: "{json} -> {symbol, footprint, warnings} from an EasyEDA/LCSC component.",
-            run: |a| out(electura_easyeda::convert_component(json(a)?)?),
+            run: |a| out(electura_easyeda::convert_component(body(a)?)?),
         },
     ],
     jobs: &[],
 };
 
-fn json(args: &Value) -> Result<&Value, String> {
+fn body(args: &Value) -> Result<&Value, String> {
     args.get("json").ok_or_else(|| "missing argument 'json'".into())
 }
 
 fn search_url(args: &Value) -> Result<Value, String> {
-    out(electura_easyeda::search_url(&arg::<String>(args, "query")?, opt(args, "limit")?.unwrap_or(40)))
+    out(lcsc_search_url(&arg::<String>(args, "query")?, opt(args, "limit")?.unwrap_or(40)))
+}
+
+fn hits(args: &Value) -> Result<Value, String> {
+    let reply = Reply { status: 200, body: body(args)?.to_string(), retry_after: None, date: String::new(), all: false };
+    let found = read(source("lcsc")?, &reply).map_err(|p| p.message)?;
+    let hit = |f: &Found| {
+        json!({ "lcsc": f.number, "mpn": f.mpn, "description": f.description, "package": f.package, "manufacturer": f.manufacturer, "stock": f.stock,
+            "price": f.prices.first().map(|s| s.price), "basic": f.basic })
+    };
+    Ok(found.iter().map(hit).collect())
 }

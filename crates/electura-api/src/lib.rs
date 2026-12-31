@@ -62,6 +62,7 @@ areas! {
     route,
     kicad,
     lcsc,
+    parts,
     fab,
     solid,
     job,

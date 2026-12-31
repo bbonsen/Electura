@@ -455,19 +455,21 @@ function ghostPart() {
   const grid = (sym.pins || []).every((p) => p.x % 10 === 0 && p.y % 10 === 0) ? 10 : 5;
   return {
     id: '', symbol: sym.id, x: G.snap(mouse.x, grid), y: G.snap(mouse.y, grid), rot: o.rot || 0, mirror: !!o.mirror,
-    unit: 1, ref: sym.power ? '' : (sym.prefix || 'U') + '?', value: sym.props?.value ?? sym.name,
+    unit: 1, ref: sym.power ? '' : (sym.prefix || 'U') + '?', value: o.value ?? sym.props?.value ?? sym.name,
   };
 }
 
 function placeClick() {
   const g = ghostPart();
-  const lib = state.toolOpts.symbol;
+  const { symbol: lib, props: chosen = {} } = state.toolOpts;
   let id = null;
   mutate((project, sheet) => {
     const sym = ensureSymbol(lib);
     const { ref, unit } = refForNew(sym);
+    // What was chosen for this part counts before what the symbol says.
+    const from = { ...sym.props, ...chosen };
     const props = {};
-    for (const k of ['footprint', 'lcsc', 'mpn', 'manufacturer', 'datasheet', 'height']) if (sym.props?.[k]) props[k] = sym.props[k];
+    for (const k of ['footprint', 'lcsc', 'mouser', 'digikey', 'mpn', 'manufacturer', 'datasheet', 'height']) if (from[k]) props[k] = from[k];
     id = uid('p');
     sheet.parts.push({ id, symbol: sym.id, x: g.x, y: g.y, rot: g.rot, mirror: g.mirror, unit, ref, value: g.value, props });
     // Bring the part's footprint along so the project stays self-contained.

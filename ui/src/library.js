@@ -100,6 +100,8 @@ export function search(query, category = null, limit = 300) {
 }
 
 export const powerSymbols = () => builtin.filter((s) => s.power);
+/** The symbols in the user's own libraries. */
+export const ownSymbols = () => index.filter((e) => userLibs.has(e.lib)).map((e) => e.sym);
 export const findSymbol = (id) => index.find((e) => e.sym.id === id)?.sym;
 
 /** Add or replace symbols in one of the user's libraries. */

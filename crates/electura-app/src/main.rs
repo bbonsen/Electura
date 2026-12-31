@@ -3,7 +3,7 @@
 //! The window shows the same web UI as the browser build (`ui/`), with the core running as
 //! WebAssembly inside it. This shell adds only what a web page cannot do: native dialogs,
 //! reading and writing project files, fetching component data from hosts that do not allow
-//! cross-origin requests, and the assistant's requests with the user's keys. Each of these has a module of its own; its commands are listed below.
+//! cross-origin requests, and the requests of the assistant and to part suppliers with the user's keys. Each of these has a module of its own; its commands are listed below.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -12,6 +12,7 @@ mod files;
 mod git;
 mod keys;
 mod net;
+mod suppliers;
 
 fn main() {
     let app = tauri::Builder::default();
@@ -27,6 +28,7 @@ fn main() {
         .manage(ask::Asking::default())
         .manage(keys::Services::default())
         .manage(git::Working::default())
+        .manage(suppliers::Suppliers::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -51,6 +53,10 @@ fn main() {
             keys::key_delete,
             keys::model_request,
             keys::model_stop,
+            suppliers::supplier_key_set,
+            suppliers::supplier_key_present,
+            suppliers::supplier_key_delete,
+            suppliers::supplier_request,
             git::repo_find,
             git::repo_link,
             git::repo_unlink,

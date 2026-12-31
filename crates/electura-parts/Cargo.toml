@@ -1,0 +1,15 @@
+[package]
+name = "electura-parts"
+description = "Part suppliers for Electura: requests, replies, and what the parts of a design cost"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+electura-library.workspace = true
+electura-footprints.workspace = true

@@ -1,0 +1,3 @@
+{ "components": [
+  { "lcsc": 1234502, "mfr": "XQ-LOGIC-595", "package": "SOIC-16", "description": "Shift register", "stock": 42, "price": "1-49:0.1138,50-149:0.0904,150-:0.0782", "category": "Logic", "subcategory": "Shift Registers", "is_basic": true, "is_preferred": false }
+] }

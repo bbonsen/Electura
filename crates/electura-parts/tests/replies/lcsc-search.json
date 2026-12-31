@@ -1,0 +1,4 @@
+{ "components": [
+  { "lcsc": 1234501, "mfr": "XR0603-10K", "package": "0603", "is_basic": true, "is_preferred": false, "description": "100mW 10kΩ Thick Film Resistor ±1% 0603", "stock": 123456, "price": 0.0052 },
+  { "lcsc": 1234502, "mfr": "XQ-LOGIC-595", "package": "SOIC-16", "is_basic": false, "is_preferred": false, "description": "", "stock": 0, "price": 0.1138, "is_standard_only": false, "stock_checked_at": "2026-01-01T00:00:00.000Z" }
+] }

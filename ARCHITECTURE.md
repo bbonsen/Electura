@@ -57,7 +57,8 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 |---|---|---|
 | Built-in library: 488 symbols and about 400 standard footprints | ✓ | |
 | LCSC / JLCPCB part search with symbol and footprint | ✓ | |
-| More sources with stock and price: Digi-Key, Mouser, Octopart | ○ | `B3` |
+| Mouser and Digi-Key with stock and price, next to LCSC (not yet tried with real keys) | ◐ | `B3` |
+| Octopart: built, switched off until Nexar agrees to the use | ◐ | `B3` |
 | New component from a pin table | ✓ | |
 | Symbol editor: draw pins and body freely, several units per part | ✓ | `L1` |
 | Footprint editor: pads of any shape, holes, paste, silkscreen, courtyard | ✓ | `L1` |
@@ -121,6 +122,7 @@ components are fitted.
 |---|---|---|
 | Gerber X2, Excellon drill, IPC-D-356 netlist | ✓ | `F1` |
 | Bill of materials, generic and in JLCPCB's format | ✓ | |
+| Cost of the parts for a number of boards, per configuration | ✓ | `B3` |
 | Pick-and-place file | ✓ | `F1` |
 | One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic (not yet tried in their online viewers) | ◐ | `F1` |
 | Preview of the generated files, read back from the files themselves | ✓ | `F1` |
@@ -217,7 +219,7 @@ Electura/
 │   ├── electura-easyeda/     LCSC / EasyEDA components
 │   ├── electura-eagle/       Eagle                                            planned  G1
 │   ├── electura-altium/      Altium                                           planned  G2
-│   ├── electura-parts/       Digi-Key, Mouser, Octopart: requests and replies  planned  B3
+│   ├── electura-parts/       LCSC, Mouser, Digi-Key, Octopart: requests, replies, costs
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths
 │   ├── electura-place/       automatic placement
 │   ├── electura-autoroute/   automatic routing
@@ -254,7 +256,8 @@ Defined in `crates/electura-core/src/model.rs`; the file format is that model as
 * **Project** — sheets, the embedded symbols and footprints, per-instance references, the board.
 * **Sheet** — parts, wires, labels, blocks, no-connect flags, notes.
 * **Part** — a placed symbol or one unit of a multi-unit symbol; reference, value and free-form
-  properties (`footprint`, `lcsc`, `mpn`, …).
+  properties (`footprint`, `mpn`, `manufacturer`, `datasheet`, order numbers `lcsc`, `mouser`,
+  `digikey`, …).
 * **Label** — a net label, a global label, or a **sheet port** with a direction.
 * **Block** — a sub-sheet drawn as a box on its parent; its pins mirror the ports of its sheet.
 * **Symbol** — pins and drawings in schematic units (1 unit = 10 mil), y down.
@@ -405,8 +408,8 @@ feature welded to one vendor.
 
 Commands are pure: they do not read files or use the network. The host passes file contents and
 fetched data in, which keeps the core portable and easy to sandbox. Commands that need data from
-the network come in pairs: one makes the request (`lcsc.searchUrl`), one reads the reply
-(`lcsc.parseSearch`).
+the network come in pairs: one makes the request (`parts.search`), one reads the reply
+(`parts.read`). A request has no key in it; the host adds that.
 
 ### Names
 
@@ -664,6 +667,29 @@ nothing is known about stays empty and is a finding; it never counts as zero.
   hardware failures of the components on the schematic, not software, systematic faults or the common
   causes nobody entered.
 
+**Part suppliers and costs** (`electura-parts`, `ui/src/suppliers.js`, `ui/src/features/parts`, `B3`).
+
+* Every supplier is one `Source`: what a person has to know (how to get a key, limits, terms), the
+  requests for a search and for a list of numbers, and how its replies and its errors read. All give the
+  same `Found`. A source with `closed` is left out everywhere and says why; Octopart is, as Nexar's terms
+  forbid use in competing software and Altium, which owns it, makes some.
+* `Access` says to which address a source's requests may go and how it wants its key: in the address
+  (Mouser) or as a token made from an id and a secret (Digi-Key). The desktop shell (`suppliers.rs`)
+  takes the address from there and not from the page, adds the key, and takes it out of whatever comes
+  back. The browser build keeps the key in memory and sends through the development server, in the
+  body of a request, so that it is in no local address.
+* The interface asks each source by itself and keeps to its limit per minute. When a service says how
+  long to wait, it is not asked before that.
+* A part from a source without symbols gets suggestions from the library, each with its reason
+  (`fit.rs`): a symbol made for that part number, or for the kind of part the description names, and
+  footprints by package and number of pins. Nothing is chosen beforehand.
+* `cost.rs` takes what the configuration fits, one line per part number, and for each line the cheapest
+  offer in the preferred currency that is in stock. It rounds up to smallest quantity and multiple, and
+  buys more when the next price step makes that cheaper. Totals are per currency; what has no price is
+  counted and not taken as free.
+* Prices are never in a project file. In memory each has its source and time. A source with
+  `keep: false` (Mouser) has its prices left out of the CSV and of the totals in it.
+
 **Assistant** (`ui/src/features/assistant`, `D1`). An adapter per protocol, not per vendor: Anthropic
 Messages, OpenAI Responses, and OpenAI Chat Completions, which OpenRouter, Ollama, LM Studio and
 others speak too. No service is chosen beforehand. The user sees which data goes where before the
@@ -774,6 +800,10 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 * EasyEDA / LCSC part data stays subject to its owner's terms; the app fetches it for the user on
   request and does not ship it. How to treat its licence notice is an open decision (see the
   roadmap).
+* Suppliers answer under the user's own key and agreement (read December 2026). DigiKey: for one's own
+  purchasing, not for a database or for others. Mouser: its terms could not be read by a program, so the
+  strict reading holds, nothing is stored. Nexar: not in competing software, no storing over 24 hours.
+  Test replies are made up in the documented form, not copied.
 
 ---
 

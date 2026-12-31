@@ -12,7 +12,8 @@ build at the same time.
 ## 1. Today
 
 * **Schematic capture** — hierarchy, ports, buses, live electrical check, numbering, 488 built-in
-  symbols, LCSC search and import, KiCad schematics and symbols, bill of materials, command line.
+  symbols, part search at LCSC, Mouser and Digi-Key, KiCad schematics and symbols, bill of materials
+  with costs, command line.
 * **Board** — made from the schematic; placement with locking; 45° routing with vias; 2, 4 or 6
   layers; net classes; ratsnest; design rule check with 21 rules; 401 generated footprints; KiCad
   board import and export.
@@ -450,7 +451,7 @@ Tests show that the parts work; this shows that a person can make a board with t
 | Decision | Needed for |
 |---|---|
 | How to treat the licence notice on EasyEDA / LCSC part data | `B3`, `R1` |
-| Which part services besides LCSC come first | `B3` |
+| Whether to ask Nexar for leave to use Octopart, and Mouser and DigiKey to confirm the use of their data in Electura | `B3`, `R1` |
 | Whether a configuration may also change a component's value or part number (now: no) | `A4` |
 | Which safety standard comes first, ISO 26262 or IEC 61508, and whether others follow, such as ISO 13849 for machines | `S3` |
 | Which board the hands-on round makes, and whether it is ordered | `T1` |
@@ -481,4 +482,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `C3` Placement and routing together | done, on `main`; completes two boards that `C2` leaves open however often it runs: the fine-pitch one with its tracks at full width (minimum width = track width), and the amplifier on one copper layer. Not yet tried in the desktop app | `claude/c3-autoboard-f3632a` |
 | `E1` GitHub and comparing versions | done, on `main`; tried with local repositories and a local server that asks for a token, not with GitHub itself nor by hand in the desktop app; the browser build compares and merges files but has no repository | `claude/e1-github-098ae8` |
 | `D3` Parts from datasheets | done, on `main`; compared with ten datasheets by hand; a live model and the desktop app still to try | `claude/d3-datasheets-53709f` |
+| `B3` Part sources | done, on `main`; Mouser and Digi-Key tried against stand-ins in the browser build only, a real key and the desktop app still to try; Mouser's terms still to be read by a person; Octopart is built and tested on made-up replies but switched off, as Nexar's terms exclude competing software | `claude/b3-parts-ad2172` |
 | all others | open | – |
