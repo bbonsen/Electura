@@ -79,3 +79,15 @@ fn boards_come_back() {
         assert_eq!(back.project.footprints.len(), project.footprints.len(), "{:?}", back.project.footprints.keys());
     }
 }
+
+#[test]
+fn further_boards_are_further_layouts() {
+    let path = format!("{}/../../ui/examples/configurations.electura", env!("CARGO_MANIFEST_DIR"));
+    let project: Project = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let (told, back) = there_and_back(&project);
+    let show = |p: &Project| p.configurations.iter().map(|c| (c.name.clone(), c.layout.clone(), c.fitted.values().filter(|f| !**f).count())).collect::<Vec<_>>();
+    assert_eq!(show(&project)[..2], show(&back.project)[..2]);
+    assert_eq!(show(&back.project)[2].2, show(&project)[2].2, "what is not fitted");
+    // The third uses the second board too, which Altium cannot say: both ways this is told.
+    assert!(told.iter().any(|w| w.contains("Small, no lights")) && back.warnings.iter().any(|w| w.contains("2 boards")), "{told:?} {:?}", back.warnings);
+}

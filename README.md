@@ -44,6 +44,12 @@ way there, in work packages.
   sub-sheets, board and further boards, design rules, net classes, differential pairs, and KiCad
   10's variants as configurations. What Electura has no counterpart for on a board is kept and goes
   back to KiCad unchanged; the import names it. Schematics, boards and netlists also one by one.
+* **Altium Designer** (command line and assistant for now, not yet in the File menu) — read a design
+  (`.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone, and libraries
+  (`.SchLib`, `.PcbLib`); write a project as such files. What cannot be carried over is listed. The import
+  has been tried on files made for its tests only, not yet on designs that Altium wrote. **Nobody has
+  opened an exported file in Altium Designer yet**; KiCad's importer reads the exported boards correctly.
+  Boards in Altium's text form and `.IntLib` files are not read.
 * **Compare and merge** (File ▸ Compare with a file…, Merge another copy…) — what changed between two
   versions, in words and in the drawing, on every sheet and layout. When two people changed a copy each,
   you choose only where both changed the same thing.
@@ -137,7 +143,8 @@ way there, in work packages.
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
   diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
-  export-kicad-pcb | import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
+  export-kicad-pcb | import-kicad-pcb | import-kicad-rules |
+  import-altium | export-altium`. `--config <name>` picks a board configuration.
 
 ## Run it
 
@@ -261,6 +268,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-library` | Built-in symbols and the box-symbol generator |
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
+| `crates/electura-altium` | Altium Designer projects, sheets, boards and libraries |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-parts` | Part suppliers: requests, replies, prices, and what a design costs |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |

@@ -15,6 +15,7 @@ fn pascal(text: &str) -> Vec<u8> {
     [&[text.len() as u8], text.as_bytes()].concat()
 }
 
+#[allow(clippy::too_many_arguments)]
 /// A pin in its binary form. `flags`: the quarter it points to, 8 name shown, 16 number shown.
 fn pin(unit: i16, mode: u8, electrical: u8, flags: u8, length: i16, at: [i16; 2], name: &str, number: &str) -> Vec<u8> {
     let mut b = vec![2, 0, 0, 0, 0];

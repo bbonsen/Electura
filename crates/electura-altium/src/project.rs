@@ -124,8 +124,21 @@ pub(crate) fn import(files: &[File], root: Option<&str>) -> Result<ImportResult,
     }
 
     // The board first: it knows what the parts of repeated sheets are called.
-    let mut boards = boards.into_iter();
-    let main = boards.next().map(|f| Pcb::read(f.data, &mut notes).map(|b| (f, b)).map_err(|why| format!("{}: {why}", file_name(f.name)))).transpose()?;
+    let mut read: Vec<(&File, Pcb)> = Vec::new();
+    for f in boards {
+        let short = file_name(f.name);
+        if sheets.is_empty() && !read.is_empty() {
+            notes.say(format!("'{short}' was left out: without a schematic only one board is read, here '{}'.", file_name(read[0].0.name)));
+            continue;
+        }
+        match Pcb::read(f.data, &mut notes) {
+            Ok(b) => read.push((f, b)),
+            Err(why) if sheets.is_empty() => return Err(format!("{short}: {why}")),
+            Err(why) => notes.say(format!("The board '{short}' was left out: {why}.")),
+        }
+    }
+    let mut read = read.into_iter();
+    let main = read.next();
     let known = main.as_ref().map(|(_, b)| board::known(b)).unwrap_or_default();
     let (built, mut notes) = if sheets.is_empty() {
         let mut project = Project::new(name);
@@ -139,22 +152,38 @@ pub(crate) fn import(files: &[File], root: Option<&str>) -> Result<ImportResult,
     let mut project = built.project;
     if let Some((_, b)) = &main {
         board::import(b, &mut project, &built.instances, &mut notes);
-        // Other boards of the project are further layouts of the same schematic.
-        for f in boards {
-            let short = file_name(f.name);
-            let other = Pcb::read(f.data, &mut notes).map_err(|why| format!("{short}: {why}"))?;
-            let first = project.board.take();
-            board::import(&other, &mut project, &built.instances, &mut notes);
-            let second = std::mem::replace(&mut project.board, first);
-            if let Some(mut second) = second {
-                second.name = Some(short.rsplit_once('.').map_or(short, |s| s.0).to_string());
-                let id = format!("l{}", project.layouts.len() + 1);
-                project.layouts.push(Layout { id, board: second });
-            }
+    }
+    // Other boards of the project are further layouts of the same schematic.
+    for (f, b) in read {
+        let first = project.board.take();
+        board::import(&b, &mut project, &built.instances, &mut notes);
+        if let Some(mut second) = std::mem::replace(&mut project.board, first) {
+            second.name = Some(stem(f.name).to_string());
+            project.layouts.push(Layout { id: format!("l{}", project.layouts.len() + 1), board: second });
         }
     }
     variants(&settled, &built.instances, &mut project, &mut notes);
+    // A layout is seen through a configuration: the variant of the same name, or one of its own.
+    if let Some((f, _)) = main.filter(|_| !project.layouts.is_empty()) {
+        let list = project.layouts.iter().map(|l| (Some(l.id.clone()), l.board.name.clone().unwrap_or_default()));
+        let all: Vec<(Option<String>, String)> = [(None, stem(f.name).to_string())].into_iter().chain(list).collect();
+        for (layout, name) in &all {
+            let configurations = &mut project.configurations;
+            match configurations.iter().position(|c| c.name.eq_ignore_ascii_case(name)) {
+                Some(i) => configurations[i].layout = layout.clone(),
+                None if layout.is_none() && !configurations.is_empty() => {}
+                None => configurations.push(Configuration { id: format!("c{}", configurations.len() + 1), name: name.clone(), layout: layout.clone(), ..Default::default() }),
+            }
+        }
+        notes.say(format!("There are {} boards. Altium does not say which variant belongs to which: a board goes with the variant of its name, or has a configuration of its own. The other variants use '{}'.", all.len(), all[0].1));
+    }
     Ok(ImportResult { project, warnings: notes.done() })
+}
+
+/// The name of a file without its folder and its ending.
+fn stem(name: &str) -> &str {
+    let short = file_name(name);
+    short.rsplit_once('.').map_or(short, |s| s.0)
 }
 
 /// A sheet and the sheets that are under it.

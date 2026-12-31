@@ -46,6 +46,10 @@ pub(crate) fn project(p: &Project, find: &dyn Fn(&str) -> Option<Footprint>) -> 
         files.push((file, board::board(p, b, find, &mut names, &mut notes)));
     }
     names.tell(&mut notes);
+    let kept = |f: &std::collections::BTreeMap<String, Vec<String>>| !f.is_empty();
+    if p.board.iter().any(|b| kept(&b.foreign) || b.components.iter().any(|c| kept(&c.foreign))) || p.footprints.values().any(|f| kept(&f.foreign)) {
+        notes.say("What an imported KiCad file had beyond Electura's model is not in the files for Altium.");
+    }
     let documents: Vec<&String> = sheets.iter().chain(&boards).collect();
     files.insert(0, (format!("{title}.PrjPcb"), settings(p, &documents, &mut notes)));
     notes.say("These files are written after what is publicly known of the formats. They have been read back here, and the boards by KiCad, but nobody has opened them in Altium Designer yet.");
@@ -73,6 +77,8 @@ fn settings(p: &Project, documents: &[&String], notes: &mut Notes) -> Vec<u8> {
         .filter_map(|c| Some((c.sources().into_iter().next()?, c.reference.clone(), schematic::unique_path(p, c.units.first()?)?, c.dnp)))
         .collect();
     let mut variants: Vec<(String, Option<&electura_core::Configuration>)> = p.configurations.iter().map(|c| (c.name.clone(), Some(c))).collect();
+    let elsewhere: Vec<String> = p.configurations.iter().filter(|c| c.layout.is_some()).map(|c| format!("'{}'", c.name)).collect();
+    notes.about("A variant in Altium does not say which board it is for; these configurations use a further board of the project: ", &elsewhere, ".");
     if variants.is_empty() && sources.iter().any(|s| s.3) {
         variants.push(("As drawn".into(), None));
         notes.say("Parts marked as not fitted are so in the project variant 'As drawn'.");
