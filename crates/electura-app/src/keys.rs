@@ -36,7 +36,7 @@ pub trait Vault: Send + Sync {
 }
 
 /// The key store of the system.
-struct System;
+pub struct System;
 
 impl System {
     fn entry(name: &str) -> Result<keyring::Entry, String> {

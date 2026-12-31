@@ -1,25 +1,37 @@
 //! Native file dialogs, and reading and writing the files the user picked in them.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
 /// Files the user picked in a dialog during this session. The page may write only to these, so
-/// a bug in the page can never turn "save" into writing arbitrary files.
+/// a bug in the page can never turn "save" into writing arbitrary files. With each, a fingerprint of
+/// what Electura last read from it or wrote to it, to see when another program has changed it.
 #[derive(Default)]
-pub struct Granted(Mutex<HashSet<PathBuf>>);
+pub struct Granted(Mutex<HashMap<PathBuf, u64>>);
+
+pub fn fingerprint(text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
 
 impl Granted {
-    fn add(&self, path: &Path) {
-        if let Ok(mut set) = self.0.lock() {
-            set.insert(path.to_path_buf());
+    pub fn add(&self, path: &Path, text: &str) {
+        if let Ok(mut map) = self.0.lock() {
+            map.insert(path.to_path_buf(), fingerprint(text));
         }
     }
     fn has(&self, path: &Path) -> bool {
-        self.0.lock().map(|set| set.contains(path)).unwrap_or(false)
+        self.0.lock().is_ok_and(|map| map.contains_key(path))
+    }
+    /// Is this what Electura itself last read from the file or wrote to it?
+    pub fn knows(&self, path: &Path, text: &str) -> bool {
+        self.0.lock().is_ok_and(|map| map.get(path) == Some(&fingerprint(text)))
     }
 }
 
@@ -61,7 +73,7 @@ pub async fn open_text_file(
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
     let text = read(&path)?;
-    granted.add(&path);
+    granted.add(&path, &text);
     Ok(Some(OpenedFile { name: file_name(&path), path: Some(path.to_string_lossy().into_owned()), text }))
 }
 
@@ -133,7 +145,7 @@ pub async fn save_text_file(
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
     write(&path, &text)?;
-    granted.add(&path);
+    granted.add(&path, &text);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -156,7 +168,9 @@ pub async fn write_text_file(granted: State<'_, Granted>, path: String, text: St
     if !granted.has(&path) {
         return Err("This file was not opened or saved in this session; use Save as.".to_string());
     }
-    write(&path, &text)
+    write(&path, &text)?;
+    granted.add(&path, &text);
+    Ok(())
 }
 
 /// Write several files into a folder the user picks. Returns how many were written.
@@ -177,6 +191,16 @@ pub async fn save_text_files(app: tauri::AppHandle, files: Vec<OutFile>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_by_another_program_is_noticed() {
+        let (granted, a) = (Granted::default(), Path::new("a.electura"));
+        assert!(!granted.has(a) && !granted.knows(a, "x"));
+        granted.add(a, "x");
+        assert!(granted.has(a) && granted.knows(a, "x") && !granted.knows(a, "y"));
+        granted.add(a, "y");
+        assert!(granted.knows(a, "y") && !granted.knows(a, "x"));
+    }
 
     #[test]
     fn a_folder_is_read_with_what_is_below_it() {

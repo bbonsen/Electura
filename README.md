@@ -37,6 +37,12 @@ way there, in work packages.
   sub-sheets, board and further boards, design rules, net classes, differential pairs, and KiCad
   10's variants as configurations. What Electura has no counterpart for on a board is kept and goes
   back to KiCad unchanged; the import names it. Schematics, boards and netlists also one by one.
+* **Compare and merge** (File ▸ Compare with a file…, Merge another copy…) — what changed between two
+  versions, in words and in the drawing, on every sheet and layout. When two people changed a copy each,
+  you choose only where both changed the same thing.
+* **Versions and GitHub** (File ▸ Versions and GitHub…, desktop app) — keep versions of a project in a
+  git repository, go back to any of them, work on branches, get what others did and push your own.
+  Nothing is sent before you press Push. Needs the program `git`.
 * **Bill of materials** — CSV, generic or in JLCPCB's assembly format.
 * **Board editor** (the Board tab, `F2`) — the board is made from the schematic and follows it:
   * **Update from schematic** adds new components, removes the ones that are gone and follows
@@ -119,7 +125,7 @@ way there, in work packages.
 * **For outside agents** — a Model Context Protocol server with the same tools, for the one project
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | annotate | find | plot | board | config |
-  drc | place | route | autoboard | sim | fmeda | fab | step | import-kicad | export-kicad |
+  diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
 
 ## Run it

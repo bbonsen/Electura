@@ -31,6 +31,7 @@ areas! {
     plot,
     board,
     config,
+    diff,
     place,
     sim,
     fmeda,
