@@ -782,6 +782,8 @@ impl Job for Placer {
             Phase::Tune(_) => self.finish_run(),
             Phase::Done => return None,
         }
+        // Whoever asks for the result once more gets this one, not a further run.
+        self.phase = Phase::Done;
         if self.best.is_none() && self.start.is_none() {
             // Stopped before anything was done.
             return None;
