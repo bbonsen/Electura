@@ -17,6 +17,7 @@ pub mod export;
 pub mod find;
 pub mod geom;
 pub mod job;
+pub mod lengths;
 pub mod libcheck;
 pub mod model;
 pub mod netlist;

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 # The desktop app needs platform WebView libraries; build it explicitly (`npm run dev`).
 default-members = ["crates/electura-core", "crates/electura-library", "crates/electura-kicad", "crates/electura-easyeda",
-    "crates/electura-footprints", "crates/electura-fab", "crates/electura-place", "crates/electura-autoroute",
+    "crates/electura-footprints", "crates/electura-fab", "crates/electura-place", "crates/electura-autoroute", "crates/electura-route",
     "crates/electura-sim", "crates/electura-fmeda", "crates/electura-plot", "crates/electura-api", "crates/electura-cli"]
 
 [workspace.package]
@@ -24,8 +24,13 @@ electura-place = { path = "crates/electura-place" }
 electura-sim = { path = "crates/electura-sim" }
 electura-fmeda = { path = "crates/electura-fmeda" }
 electura-autoroute = { path = "crates/electura-autoroute" }
+electura-route = { path = "crates/electura-route" }
 electura-plot = { path = "crates/electura-plot" }
 
 [profile.release]
 opt-level = "s"
 lto = true
+
+# A step of the pointer has to be done within 16 ms.
+[profile.release.package.electura-route]
+opt-level = 3

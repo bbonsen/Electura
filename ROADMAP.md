@@ -49,7 +49,7 @@ Each stage ends with something a user can do from start to finish.
 | **2 Let Electura do the work** | have the board placed and routed, keep what they lock, keep several configurations of one design, and ask the assistant | `A2` `A4` `C1` `C2` `D1` `D2` |
 | **3 Know that it works** | see voltage drop and heat, make an FMEDA for a safety application, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `S3` `C3` `D3` |
 | **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
-| **5 Release 1.0** | install a signed app that updates itself | `R1` |
+| **5 Release 1.0** | rely on what was tried by hand on a real board, and install a signed app that updates itself | `T1` `R1` |
 
 Stages set the priority, not the order of work: packages of later stages can start as soon as what
 they need is there.
@@ -75,7 +75,7 @@ they need is there.
                   ├── B2 KiCad, complete
                   ├── B3 part sources
                   ├── E1 GitHub
-                  └── G1 Eagle · G2 Altium                     all ──► R1 release
+                  └── G1 Eagle · G2 Altium                     all ──► T1 hands-on ──► R1 release
 ```
 
 | Wave | Can run at the same time | Starts when |
@@ -83,7 +83,7 @@ they need is there.
 | **0** | `P0`, `L1` | the footprint model is committed on `main` |
 | **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` `S3` | `P0` is merged |
 | **2** | `A2` `A3` `A4` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
-| **3** | `R1` | stage 1 at least is merged |
+| **3** | `T1`, then `R1` | stage 1 at least is merged; `R1` when `T1` is done |
 
 **How many at once.** Thirteen packages can run in wave 1; every result has to be reviewed and merged,
 so three or four at a time is a sensible number. Suggested order:
@@ -414,7 +414,27 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
   or someone who has them, to confirm formulas and limits; if possible one finished FMEDA to compare
   with.
 
-### R1 · Release — size M · needs stage 1
+### T1 · Hands-on round — size M · needs stage 1
+
+Tests show that the parts work; this shows that a person can make a board with them.
+
+* **Owns** no code of its own. A small fault is fixed in the package it belongs to; a larger one goes on
+  the roadmap.
+* **Does**, in the desktop app and by hand:
+  * One real board from an empty project to fabrication files: schematic, own part, placement, routing,
+    zones, checks, configurations, 3D view, parts list. Every place where one gets stuck is written down.
+  * Its files uploaded to the viewers of JLCPCB, PCBWay and Eurocircuits, and preferably the board ordered,
+    assembled and measured, also against the calculated voltage drop.
+  * Opening, saving, exporting and the folder dialogs on macOS, Windows and Linux.
+  * The assistant with a live service and with a local model; the MCP server with a real client program.
+  * The STEP file in a mechanical CAD program; a large project, for speed.
+  * The FMEDA: formulas and limits against the text of the standards, and a finished FMEDA to compare.
+* **Done when** the board has gone through all three viewers without errors, no fault that loses work or
+  gives a wrong board is open, and section 7 says for every package what was tried and what was not.
+* **Needs from the user** a board worth making, an account at the board houses and the cost of an order, a
+  key for an AI service, entered by the user, and someone with access to ISO 26262 and IEC 61508.
+
+### R1 · Release — size M · needs `T1`
 
 * **Owns** `.github/`, `electura-app/tauri.conf.json`, `docs/`.
 * **Builds** installers for three systems, updates, a guide for users, example projects, a contributor's
@@ -433,6 +453,7 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | Which part services besides LCSC come first | `B3` |
 | Whether a configuration may also change a component's value or part number (now: no) | `A4` |
 | Which safety standard comes first, ISO 26262 or IEC 61508, and whether others follow, such as ISO 13849 for machines | `S3` |
+| Which board the hands-on round makes, and whether it is ordered | `T1` |
 | Signing accounts for macOS and Windows | `R1` |
 
 ---
@@ -454,4 +475,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `S3` Functional safety: FMEDA | done; formulas and limits compared with public descriptions only, not with the text of the standards; no published example with numbers was found for IEC 61508, so that part is worked out by hand in the tests | `main` |
 | `A4` Board configurations | done, on `main`; not yet used in the desktop app | `claude/a4-configurations-c1e624` |
 | `A3` 3D view | done, on `main`; not yet tried in the desktop app, nor the STEP file in a mechanical program (KiCad reads it) | `claude/a3-view3d-b1ad08` |
+| `A2` Interactive routing | done, on `main`; not yet tried in the desktop app | `claude/a2-routing-2a738a` |
 | all others | open | – |

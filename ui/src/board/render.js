@@ -197,8 +197,9 @@ function trackPath(ctx, pts) {
 // ---- the board -----------------------------------------------------------------------------------
 
 /**
- * Paint the board. `overlay` = { draft, band, ghost, cursor } from the editor: the track being
- * routed, the selection rectangle, a shape being drawn, the snapped cursor.
+ * Paint the board. `overlay` = { tracks, vias, band, ghost, cursor } from the editor: the tracks and
+ * vias as they would be while something is routed, the selection rectangle, a shape being drawn, the
+ * snapped cursor.
  */
 export function renderBoard(canvas, overlay = {}) {
   const dpr = window.devicePixelRatio || 1;
@@ -241,6 +242,7 @@ export function renderBoard(canvas, overlay = {}) {
   if (!b) return;
 
   const pads = M.placedPads();
+  const tracks = overlay.tracks || b.tracks || [], vias = overlay.vias || b.vias || [];
   const active = state.pcb.layer;
   const bottom = M.bottomLayer(b);
   const hi = state.pcb.highlightNet;
@@ -296,7 +298,7 @@ export function renderBoard(canvas, overlay = {}) {
       ctx.fill(pourPath(poured), 'evenodd');
     }
     ctx.globalAlpha = layer === active ? 1 : 0.5;
-    for (const t of b.tracks || []) {
+    for (const t of tracks) {
       if (t.layer !== layer || t.pts.length < 2) continue;
       trackPath(ctx, t.pts);
       ctx.strokeStyle = color;
@@ -316,7 +318,7 @@ export function renderBoard(canvas, overlay = {}) {
     if (p.kind === 'through') drawPadShape(ctx, p, colors.pad);
     drawHole(ctx, p);
   }
-  for (const via of b.vias || []) {
+  for (const via of vias) {
     if (copperHidden(Math.min(via.from, via.to), Math.max(via.from, via.to))) continue;
     ctx.beginPath();
     ctx.arc(via.x, via.y, via.diameter / 2, 0, Math.PI * 2);
@@ -331,7 +333,7 @@ export function renderBoard(canvas, overlay = {}) {
   // The highlighted net, brightened.
   if (hi) {
     ctx.globalAlpha = 0.85;
-    for (const t of b.tracks || []) {
+    for (const t of tracks) {
       if (t.net !== hi || hidden('cu' + t.layer)) continue;
       trackPath(ctx, t.pts);
       ctx.strokeStyle = colors.highlight;
@@ -339,7 +341,7 @@ export function renderBoard(canvas, overlay = {}) {
       ctx.stroke();
     }
     for (const p of pads) if (p.net === hi && p.kind !== 'npth' && !copperHidden(p.first, p.last)) drawPadShape(ctx, p, colors.highlight);
-    for (const via of b.vias || []) {
+    for (const via of vias) {
       if (via.net !== hi) continue;
       ctx.beginPath();
       ctx.arc(via.x, via.y, via.diameter / 2, 0, Math.PI * 2);
@@ -482,7 +484,7 @@ export function renderBoard(canvas, overlay = {}) {
         ctx.strokeRect(f[0] - 2 * px, f[1] - 2 * px, f[2] - f[0] + 4 * px, f[3] - f[1] + 4 * px);
       });
     } else if (key.startsWith('t:')) {
-      const t = b.tracks.find((x) => x.id === id);
+      const t = tracks.find((x) => x.id === id);
       if (!t) continue;
       trackPath(ctx, t.pts);
       ctx.save();
@@ -491,7 +493,7 @@ export function renderBoard(canvas, overlay = {}) {
       ctx.stroke();
       ctx.restore();
     } else if (key.startsWith('v:')) {
-      const via = b.vias.find((x) => x.id === id);
+      const via = vias.find((x) => x.id === id);
       if (!via) continue;
       ctx.beginPath();
       ctx.arc(via.x, via.y, via.diameter / 2 + 2 * px, 0, Math.PI * 2);
@@ -523,28 +525,6 @@ export function renderBoard(canvas, overlay = {}) {
   }
 
   // What the active tool is drawing.
-  if (overlay.draft) {
-    const d = overlay.draft;
-    const color = layerColor(d.layer, b);
-    if (d.pts.length > 1) {
-      trackPath(ctx, d.pts);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = d.width;
-      ctx.stroke();
-    }
-    if (d.preview?.length > 1) {
-      ctx.globalAlpha = 0.7;
-      trackPath(ctx, d.preview);
-      ctx.strokeStyle = d.blocked ? colors.error : color;
-      ctx.lineWidth = d.width;
-      ctx.stroke();
-      // The clearance the rules ask for, as a faint halo.
-      ctx.globalAlpha = 0.13;
-      ctx.lineWidth = d.width + 2 * d.clearance;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-  }
   if (overlay.place) {
     // A component that hangs on the pointer until it is put down.
     const { comp, fp } = overlay.place;

@@ -73,7 +73,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Board made from the schematic, and kept in step with it | ✓ | |
 | Placement by hand on both sides; **locking** of components, tracks and vias | ✓ | |
 | 45° routing with vias, 2, 4 or 6 copper layers, net classes | ✓ | |
-| Routing that pushes other tracks aside; differential pairs; length matching | ○ | `A2` |
+| Routing that pushes other tracks aside; differential pairs; length matching | ✓ | `A2` |
 | Copper zones poured around other nets, with thermal reliefs and priorities | ✓ | `A1` |
 | Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ✓ | `A1` |
 | Text and drawings on the silkscreen (text is upright; it cannot be turned yet) | ◐ | `A1` |
@@ -217,7 +217,7 @@ Electura/
 │   ├── electura-eagle/       Eagle                                            planned  G1
 │   ├── electura-altium/      Altium                                           planned  G2
 │   ├── electura-parts/       Digi-Key, Mouser, Octopart: requests and replies  planned  B3
-│   ├── electura-route/       interactive routing: push aside, pairs, lengths  planned  A2
+│   ├── electura-route/       interactive routing: push aside, pairs, lengths
 │   ├── electura-place/       automatic placement
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
@@ -466,6 +466,7 @@ over it and never lose the place you were at.
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
 | `board/` | the board: model, drawing, editor, panels, footprint chooser |
+| `board/route/` | tools for tracks, pairs and meanders, dragging tracks, the panel Lengths |
 | `features/configurations/` | configuration picker and table, layouts |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
@@ -496,9 +497,25 @@ edit pours only the zones it reaches, and undo pours nothing. The rules follow K
 and gives a proposal, which changes the schematic and the board together. A component that is only on
 the board keeps its name.
 
-**Interactive routing** (`electura-route`, `A2`). Works on the shapes near the cursor only. A new
-segment pushes unlocked tracks and vias away by the clearance of their classes, and gives up
-visibly when something locked is in the way.
+**Interactive routing** (`electura-route`, `A2`). A session holds the board as it was when it began
+(`route.begin`), and every `route.step` says what the board would be like with the pointer at that
+point: always worked out anew from what was placed last, so going back with the pointer brings back
+what was pushed. First what is in the way is pushed by the clearance of its class, the neighbours of
+that in turn; a track or via that cannot give way counts as fixed in the next try; then everything is
+gone around; and if that fails too, the step is blocked and names what is in the way. Shapes near the
+pointer are found in a grid, each result is checked against the same rules as `board.drc`, and a cap
+on the work keeps a step short on any board. What is locked, and what a pad or a locked track holds,
+does not move. A pair is led as one wide track along its middle, and each track leaves it for its own
+pad or via at the ends. A track is made longer by meanders where there is room, without pushing.
+The project changes once, when a track is finished (`route.finish`), which is one undo step.
+`route.run` does a whole drawing in one command, for scripts and the assistant, and `route.lengths`
+tells how long nets are, vias included. A pushed track keeps `auto`; a dragged or lengthened one
+loses it.
+
+What the rules say about it: between the two nets of a pair the gap of the pair counts where it is
+less than the clearance, and nets that are to be equally long give the warning `length` once they are
+routed completely. Not done: lengthening both tracks of a pair together, and keeping a zone in one
+piece. A track may cut one, and what was connected through it then shows as open.
 
 **Placement** (`electura-place`). Groups parts by how strongly they are connected and by sheet for a
 first arrangement, then improves it by simulated annealing: overlaps are allowed at a rising cost,
@@ -527,7 +544,7 @@ laid once more where that is shorter. A track goes back when `board.drc` finds a
 What stays open is searched once more through everything, which gives the list of what is in the way.
 The best state so far is kept, so stopping never loses work, and the result does not depend on the
 size of the steps. Nets whose new tracks need each other are one change in the proposal. Pairs and
-length rules (`A2`) are not looked at.
+length rules (`A2`) are not looked at: route those by hand first, and it leaves them alone.
 
 **Fabrication** (`electura-fab`, `F1`). One plotter turns the board into layers of flashes, lines
 and areas; writers turn those into Gerber X2, Excellon and IPC-D-356. A preset is data, one file per

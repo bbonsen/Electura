@@ -865,6 +865,7 @@ dependencies = [
  "electura-library",
  "electura-place",
  "electura-plot",
+ "electura-route",
  "electura-sim",
  "serde",
  "serde_json",
@@ -990,6 +991,18 @@ name = "electura-plot"
 version = "0.1.0"
 dependencies = [
  "electura-core",
+ "electura-library",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "electura-route"
+version = "0.1.0"
+dependencies = [
+ "electura-autoroute",
+ "electura-core",
+ "electura-footprints",
  "electura-library",
  "serde",
  "serde_json",
