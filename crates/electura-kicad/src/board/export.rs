@@ -2,8 +2,9 @@
 //!
 //! Written: the copper layers with their names and thicknesses, the nets that appear on the
 //! board, every component as a footprint with its pads and drawings, tracks as segments, vias,
-//! zone outlines (KiCad fills them: press B, or `kicad-cli pcb drc --refill-zones`) and the board
-//! outline on `Edge.Cuts`.
+//! zone outlines with their clearance, priority and thermal bridges (KiCad fills them: press B, or
+//! `kicad-cli pcb drc --refill-zones`), keep-out areas, text and drawings on the board, and the
+//! board outline and its cut-outs on `Edge.Cuts`.
 //!
 //! Not written: the design rules and net classes (KiCad keeps them in the `.kicad_pro` project
 //! file, not in the board) and texts in footprint drawings.
@@ -12,11 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{copper_layer_name, default_layer_name, r6};
 use crate::util::{atom, node, norm_deg, num, nums, string, uuid_from, yes_no};
-use electura_core::board::{footprint_box, pad_nets, rotate, rules_for, Shape};
+use electura_core::board::{footprint_box, pad_nets, rotate, Shape};
 use electura_core::geom::{centroid, convex_pieces, margin_inside, signed_area2};
 use electura_core::netlist::netlist;
+use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
-use electura_core::{Board, BoardComponent, BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Project};
+use electura_core::{Board, BoardComponent, BoardSide, Drawing, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Project};
 
 /// The project's board as a KiCad `.kicad_pcb` file (format version 20240108, KiCad 8).
 ///
@@ -56,17 +58,17 @@ pub fn export_board(project: &Project) -> Result<String, String> {
         items.push(ctx.footprint_node(comp, values.get(comp.reference.as_str()).copied()));
     }
 
+    let edge = |ring: &[[f64; 2]], id: &str| {
+        node("gr_poly", vec![points(ring), stroke(0.05), node("fill", vec![atom("none")]), node("layer", vec![string("Edge.Cuts")]), ctx.uuid(id)])
+    };
     if board.outline.len() >= 3 {
-        items.push(node(
-            "gr_poly",
-            vec![
-                points(&board.outline),
-                stroke(0.05),
-                node("fill", vec![atom("none")]),
-                node("layer", vec![string("Edge.Cuts")]),
-                ctx.uuid("outline"),
-            ],
-        ));
+        items.push(edge(&board.outline, "outline"));
+    }
+    for (i, cut) in board.cutouts.iter().enumerate().filter(|(_, c)| c.len() >= 3) {
+        items.push(edge(cut, &format!("cutout|{i}")));
+    }
+    for d in &board.drawings {
+        items.extend(ctx.drawing_nodes(d));
     }
 
     for (ti, track) in board.tracks.iter().enumerate() {
@@ -113,21 +115,56 @@ pub fn export_board(project: &Project) -> Result<String, String> {
             continue;
         }
         let layer = ctx.copper(zone.layer, &format!("zone {}", label(&zone.id, zi)))?;
-        let clearance = rules_for(&board.rules, &zone.net).clearance;
+        let thermal = zone.thermal.unwrap_or(pour::THERMAL);
+        let mut connect = vec![nums("clearance", &[r6(pour::zone_clearance(&board.rules, zone))])];
+        if thermal.gap <= 0.0 {
+            connect.insert(0, atom("yes"));
+        } else if thermal.bridge <= 0.0 {
+            connect.insert(0, atom("no"));
+        }
+        // With solid or no connections the numbers mean nothing, but KiCad wants valid ones.
+        let or = |v: f64, usual: f64| if v > 0.0 { r6(v) } else { usual };
+        let mut zone_items = vec![ctx.net_code(&zone.net), node("net_name", vec![string(&zone.net)])];
+        if zone.locked {
+            zone_items.push(yes_no("locked", true));
+        }
+        zone_items.push(node("layer", vec![string(&layer)]));
+        zone_items.push(ctx.uuid(&format!("zone|{zi}|{}", zone.id)));
+        zone_items.push(node("hatch", vec![atom("edge"), num(0.5)]));
+        if zone.priority > 0 {
+            zone_items.push(nums("priority", &[zone.priority as f64]));
+        }
+        zone_items.push(node("connect_pads", connect));
+        zone_items.push(nums("min_thickness", &[r6(pour::min_width(&board.rules))]));
+        zone_items.push(yes_no("filled_areas_thickness", false));
+        // No `yes` after `fill`: the zone is not filled yet.
+        zone_items.push(node(
+            "fill",
+            vec![nums("thermal_gap", &[or(thermal.gap, pour::THERMAL.gap)]), nums("thermal_bridge_width", &[or(thermal.bridge, pour::THERMAL.bridge)])],
+        ));
+        zone_items.push(node("polygon", vec![points(&zone.outline)]));
+        items.push(node("zone", zone_items));
+    }
+
+    for (ki, k) in board.keepouts.iter().enumerate().filter(|(_, k)| k.outline.len() >= 3) {
+        let what = format!("keep-out area {}", label(&k.id, ki));
+        let on: Vec<usize> = if k.layers.is_empty() { (0..layers).collect() } else { k.layers.clone() };
+        let on = on.into_iter().map(|l| Ok(string(&ctx.copper(l, &what)?))).collect::<Result<Vec<_>, String>>()?;
+        let rule = |tag: &str, banned: bool| node(tag, vec![atom(if banned { "not_allowed" } else { "allowed" })]);
         items.push(node(
             "zone",
             vec![
-                ctx.net_code(&zone.net),
-                node("net_name", vec![string(&zone.net)]),
-                node("layer", vec![string(&layer)]),
-                ctx.uuid(&format!("zone|{zi}|{}", zone.id)),
+                nums("net", &[0.0]),
+                node("net_name", vec![string("")]),
+                node("layers", on),
+                ctx.uuid(&format!("keepout|{ki}|{}", k.id)),
                 node("hatch", vec![atom("edge"), num(0.5)]),
-                node("connect_pads", vec![nums("clearance", &[r6(clearance)])]),
-                nums("min_thickness", &[r6(board.rules.min_track_width.max(0.1))]),
+                node("connect_pads", vec![nums("clearance", &[0.0])]),
+                nums("min_thickness", &[0.25]),
                 yes_no("filled_areas_thickness", false),
-                // No `yes` after `fill`: the zone is not filled yet.
+                node("keepout", vec![rule("tracks", k.tracks), rule("vias", k.vias), rule("pads", false), rule("copperpour", k.copper), rule("footprints", k.components)]),
                 node("fill", vec![nums("thermal_gap", &[0.5]), nums("thermal_bridge_width", &[0.5])]),
-                node("polygon", vec![points(&zone.outline)]),
+                node("polygon", vec![points(&k.outline)]),
             ],
         ));
     }
@@ -328,6 +365,55 @@ impl Ctx<'_> {
         node("stackup", items)
     }
 
+    /// A drawing of the board itself. KiCad has the same shapes as in a footprint under other names.
+    fn drawing_nodes(&self, d: &Drawing) -> Vec<Sexpr> {
+        let (kind, back) = match d.layer.as_str() {
+            "silk-top" => ("silk", false),
+            "silk-bottom" => ("silk", true),
+            other => (other, false),
+        };
+        let id = |part: usize| self.uuid(&format!("drawing|{}|{part}", d.id));
+        if let Graphic::Text { x, y, text, size, anchor, .. } = &d.shape {
+            let layer = match (kind, back) {
+                ("silk", false) => "F.SilkS",
+                ("silk", true) => "B.SilkS",
+                ("fab", _) => "F.Fab",
+                _ => return Vec::new(),
+            };
+            let mut effects = vec![node("font", vec![nums("size", &[r6(*size), r6(*size)]), nums("thickness", &[r6(d.line_width())])])];
+            // Text on the back is mirrored about its anchor.
+            let mut justify = match anchor.as_str() {
+                "start" => vec![atom("left")],
+                "end" => vec![atom("right")],
+                _ => Vec::new(),
+            };
+            if back {
+                justify.push(atom("mirror"));
+            }
+            if !justify.is_empty() {
+                effects.push(node("justify", justify));
+            }
+            return vec![node("gr_text", vec![string(text), nums("at", &[r6(*x), r6(*y)]), node("layer", vec![string(layer)]), id(0), node("effects", effects)])];
+        }
+        // On the board itself nothing is flipped: only the layer is the one of the back.
+        let g = FootprintGraphic { layer: kind.to_string(), width: Some(d.line_width()), shape: d.shape.clone() };
+        let place = Placement { back: false, angle: 0.0 };
+        let rename = |s: Sexpr| match s {
+            Sexpr::List(items) => Sexpr::List(
+                items
+                    .into_iter()
+                    .map(|i| match i {
+                        Sexpr::Atom(a) if a.starts_with("fp_") => Sexpr::Atom(a.replacen("fp_", "gr_", 1)),
+                        Sexpr::List(l) if back && l.first() == Some(&atom("layer")) => node("layer", vec![string("B.SilkS")]),
+                        other => other,
+                    })
+                    .collect(),
+            ),
+            other => other,
+        };
+        graphic_nodes(&g, &place, id).into_iter().map(rename).collect()
+    }
+
     fn footprint_node(&self, comp: &BoardComponent, part: Option<&electura_core::netlist::Component>) -> Sexpr {
         let empty = Footprint::default();
         let fp = self.project.footprints.get(&comp.footprint).unwrap_or(&empty);
@@ -367,6 +453,9 @@ impl Ctx<'_> {
             attr.push(atom("through_hole"));
         } else if fp.pads.iter().any(|p| p.kind == PadKind::Smd) {
             attr.push(atom("smd"));
+        }
+        if comp.free {
+            attr.extend(["board_only", "exclude_from_pos_files", "exclude_from_bom"].map(atom));
         }
         if part.is_some_and(|p| p.dnp) {
             attr.push(atom("dnp"));

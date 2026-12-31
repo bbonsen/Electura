@@ -3,10 +3,10 @@
 mod common;
 
 use common::board_fixture::{asym3, board_difference, odd, routed_project, PLACEMENTS};
-use electura_core::board::{pad_nets, placed_pads};
+use electura_core::board::{pad_nets, placed_pads, sync};
 use electura_core::netlist::netlist;
 use electura_core::sexpr;
-use electura_core::{Block, Board, BoardComponent, BoardSide, Part, Pin, Project, Sheet, Symbol};
+use electura_core::{Block, Board, BoardComponent, BoardSide, Footprint, Keepout, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Thermal, Zone};
 use electura_kicad::{export_board, export_schematic, import_board};
 
 const TOL: f64 = 1e-4;
@@ -122,6 +122,40 @@ fn footprints_that_differ_get_their_own_id() {
     assert_eq!(other.footprints.len(), project.footprints.len() + 1);
 }
 
+/// Areas, zone settings and a mounting hole; text and lines are not read back yet.
+#[test]
+fn areas_zone_settings_and_holes_round_trip() {
+    let mut project = routed_project("Areas", &[asym3()], 2);
+    let square = |x: f64, y: f64, a: f64| vec![[x, y], [x + a, y], [x + a, y + a], [x, y + a]];
+    let hole = Pad { number: String::new(), kind: PadKind::Npth, shape: PadShape::Round, w: 3.2, h: 3.2, drill: Some(3.2), ..project.footprints.values().next().unwrap().pads[0].clone() };
+    project.footprints.insert("Demo:HOLE".into(), Footprint { id: "Demo:HOLE".into(), name: "HOLE".into(), pads: vec![hole], ..Default::default() });
+    let (x, y) = { let b = project.board.as_ref().unwrap(); (b.outline.iter().map(|p| p[0]).fold(f64::MAX, f64::min), b.outline.iter().map(|p| p[1]).fold(f64::MAX, f64::min)) };
+    let net = netlist(&project).nets[0].name.clone();
+    let board = project.board.as_mut().unwrap();
+    board.components.push(BoardComponent { reference: "H1".into(), footprint: "Demo:HOLE".into(), x: x + 4.0, y: y + 4.0, free: true, locked: true, ..Default::default() });
+    board.cutouts = vec![square(x + 6.0, y + 6.0, 2.0), square(x + 1.0, y + 1.0, 1.0)];
+    board.keepouts = vec![
+        Keepout { id: "k1".into(), outline: square(x + 1.0, y + 8.0, 2.0), copper: true, vias: true, ..Default::default() },
+        Keepout { id: "k2".into(), outline: square(x + 1.0, y + 12.0, 2.0), layers: vec![1], tracks: true, components: true, ..Default::default() },
+    ];
+    let zone = Zone { net, outline: square(x, y, 20.0), ..Default::default() };
+    board.zones = vec![
+        Zone { id: "z1".into(), clearance: Some(0.35), priority: 3, locked: true, ..zone.clone() },
+        Zone { id: "z2".into(), layer: 1, thermal: Some(Thermal { gap: 0.3, bridge: 0.4 }), ..zone.clone() },
+        Zone { id: "z3".into(), thermal: Some(Thermal { gap: 0.0, bridge: 0.0 }), ..zone.clone() },
+        Zone { id: "z4".into(), layer: 1, thermal: Some(Thermal { gap: 0.6, bridge: 0.0 }), ..zone },
+    ];
+    let (back, notes) = round_trip(&project, true);
+    let (was, is) = (project.board.as_ref().unwrap(), back.board.as_ref().unwrap());
+    assert_eq!((&is.zones, &is.cutouts, &is.keepouts), (&was.zones, &was.cutouts, &was.keepouts));
+    assert_eq!(is.components.iter().find(|c| c.reference == "H1"), was.components.last());
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    // So updating from the schematic leaves it where it is.
+    let mut synced = back;
+    sync(&mut synced, &|_| None);
+    assert!(synced.board.unwrap().components.iter().any(|c| c.reference == "H1"));
+}
+
 /// A board as KiCad 10 writes it: nets by name and no net table, new layer numbers, the outline
 /// as lines and an arc, and things Electura does not have.
 const KICAD10: &str = r#"(kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0")
@@ -206,18 +240,20 @@ fn imports_a_board_in_the_kicad_10_form() {
     assert_eq!((xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max)), (0.0, 20.0));
     assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (0.0, 10.0));
     assert!(board.outline.len() > 10 && !board.outline.contains(&[0.0, 0.0]));
+    assert_eq!(board.cutouts.len(), 1);
+    assert!(board.cutouts[0].iter().all(|p| ((p[0] - 10.0).hypot(p[1] - 5.0) - 1.0).abs() < 1e-5));
+    let k = &board.keepouts[0];
+    assert_eq!((k.layers.as_slice(), k.tracks, k.vias, k.copper, k.components), (&[0][..], true, false, false, false));
 
     let expect = [
         "1 footprints had no reference of their own or shared one; they were renamed: TP2_2.",
         "1 components on the board are not in the schematic, so their pads have no net: TP2_2.",
         "1 curved track segments were approximated by short straight segments.",
         "Curves on the Edge.Cuts layer were approximated by short straight segments.",
-        "1 further closed shapes on the Edge.Cuts layer (cut-outs or other boards) were not imported; the largest one is the board outline.",
         "1 lines on the Edge.Cuts layer do not form a closed shape and were not imported.",
         "Not imported: 1 dimensions.",
         "Not imported: 1 drawings on copper layers.",
         "Not imported: 1 drawings on other layers (silkscreen, comments and the like).",
-        "Not imported: 1 keep-out areas.",
         "Not imported: 1 teardrops.",
         "Not imported: 1 texts.",
         "1 nets have copper on the board but no pad the schematic knows; their tracks, vias and zones keep the KiCad net name: Net-(X1-Pad1).",

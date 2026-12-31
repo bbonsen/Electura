@@ -2,11 +2,14 @@
 //!
 //! Read: the copper layers (names, thicknesses, board thickness), every footprint as a board
 //! component plus a project footprint, track segments (chained into tracks), track arcs (as
-//! short segments), vias, copper zones (their outlines) and the `Edge.Cuts` outline.
+//! short segments), vias, copper zones (outline, clearance, priority, thermal bridges), keep-out
+//! areas, and the outline on `Edge.Cuts` with the cut-outs in it. Footprints that are not in the
+//! schematic and have no net (mounting holes, logos) or that KiCad marks as only on the board are
+//! [`BoardComponent::free`], so that updating from the schematic keeps them.
 //!
 //! Not read, each reported in a note: texts, dimensions, images, drawings on other layers,
-//! drawings on copper, keep-out areas, teardrops, and cut-outs inside the board outline. Design
-//! rules are not in a board file at all (KiCad keeps them in the `.kicad_pro`).
+//! drawings on copper and teardrops. Design rules are not in a board file at all (KiCad keeps
+//! them in the `.kicad_pro`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -14,9 +17,13 @@ use super::{arc_points, default_layer_name, r6};
 use crate::footprint::{convert, Frame};
 use crate::util::norm_deg;
 use electura_core::board::pad_nets;
+use electura_core::geom::point_in_polygon;
 use electura_core::netlist::netlist;
+use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
-use electura_core::{Board, BoardComponent, BoardSide, CopperLayer, Footprint, FootprintGraphic, Graphic, Pad, PadShape, Project, Stackup, Track, Via, Zone};
+use electura_core::{
+    Board, BoardComponent, BoardSide, CopperLayer, Footprint, FootprintGraphic, Graphic, Keepout, Pad, PadShape, Project, Stackup, Thermal, Track, Via, Zone,
+};
 
 /// Read a `.kicad_pcb` into `project.board` (replacing it) and add its footprints to
 /// `project.footprints`.
@@ -46,6 +53,8 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
         board.name = old.name.clone();
         board.omitted = old.omitted.clone();
     }
+
+    let known: BTreeSet<&str> = schematic.components.iter().map(|c| c.reference.as_str()).collect();
 
     // --- Footprints -----------------------------------------------------------------------------
     let mut refs: BTreeSet<String> = BTreeSet::new();
@@ -77,13 +86,16 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
         let fp = convert(item, base_id.clone(), short, &Frame { angle, back, round: r6 });
         let id = intern_footprint(&mut project.footprints, fp, &base_id, &mut variants);
 
+        let mut wired = false;
         for pad in item.children("pad") {
             let net = net_names.of(pad);
             if !net.is_empty() {
+                wired = true;
                 pad_refs.push((net, reference.clone(), pad.arg_text(0).unwrap_or("").to_string()));
             }
         }
         let source = old.as_ref().and_then(|b| b.components.iter().find(|c| c.reference == reference)).map(|c| c.source.clone()).unwrap_or_default();
+        let on_board_only = !known.contains(reference.as_str()) && (!wired || item.child("attr").is_some_and(|a| a.has_flag("board_only")));
         board.components.push(BoardComponent {
             reference,
             footprint: id,
@@ -94,7 +106,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             side: if back { BoardSide::Bottom } else { BoardSide::Top },
             locked: is_locked(item),
             source,
-            ..Default::default()
+            free: on_board_only,
         });
     }
     if !renamed.is_empty() {
@@ -111,8 +123,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             list(variants.iter().map(String::as_str))
         ));
     }
-    let known: BTreeSet<&str> = schematic.components.iter().map(|c| c.reference.as_str()).collect();
-    let strangers: Vec<&str> = board.components.iter().map(|c| c.reference.as_str()).filter(|r| !known.contains(r)).collect();
+    let strangers: Vec<&str> = board.components.iter().filter(|c| !c.free).map(|c| c.reference.as_str()).filter(|r| !known.contains(r)).collect();
     if !strangers.is_empty() {
         notes.push(format!(
             "{} components on the board are not in the schematic, so their pads have no net: {}.",
@@ -169,8 +180,25 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                 });
             }
             Some("zone") => {
-                if item.child("keepout").is_some() {
-                    *skipped.entry("keep-out areas").or_default() += 1;
+                if let Some(rules) = item.child("keepout") {
+                    let on = layers.all_of(item);
+                    if on.is_empty() {
+                        *skipped.entry("keep-out areas on layers that are not copper layers of the board").or_default() += 1;
+                        continue;
+                    }
+                    let no = |what: &str| rules.child_text(what) == Some("not_allowed");
+                    for outline in item.children("polygon").filter_map(|p| p.child("pts")).map(polygon_points).filter(|o| o.len() >= 3) {
+                        board.keepouts.push(Keepout {
+                            id: format!("k{}", board.keepouts.len() + 1),
+                            // None listed means every layer.
+                            layers: if on.len() == layers.names.len() { Vec::new() } else { on.clone() },
+                            outline,
+                            tracks: no("tracks"),
+                            vias: no("vias"),
+                            copper: no("copperpour"),
+                            components: no("footprints"),
+                        });
+                    }
                     continue;
                 }
                 if item.child("attr").is_some_and(|a| a.child("teardrop").is_some()) {
@@ -188,13 +216,31 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                 };
                 let kicad_net = if kicad_net.is_empty() { item.child_text("net_name").unwrap_or("").to_string() } else { kicad_net };
                 let net = nets.name(&kicad_net);
+                let how = item.child("connect_pads");
+                let usual = pour::zone_clearance(&board.rules, &Zone { net: net.clone(), ..Default::default() });
+                let gap = |tag: &str, usual: f64| item.child("fill").and_then(|f| f.child_f64(tag)).map_or(usual, r6);
+                let bridges = Thermal { gap: gap("thermal_gap", pour::THERMAL.gap), bridge: gap("thermal_bridge_width", pour::THERMAL.bridge) };
+                let thermal = match how {
+                    Some(h) if h.has_flag("yes") => Thermal { gap: 0.0, bridge: 0.0 },
+                    Some(h) if h.has_flag("no") => Thermal { bridge: 0.0, ..bridges },
+                    _ => bridges,
+                };
+                let zone = Zone {
+                    net,
+                    // 0 leaves it to the net class, as not giving it does here.
+                    clearance: how.and_then(|h| h.child_f64("clearance")).map(r6).filter(|c| *c > 0.0 && (c - usual).abs() > 1e-9),
+                    priority: item.child_f64("priority").unwrap_or(0.0).max(0.0) as u32,
+                    thermal: Some(thermal).filter(|t| *t != pour::THERMAL),
+                    locked: is_locked(item),
+                    ..Default::default()
+                };
                 for polygon in item.children("polygon") {
                     let outline = polygon.child("pts").map(polygon_points).unwrap_or_default();
                     if outline.len() < 3 {
                         continue;
                     }
                     for layer in &on {
-                        board.zones.push(Zone { id: format!("z{}", board.zones.len() + 1), net: net.clone(), layer: *layer, outline: outline.clone(), ..Default::default() });
+                        board.zones.push(Zone { id: format!("z{}", board.zones.len() + 1), layer: *layer, outline: outline.clone(), ..zone.clone() });
                     }
                 }
             }
@@ -229,19 +275,22 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     // --- Outline --------------------------------------------------------------------------------
     let (mut loops, open) = close_loops(outline_paths);
     loops.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
-    let mut loops = loops.into_iter();
+    let mut loops = loops.into_iter().map(|l| l.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect::<Vec<_>>());
+    let mut rest = 0;
     match loops.next() {
         Some(outline) => {
-            board.outline = outline.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect();
+            board.outline = outline;
+            let (inside, outside): (Vec<_>, Vec<_>) = loops.partition(|l| l.iter().all(|p| point_in_polygon(*p, &board.outline)));
+            board.cutouts = inside;
+            rest = outside.len();
             if curved_outline {
                 notes.push("Curves on the Edge.Cuts layer were approximated by short straight segments.".to_string());
             }
         }
         None => notes.push("The board has no closed outline on the Edge.Cuts layer.".to_string()),
     }
-    let rest = loops.count();
     if rest > 0 {
-        notes.push(format!("{rest} further closed shapes on the Edge.Cuts layer (cut-outs or other boards) were not imported; the largest one is the board outline."));
+        notes.push(format!("{rest} closed shapes on the Edge.Cuts layer lie outside the board outline (other boards) and were not imported; the largest shape is the outline."));
     }
     if open > 0 {
         notes.push(format!("{open} lines on the Edge.Cuts layer do not form a closed shape and were not imported."));
