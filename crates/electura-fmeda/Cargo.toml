@@ -1,0 +1,15 @@
+[package]
+name = "electura-fmeda"
+description = "Failure modes, effects and diagnostic analysis of an Electura design"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true
+electura-fab.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+electura-library.workspace = true

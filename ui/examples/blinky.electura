@@ -13,6 +13,559 @@
   },
   "name": "Blinky",
   "root": "main",
+  "safety": {
+    "goals": [
+      {
+        "architecture": "1oo1",
+        "beta": 10.0,
+        "betaDetected": 5.0,
+        "element": "B",
+        "id": "light",
+        "name": "At least one light blinks",
+        "target": "B"
+      },
+      {
+        "architecture": "1oo1",
+        "beta": 10.0,
+        "betaDetected": 5.0,
+        "element": "B",
+        "id": "heat",
+        "name": "The supply cable does not overheat",
+        "target": "B"
+      }
+    ],
+    "mechanisms": [
+      {
+        "coverage": 99.0,
+        "id": "limit",
+        "latentCoverage": 100.0,
+        "name": "Current limit of the 5 V supply"
+      }
+    ],
+    "mission": {
+      "environment": "fixed",
+      "lifetime": 10000.0,
+      "proofTest": 8760.0,
+      "quality": "commercial",
+      "repair": 8.0,
+      "restoration": 8.0
+    },
+    "parts": {
+      "/blkA|p39": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Resistor_SMD:R_0603_1608Metric",
+          "value": "330"
+        },
+        "class": "resistor-film",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "contributes",
+                "note": "The other light still blinks"
+              }
+            },
+            "name": "Open",
+            "share": 59.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe"
+              }
+            },
+            "name": "Parameter change",
+            "share": 36.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "The light is too bright"
+              }
+            },
+            "name": "Short",
+            "share": 5.0
+          }
+        ],
+        "rate": 160.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Resistor, Film\""
+      },
+      "/blkA|p40": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "LED_SMD:LED_0603_1608Metric",
+          "value": "LED"
+        },
+        "class": "led",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "contributes",
+                "note": "The other light still blinks"
+              }
+            },
+            "name": "Open",
+            "share": 70.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "contributes",
+                "note": "The other light still blinks"
+              }
+            },
+            "name": "Short",
+            "share": 30.0
+          }
+        ],
+        "rate": 9.6,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Optoelectronic LED\""
+      },
+      "/blkB|p39": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Resistor_SMD:R_0603_1608Metric",
+          "value": "330"
+        },
+        "class": "resistor-film",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "contributes",
+                "note": "The other light still blinks"
+              }
+            },
+            "name": "Open",
+            "share": 59.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe"
+              }
+            },
+            "name": "Parameter change",
+            "share": 36.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "The light is too bright"
+              }
+            },
+            "name": "Short",
+            "share": 5.0
+          }
+        ],
+        "rate": 160.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Resistor, Film\""
+      },
+      "/blkB|p40": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "LED_SMD:LED_0603_1608Metric",
+          "value": "LED"
+        },
+        "class": "led",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "contributes",
+                "note": "The other light still blinks"
+              }
+            },
+            "name": "Open",
+            "share": 70.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "contributes",
+                "note": "The other light still blinks"
+              }
+            },
+            "name": "Short",
+            "share": 30.0
+          }
+        ],
+        "rate": 9.6,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Optoelectronic LED\""
+      },
+      "/|p1": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Package_DIP:DIP-8_W7.62mm",
+          "value": "NE555"
+        },
+        "class": "ic-linear-100",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "violates",
+                "mechanism": "limit",
+                "note": "In the worst case a short inside"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Improper output",
+            "share": 77.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "safe"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "No output",
+            "share": 23.0
+          }
+        ],
+        "rate": 240.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Microcircuit, Linear\""
+      },
+      "/|p2": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Resistor_SMD:R_0603_1608Metric",
+          "value": "1k"
+        },
+        "class": "resistor-film",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Open",
+            "share": 59.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "Blinks at another rate"
+              }
+            },
+            "name": "Parameter change",
+            "share": 36.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Short",
+            "share": 5.0
+          }
+        ],
+        "rate": 160.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Resistor, Film\""
+      },
+      "/|p3": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Resistor_SMD:R_0603_1608Metric",
+          "value": "47k"
+        },
+        "class": "resistor-film",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Open",
+            "share": 59.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "Blinks at another rate"
+              }
+            },
+            "name": "Parameter change",
+            "share": 36.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Short",
+            "share": 5.0
+          }
+        ],
+        "rate": 160.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Resistor, Film\""
+      },
+      "/|p4": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Capacitor_SMD:C_0805_2012Metric",
+          "value": "10u"
+        },
+        "class": "capacitor-ceramic-chip",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Short",
+            "share": 49.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "Blinks at another rate"
+              }
+            },
+            "name": "Change in value",
+            "share": 29.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Open",
+            "share": 22.0
+          }
+        ],
+        "rate": 530.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Capacitor, Ceramic\""
+      },
+      "/|p5": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Capacitor_SMD:C_0603_1608Metric",
+          "value": "10n"
+        },
+        "class": "capacitor-ceramic-chip",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "violates",
+                "note": "The threshold is at 0 V"
+              }
+            },
+            "name": "Short",
+            "share": 49.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "The rate becomes less exact"
+              }
+            },
+            "name": "Change in value",
+            "share": 29.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "unrelated"
+              },
+              "light": {
+                "kind": "safe",
+                "note": "The rate becomes less exact"
+              }
+            },
+            "name": "Open",
+            "share": 22.0
+          }
+        ],
+        "rate": 530.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Capacitor, Ceramic\""
+      },
+      "/|p6": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+          "value": "5 V in"
+        },
+        "class": "connector",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "safe"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Open",
+            "share": 61.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "safe"
+              },
+              "light": {
+                "kind": "violates"
+              }
+            },
+            "name": "Poor contact",
+            "share": 23.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "violates",
+                "mechanism": "limit"
+              },
+              "light": {
+                "kind": "violates",
+                "note": "The supply switches off"
+              }
+            },
+            "name": "Short",
+            "share": 16.0
+          }
+        ],
+        "rate": 120.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Connector/Connection\""
+      },
+      "/|p7": {
+        "basis": "handbook",
+        "checked": {
+          "footprint": "Capacitor_SMD:C_0603_1608Metric",
+          "value": "100n"
+        },
+        "class": "capacitor-ceramic-chip",
+        "modes": [
+          {
+            "effects": {
+              "heat": {
+                "kind": "violates",
+                "mechanism": "limit"
+              },
+              "light": {
+                "kind": "violates",
+                "note": "The supply switches off"
+              }
+            },
+            "name": "Short",
+            "share": 49.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "safe"
+              },
+              "light": {
+                "kind": "safe"
+              }
+            },
+            "name": "Change in value",
+            "share": 29.0
+          },
+          {
+            "effects": {
+              "heat": {
+                "kind": "safe"
+              },
+              "light": {
+                "kind": "safe"
+              }
+            },
+            "name": "Open",
+            "share": 22.0
+          }
+        ],
+        "rate": 530.0,
+        "source": "MIL-HDBK-217F Notice 2, parts count; MIL-HDBK-338B, table 7.8-1, \"Capacitor, Ceramic\""
+      }
+    },
+    "standard": "iso26262"
+  },
   "sheets": [
     {
       "blocks": [

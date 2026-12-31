@@ -137,15 +137,15 @@ IEC 61508.
 
 | Feature | State | Package |
 |---|---|---|
-| A table with every fitted component, its failure rate and its failure modes, filled in as far as the parts list allows and kept in step with the schematic | ○ | `S3` |
-| Failure rates and distributions from free handbooks, from the maker of a part, or from tables you load; every number shows where it comes from | ○ | `S3` |
-| Several safety goals or safety functions, each with its target and its own effects | ○ | `S3` |
-| Safety mechanisms with their diagnostic coverage, used by any number of failure modes | ○ | `S3` |
-| ISO 26262: failure rates per fault class, SPFM, LFM and PMHF against the ASIL | ○ | `S3` |
-| IEC 61508: λS, λDD, λDU, SFF, DC, PFH and PFDavg against the SIL, for the hardware fault tolerance you state | ○ | `S3` |
-| What weighs most: which failure modes keep the target out of reach, and what a better mechanism would change | ○ | `S3` |
-| Click from a row to the part on the sheet and the board; entries whose part has changed since are marked for review | ○ | `S3` |
-| Report as a spreadsheet and CSV, per board configuration, with all assumptions and sources | ○ | `S3` |
+| A table with every fitted component, its failure rate and its failure modes, filled in as far as the parts list allows and kept in step with the schematic | ✓ | |
+| Failure rates and distributions from free handbooks, from the maker of a part, or from tables you load; every number shows where it comes from | ✓ | |
+| Several safety goals or safety functions, each with its target and its own effects | ✓ | |
+| Safety mechanisms with their diagnostic coverage, used by any number of failure modes | ✓ | |
+| ISO 26262: failure rates per fault class, SPFM, LFM and PMHF against the ASIL | ✓ | |
+| IEC 61508: λS, λDD, λDU, SFF, DC, PFH and PFDavg against the SIL, for the hardware fault tolerance you state | ✓ | |
+| What weighs most: which failure modes keep the target out of reach, and what a better mechanism would change | ✓ | |
+| Click from a row to the part on the sheet and the board; entries whose part has changed since are marked for review | ✓ | |
+| Report as a spreadsheet and CSV, per board configuration, with all assumptions and sources | ✓ | |
 
 ### 2.11 Assistant
 
@@ -220,7 +220,7 @@ Electura/
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop and current; heat is planned (S2)
-│   ├── electura-fmeda/       failure rates, failure modes, safety metrics      planned  S3
+│   ├── electura-fmeda/       failure rates, failure modes, safety metrics, the report as a workbook
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
 │   ├── electura-wasm/        the command surface for the interface
@@ -290,7 +290,7 @@ here gives them their function.
 | `Part.props.power`, `Part.props.rth` | dissipation in watts, thermal resistance in K/W | `S2` |
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
-| `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted`; not in the model yet | `S3` |
+| `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted` | `S3` |
 | `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
 
@@ -320,13 +320,17 @@ and is computed by `board.pour`.
 ### Safety data
 
 * `goals: [{id, name, target, …}]`: a safety goal with its ASIL, or a safety function with its SIL, mode
-  of operation, element type and hardware fault tolerance.
-* `mission`: lifetime, proof test interval, repair time and the temperature profile the rates hold for.
+  of operation, element type, architecture (`1oo1`, `1oo2`, `2oo2`, `2oo3`) and common causes.
+* `mission`: lifetime, proof test interval and repair times in hours, and the environment and quality of
+  parts that the rates from the handbook are looked up for. The parts count method knows environments,
+  not a temperature profile.
 * `mechanisms: [{id, name, coverage, latentCoverage?}]`: how a failure is noticed or controlled.
-* `parts: {source: {rate, basis, modes: [{name, share, effects}], checked}}`: `rate` in FIT (failures in
-  10⁹ hours), `basis` where it comes from, and per goal what a failure mode does, which mechanism
-  covers it, and whether a person has accepted that. `checked` holds the value, part number and footprint the entry was made for, so that a
-  change to the part shows.
+* `parts: {source: {class, rate, basis, source, modes: [{name, share, effects}], checked}}`: `rate` in FIT
+  (failures in 10⁹ hours), `basis` and `source` where it comes from, and per goal what a failure mode does,
+  which mechanism covers it and which reports it, and whether a person has yet to accept that
+  (`suggested`). `kind` of an effect has no default: an effect nobody stated is an error or an open point,
+  never a safe one. `checked` holds the value, part number and footprint the entry was made for, so that
+  a change to the part shows.
 * What is calculated is not stored.
 
 ### Board conventions
@@ -550,11 +554,13 @@ nothing is known about stays empty and is a finding; it never counts as zero.
   shares of a component add up to 100 %. For ISO 26262 each is split by its coverage into single-point,
   residual, latent, detected or perceived multiple-point, and safe. From the sums over the safety-related
   components follow `SPFM = 1 − Σ(λSPF + λRF) / Σλ` and `LFM = 1 − Σλlatent / Σ(λ − λSPF − λRF)`; the
-  PMHF adds to the single-point and residual faults the pairs of faults within the lifetime. For IEC
+  PMHF is the sum of the single-point, residual and latent faults, as if a second fault always followed;
+  this is on the safe side. Below it stands an estimate that counts pairs of faults within the lifetime
+  instead, which decides nothing. For IEC
   61508 each is split into safe, dangerous detected and dangerous undetected, with `SFF = (ΣλS + ΣλDD) /
   (ΣλS + ΣλDD + ΣλDU)`; failures without any effect are left out of it. PFH and PFDavg follow for the
   stated architecture, with common causes where there is more than one channel. The report shows the
-  formula used with every result.
+  formula used with every result, and the workbook calculates by itself from the failure rates on.
 * *Where rates come from.* Only data that may be passed on is shipped: MIL-HDBK-217F for rates and
   MIL-HDBK-338B for failure modes, both marked for public release. They are from the 1990s and often far
   from today's parts, and the interface says so. Tables from standards that are sold, such as SN 29500

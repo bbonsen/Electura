@@ -82,13 +82,21 @@ way there, in work packages.
   as a map with numbers, with the values under the pointer. Findings in words: the largest drop and
   where, tracks and vias that carry more than is sensible with the width that would do, loads
   without a connection. Every result says what it assumes. Sources and loads are kept with the parts.
+* **Functional safety** (*Tools → Functional safety (FMEDA)*) — for ISO 26262 and IEC 61508. Every
+  fitted part gets a failure rate and failure modes from public handbooks, from a table you load or
+  from what you enter. You say what each failure does to your safety goals and which mechanism
+  controls it; Electura calculates SPFM, LFM and PMHF, or SFF, DC, PFH and PFDavg, shows whether the
+  target is reached and which failures are in the way. As long as anything is open or a part has
+  changed, the result counts as incomplete. The report is a workbook with formulas, or CSV. Electura
+  is not a qualified tool, and the handbook rates are from 1995: a claim of safety needs a review by
+  an expert.
 * **Assistant** (Tools → Assistant) — ask about the design or have it changed, with a model of your
   choice: Anthropic, OpenAI, OpenRouter, another compatible service, or one on your own computer
   (Ollama, LM Studio). Changes come as a proposal to accept or reject. You use your own account and
   key; the desktop app keeps the key in the system's key store. It has not been tried with the live
   services yet.
 * **Command line** — `electura check | netlist | bom | annotate | find | plot | board | drc |
-  place | route | sim | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
+  place | route | sim | fmeda | fab | import-kicad | export-kicad | export-kicad-pcb | import-kicad-pcb |
   import-kicad-rules`.
 
 Not there yet on the board side: pushing other tracks aside while routing by hand, a 3D view.
@@ -166,6 +174,7 @@ On the board (`F1` schematic, `F2` board):
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |
 | `crates/electura-place` | Automatic placement |
 | `crates/electura-sim` | Voltage drop, current and loss in the copper of a net |
+| `crates/electura-fmeda` | Functional safety: failure rates, failure modes, metrics and the report |
 | `crates/electura-autoroute` | Automatic routing |
 | `crates/electura-plot` | Sheets on paper: title block, SVG and PDF |
 | `crates/electura-api` | The JSON command surface every front end uses |

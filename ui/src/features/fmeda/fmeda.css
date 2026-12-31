@@ -1,0 +1,116 @@
+/* FMEDA for functional safety. */
+
+dialog.fmeda-dialog { width: min(1400px, 97vw); height: min(880px, 94vh); max-height: 94vh; }
+dialog.fmeda-dialog[open] { display: flex; flex-direction: column; }
+.fmeda-title { font-size: 14px; margin-right: 6px; }
+.fmeda-dialog .dialog-head select { width: auto; max-width: 220px; }
+.fmeda-dialog .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.fmeda-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); }
+.fmeda-side { overflow-y: auto; border-right: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 18px; }
+.fmeda-side section { display: flex; flex-direction: column; gap: 4px; }
+.fmeda-side h3, .fmeda-page h3 { margin: 0 0 4px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.fmeda-side p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+
+.fmeda-goal { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 4px; }
+.fmeda-goal.active { border-color: var(--accent); }
+.fmeda-goal > button { width: 100%; height: auto; padding: 8px 10px; gap: 10px; align-items: flex-start; justify-content: space-between; text-align: left; white-space: normal; }
+.fmeda-goal-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.fmeda-goal-name .muted { font-size: 11px; }
+.fmeda-verdict { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9px; background: var(--panel-2); color: var(--muted); }
+.fmeda-verdict.ok { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.fmeda-verdict.error { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.fmeda-verdict.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.fmeda-metrics { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+.fmeda-metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; font-size: 12px; line-height: 1.4; }
+.fmeda-metric strong { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fmeda-limit { grid-column: 1 / -1; color: var(--muted); font-size: 11px; display: flex; gap: 6px; }
+.fmeda-metric.missed strong, .fmeda-metric.missed .fmeda-met { color: var(--danger); }
+.fmeda-metric.met .fmeda-met { color: var(--ok); }
+.fmeda-met { font-weight: 700; }
+
+button.fmeda-contributor { position: relative; width: 100%; justify-content: space-between; height: 26px; padding: 0 8px; font-size: 12px; overflow: hidden; }
+.fmeda-contributor > span:not(.fmeda-bar-back) { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmeda-contributor > .num { flex: none; }
+.fmeda-bar-back { position: absolute; inset: 2px 0; }
+.fmeda-bar-back span { display: block; height: 100%; border-radius: 4px; background: color-mix(in srgb, var(--danger) 16%, transparent); }
+button.fmeda-issue { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: auto; padding: 4px 6px; font-size: 12px; line-height: 1.45; text-align: left; white-space: normal; }
+.fmeda-issue > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
+.fmeda-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.fmeda-tabs { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--border); }
+.fmeda-tabs button { border-radius: 7px 7px 0 0; color: var(--muted); border-bottom: 2px solid transparent; }
+.fmeda-tabs button.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.fmeda-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.fmeda-dialog input.fmeda-filter { width: 240px; }
+.fmeda-check { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.fmeda-bulk { display: flex; align-items: center; gap: 10px; padding: 7px 12px; font-size: 12px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.fmeda-bulk > span:not(.spacer) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmeda-bulk select { width: auto; max-width: 220px; height: 26px; flex: none; }
+
+.fmeda-list { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; }
+.fmeda-part { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.fmeda-part > input { flex: none; }
+.fmeda-part .fmeda-name { flex: 1; min-width: 0; height: 32px; padding: 0 4px; font-size: 12px; text-align: left; display: grid; align-items: center; gap: 10px;
+  grid-template-columns: 14px 56px minmax(60px, 0.9fr) minmax(90px, 1.3fr) 60px minmax(150px, 1.7fr) 66px 12px; }
+.fmeda-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmeda-class { color: var(--muted); }
+.fmeda-turn svg { width: 12px; height: 12px; color: var(--muted); transition: transform 0.12s; }
+.fmeda-part.open .fmeda-turn svg { transform: rotate(90deg); }
+.fmeda-part.open { border-bottom-color: transparent; }
+.fmeda-why .dot { display: block; margin: 0; }
+.fmeda-titles { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--muted); }
+.fmeda-titles .fmeda-name { height: 28px; font-size: 11px; }
+.fmeda-tag { display: inline-block; margin-right: 5px; padding: 1px 7px; border-radius: 8px; font-size: 11px; background: var(--panel-2); color: var(--muted); }
+.fmeda-tag.violates { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.fmeda-tag.contributes, .fmeda-tag.open { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.fmeda-tag.safe { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.fmeda-open { color: var(--warn); }
+.fmeda-harm { font-weight: 600; }
+.fmeda-more { margin: 10px auto; }
+
+.fmeda-details { padding: 8px 8px 14px 26px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.fmeda-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.fmeda-fields label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); flex: 0 1 230px; min-width: 0; }
+.fmeda-fields label > input, .fmeda-fields label > select { color: var(--text); font-size: 13px; }
+.fmeda-fields label.short { flex-basis: 130px; }
+.fmeda-fields label.long { flex: 1 1 260px; }
+.fmeda-fields > button { flex: none; margin-bottom: 1px; }
+.fmeda-fields > button.small { height: 30px; }
+.fmeda-changed, .fmeda-row { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.45; }
+.fmeda-changed { padding: 8px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.fmeda-changed button { flex: none; }
+.fmeda-modes { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; }
+.fmeda-modes th { text-align: left; font-weight: 500; font-size: 11px; color: var(--muted); padding: 2px 4px; }
+.fmeda-modes th.num { text-align: right; }
+.fmeda-modes td { padding: 2px 4px; vertical-align: top; line-height: 26px; }
+.fmeda-modes th:nth-child(2) { width: 62px; } .fmeda-modes th:nth-child(3) { width: 54px; } .fmeda-modes th:last-child { width: 32px; }
+.fmeda-modes th:nth-last-child(3) { width: 62px; }
+.fmeda-modes input, .fmeda-modes select { height: 26px; font-size: 12px; padding: 0 6px; }
+.fmeda-modes td.num input { text-align: right; }
+.fmeda-effect.violates { color: var(--danger); } .fmeda-effect.contributes, .fmeda-effect.open { color: var(--warn); } .fmeda-effect.safe { color: var(--ok); }
+.fmeda-effect option { color: var(--text); }
+
+.fmeda-page { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; user-select: text; }
+.fmeda-page > * { flex: none; }
+.fmeda-page p, .fmeda-page ul { margin: 0; max-width: 78ch; line-height: 1.55; }
+.fmeda-page ul { padding-left: 18px; }
+.fmeda-page li { margin-bottom: 4px; }
+.fmeda-page > button { align-self: flex-start; }
+.fmeda-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.fmeda-uses { font-size: 12px; line-height: 30px; min-width: 112px; }
+
+.fmeda-welcome { margin: auto; padding: 24px; max-width: 680px; display: flex; flex-direction: column; gap: 14px; }
+.fmeda-welcome h2 { margin: 0; font-size: 20px; }
+.fmeda-welcome p { margin: 0; line-height: 1.6; }
+.fmeda-welcome .fmeda-fields button { height: 30px; }
+
+@media (max-width: 900px) {
+  .fmeda-body { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .fmeda-side { border-right: 0; border-bottom: 1px solid var(--border); overflow: visible; }
+  .fmeda-main { min-height: 480px; }
+  .fmeda-list { min-width: 0; }
+  .fmeda-part .fmeda-name { min-width: 620px; }
+  .fmeda-modes { min-width: 760px; }
+  .fmeda-details { overflow-x: auto; }
+}

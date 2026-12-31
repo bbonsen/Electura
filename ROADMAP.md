@@ -402,7 +402,7 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
   the metrics of ISO 26262 and IEC 61508 with a verdict against the target; the largest contributors;
   loading rate tables and a manufacturer's failure modes from CSV; the report as XLSX and CSV.
 * **Commands** `fmeda.draft` (from the parts list), `fmeda.calculate`, `fmeda.check`, `fmeda.report`,
-  `import.failureRates`; `electura fmeda` in the CLI, which fails when a target is missed.
+  `import.failureRates`, and for the interface `fmeda.judge`, `fmeda.confirm`, `fmeda.classes`; `electura fmeda` in the CLI, which fails when a target is missed.
 * **Rules** a fitted component without a rate, shares that do not add up to 100 %, a failure mode nobody
   has judged, a mechanism that is used but has no coverage, an entry whose part has changed, an entry
   whose part is gone. As long as one of these is open, the result is called incomplete, whatever the
@@ -452,4 +452,5 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane | `claude/c2-autoroute-fa8b5d` |
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
+| `S3` Functional safety: FMEDA | done; formulas and limits compared with public descriptions only, not with the text of the standards; no published example with numbers was found for IEC 61508, so that part is worked out by hand in the tests | `main` |
 | all others | open | – |
