@@ -4,7 +4,9 @@ import { own, readArgs } from './shared.js';
 
 function messages(system, turns, from) {
   return [{ role: 'system', content: system }, ...turns.flatMap((t) => {
-    if (t.role === 'user') return [{ role: 'user', content: t.text }];
+    if (t.role === 'user') {
+      return [{ role: 'user', content: t.pictures?.length ? [...t.pictures.map((p) => ({ type: 'image_url', image_url: { url: `data:${p.type};base64,${p.data}` } })), { type: 'text', text: t.text }] : t.text }];
+    }
     if (t.role === 'tools') return t.results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.error ? `Error: ${r.text}` : r.text }));
     const calls = t.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }));
     return [{ role: 'assistant', content: t.text || (calls.length ? null : ''), ...(calls.length ? { tool_calls: calls } : {}), ...own(t, from) }];

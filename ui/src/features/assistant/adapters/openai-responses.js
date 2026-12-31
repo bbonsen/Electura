@@ -4,7 +4,9 @@ import { own, readArgs } from './shared.js';
 
 function input(turns, from) {
   return turns.flatMap((t) => {
-    if (t.role === 'user') return [{ role: 'user', content: t.text }];
+    if (t.role === 'user') {
+      return [{ role: 'user', content: t.pictures?.length ? [...t.pictures.map((p) => ({ type: 'input_image', image_url: `data:${p.type};base64,${p.data}` })), { type: 'input_text', text: t.text }] : t.text }];
+    }
     if (t.role === 'tools') return t.results.map((r) => ({ type: 'function_call_output', call_id: r.id, output: r.error ? `Error: ${r.text}` : r.text }));
     return own(t, from) || [
       ...(t.text ? [{ role: 'assistant', content: t.text }] : []),

@@ -13,7 +13,7 @@
 // it: models that think want their own words back unchanged, so a later request to the same model
 // uses it, and one to another model is made from text and calls.
 //
-// Turns are { role: 'user', text }, { role: 'assistant', text, calls, raw, from } and
+// Turns are { role: 'user', text, pictures? } with pictures as [{ type: 'image/jpeg', data: base64 }], { role: 'assistant', text, calls, raw, from } and
 // { role: 'tools', results: [{ id, name, text, error }] }. Requests are made from them the same way
 // every time: a conversation is only ever added to.
 

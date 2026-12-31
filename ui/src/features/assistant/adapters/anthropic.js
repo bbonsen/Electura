@@ -8,7 +8,9 @@ const OUTPUT = 16000;
 
 function messages(turns, from) {
   return turns.map((t) => {
-    if (t.role === 'user') return { role: 'user', content: t.text };
+    if (t.role === 'user') {
+      return { role: 'user', content: t.pictures?.length ? [...t.pictures.map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.type, data: p.data } })), { type: 'text', text: t.text }] : t.text };
+    }
     if (t.role === 'tools') {
       return { role: 'user', content: t.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.text, ...(r.error ? { is_error: true } : {}) })) };
     }
