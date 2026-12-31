@@ -36,7 +36,10 @@ pub(crate) fn variants(project: &Project) -> Vec<Variant> {
     // The layout a project was resolved for is no longer among the others: then the board is that
     // one, and not the first layout.
     let resolved = project.configurations.iter().any(|c| c.layout.is_some() && !elsewhere(c));
-    let base: BTreeMap<String, bool> = netlist(project).components.into_iter().map(|c| (c.reference, c.dnp)).collect();
+    // KiCad's schematic says what is fitted without looking at a board. What a layout leaves out is
+    // therefore a difference of the variants that use it.
+    let schematic = Project { board: None, ..project.clone() };
+    let base: BTreeMap<String, bool> = netlist(&schematic).components.into_iter().map(|c| (c.reference, c.dnp)).collect();
     let mut used: BTreeSet<String> = BTreeSet::new();
     let one = |c: &Configuration| {
         let wanted = if c.name.trim().eq_ignore_ascii_case(RESERVED) { INSTEAD.to_string() } else { c.name.trim().to_string() };
@@ -49,6 +52,9 @@ pub(crate) fn variants(project: &Project) -> Vec<Variant> {
         }
         let mut seen = project.clone();
         seen.fitting = c.fitted.clone();
+        if let Some(layout) = c.layout.as_ref().and_then(|id| project.layouts.iter().find(|l| l.id == *id)) {
+            seen.board = Some(layout.board.clone());
+        }
         let fitted = netlist(&seen).components.iter().filter(|c| base.get(&c.reference) != Some(&c.dnp)).flat_map(|c| c.sources().into_iter().map(|s| (s, !c.dnp))).collect();
         Variant { name, on_board: if resolved { c.layout.is_some() && !elsewhere(c) } else { c.layout.is_none() }, fitted }
     };

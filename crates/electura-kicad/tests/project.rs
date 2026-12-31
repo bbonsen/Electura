@@ -296,6 +296,18 @@ fn configurations_are_variants() {
 }
 
 #[test]
+fn what_a_layout_leaves_out_is_not_fitted_in_its_variants() {
+    let mut p = product();
+    p.layouts[0].board.components.retain(|c| c.reference != "R1");
+    p.layouts[0].board.omitted = vec!["/|p2".into()];
+    let files: BTreeMap<String, String> = export_project(&p).unwrap().into_iter().collect();
+    let back = import_project(&files, "Rules.kicad_sch").unwrap().project;
+    let mut expected = told(&p);
+    expected.iter_mut().find(|c| c.0 == "Pro").unwrap().2.insert("R1".into(), false);
+    assert_eq!(told(&back), expected);
+}
+
+#[test]
 fn what_a_configuration_cannot_say_is_named() {
     let mut files: BTreeMap<String, String> = export_project(&product()).unwrap().into_iter().collect();
     let root = files.get_mut("Rules.kicad_sch").unwrap();
