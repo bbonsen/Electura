@@ -55,7 +55,7 @@ pub struct DataFile {
     data: Vec<u8>,
 }
 
-fn file_name(path: &Path) -> String {
+pub fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -138,19 +138,29 @@ pub async fn open_text_folder(app: tauri::AppHandle, description: String, extens
 }
 
 fn read_folder(dir: &Path, name: &str, extensions: &[String], depth: usize, size: &mut u64, out: &mut Vec<OpenedFile>) -> Result<(), String> {
+    let keep = |inside: &str, folder: bool| folder || inside.rsplit_once('.').is_some_and(|(_, e)| extensions.iter().any(|x| e == x));
+    walk(dir, name, &keep, depth, size, &mut |name, path| {
+        out.push(OpenedFile { name, path: None, text: read(path)? });
+        Ok(())
+    })
+}
+
+/// Call `found` with the files in a folder and in those below it, by their path from `name` on. `keep`
+/// says for a path, and whether it is a folder, if it is looked at.
+pub fn walk(dir: &Path, name: &str, keep: &dyn Fn(&str, bool) -> bool, depth: usize, size: &mut u64, found: &mut dyn FnMut(String, &Path) -> Result<(), String>) -> Result<(), String> {
     let list = std::fs::read_dir(dir).map_err(|e| format!("Could not read {}: {e}", dir.display()))?;
     for entry in list.flatten() {
         let (path, inside) = (entry.path(), format!("{name}/{}", entry.file_name().to_string_lossy()));
         // Links are not followed: they may lead anywhere, or round in a circle.
         let Ok(kind) = entry.file_type() else { continue };
-        if kind.is_dir() && depth < 6 {
-            read_folder(&path, &inside, extensions, depth + 1, size, out)?;
-        } else if kind.is_file() && path.extension().is_some_and(|e| extensions.iter().any(|x| e == x.as_str())) {
+        if kind.is_dir() && depth < 6 && keep(&inside, true) {
+            walk(&path, &inside, keep, depth + 1, size, found)?;
+        } else if kind.is_file() && keep(&inside, false) {
             *size += entry.metadata().map_or(0, |m| m.len());
             if *size > FOLDER_LIMIT {
                 return Err("This folder holds too much to read at once. Choose a single library or project.".to_string());
             }
-            out.push(OpenedFile { name: inside, path: None, text: read(&path)? });
+            found(inside, &path)?;
         }
     }
     Ok(())
