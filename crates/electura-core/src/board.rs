@@ -309,10 +309,13 @@ pub fn placed_pads(project: &Project, netlist: &Netlist) -> Vec<PlacedPad> {
 
 /// All pad, track and via copper on the board. Zones are not included: their copper depends on
 /// everything else. Non-plated holes carry no copper and are left out.
+///
+/// The pieces of the teardrops of a track come right after its segments, as more of the same.
 pub fn copper_items(project: &Project, netlist: &Netlist) -> Vec<CopperItem> {
     let Some(board) = &project.board else { return Vec::new() };
     let mut items = Vec::new();
-    for pad in placed_pads(project, netlist) {
+    let pads = placed_pads(project, netlist);
+    for pad in &pads {
         if pad.kind == PadKind::Npth {
             continue;
         }
@@ -352,7 +355,39 @@ pub fn copper_items(project: &Project, netlist: &Netlist) -> Vec<CopperItem> {
             at: [via.x, via.y],
         });
     }
-    items
+    if !crate::teardrop::any(&board.rules) {
+        return items;
+    }
+    let mut drops = crate::teardrop::of_board(board, &pads, &items).into_iter().peekable();
+    let mut out = Vec::with_capacity(items.len() + drops.len());
+    // The track whose segments were last, and how many of them there have been.
+    let (mut track, mut count) = (None, 0);
+    let mut add = |out: &mut Vec<CopperItem>, track: Option<usize>, count: usize| {
+        let mut segment = count;
+        while let Some((_, drop)) = drops.next_if(|d| Some(d.0) <= track) {
+            for piece in drop.pieces {
+                let owner = Owner::Track { id: drop.track.clone(), segment };
+                out.push(CopperItem { at: drop.at, shape: Shape { pts: piece, r: 0.0 }, first_layer: drop.layer, last_layer: drop.layer, net: drop.net.clone(), owner, piece: 0 });
+                segment += 1;
+            }
+        }
+    };
+    // Tracks of one point have no segments and no teardrops.
+    let mut order = (0..board.tracks.len()).filter(|&n| board.tracks[n].pts.len() >= 2);
+    for item in items {
+        match &item.owner {
+            Owner::Track { segment: 0, .. } => {
+                add(&mut out, track, count);
+                (track, count) = (order.next(), 1);
+            }
+            Owner::Track { .. } => count += 1,
+            Owner::Via { .. } => add(&mut out, track, count),
+            Owner::Pad { .. } => {}
+        }
+        out.push(item);
+    }
+    add(&mut out, track, count);
+    out
 }
 
 // ---------------------------------------------------------------------------------------------

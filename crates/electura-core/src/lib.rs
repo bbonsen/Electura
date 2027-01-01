@@ -30,6 +30,7 @@ pub mod safety;
 pub mod sexpr;
 pub mod shape;
 pub mod solid;
+pub mod teardrop;
 pub mod trace;
 
 pub use model::*;
