@@ -16,7 +16,7 @@ fn board(name: &str, x: f64) -> Board {
 
 fn config(id: &str, layout: Option<&str>, fitted: &[(&str, bool)]) -> Configuration {
     let fitted = fitted.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    Configuration { id: id.into(), name: id.to_uppercase(), layout: layout.map(Into::into), fitted }
+    Configuration { id: id.into(), name: id.to_uppercase(), layout: layout.map(Into::into), fitted, ..Default::default() }
 }
 
 /// R1 is fitted and R2 is not; sheet `s2` with one part is used twice, as R10 and R20.

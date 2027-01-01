@@ -1,5 +1,5 @@
-//! Unpacking what is packed with zlib (RFC 1950 and 1951): the fractions and the wide texts of the
-//! pins of a library. Written from the two RFCs; the size of the result is limited.
+//! Unpacking what is packed with zlib (RFC 1950 and 1951): pictures, and parts of an Altium library.
+//! Written from the two RFCs; the size of the result is limited.
 
 struct Bits<'a> {
     data: &'a [u8],

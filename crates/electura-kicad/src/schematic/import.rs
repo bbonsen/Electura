@@ -194,7 +194,7 @@ impl Importer<'_> {
                 "text" | "text_box" => {
                     let (Some(text), Some((x, y))) = (item.arg_text(0), at(item)) else { continue };
                     let id = self.next_id("t");
-                    sheet.texts.push(Text { id, x, y, text: text.to_string(), size: font_size(item) });
+                    sheet.texts.push(Text { id, x, y, text: text.to_string(), size: font_size(item), ..Default::default() });
                 }
                 "symbol" => {
                     if let Some((part, inst)) = self.import_part(item, &symbol_ids) {

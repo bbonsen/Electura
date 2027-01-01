@@ -8,7 +8,6 @@
 mod board;
 pub mod cfb;
 mod export;
-mod inflate;
 mod library;
 mod notes;
 mod project;

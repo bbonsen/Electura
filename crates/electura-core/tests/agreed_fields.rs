@@ -11,7 +11,21 @@ fn full() -> Value {
     json!({
         "format": "electura-project", "version": 1, "name": "Fields", "root": "s1",
         "sheets": [{
-            "id": "s1", "name": "Main", "wires": [], "labels": [], "blocks": [], "flags": [], "texts": [],
+            "id": "s1", "name": "Main", "wires": [], "labels": [], "blocks": [], "flags": [], "texts": [
+                { "id": "x1", "x": 1.0, "y": 2.0, "text": "Plain", "size": 5.0 },
+                { "id": "x2", "x": 1.0, "y": 2.0, "text": "Up", "size": 6.9, "rot": 270, "align": "middle", "valign": "end", "bold": true, "italic": true, "color": "#c20000", "lineHeight": 1.17, "foreign": { "kicad": ["(href \"x\")"] } }
+            ],
+            "drawings": [
+                { "id": "q1", "t": "line", "pts": [[0.0, 0.0], [9.0, 9.0]] },
+                { "id": "q2", "t": "line", "pts": [[0.0, 0.0], [9.0, 9.0], [0.0, 9.0]], "closed": true, "width": 2.0, "dash": "dashDotDot", "color": "#00783c80", "fill": "solid", "fillColor": "#ffff00", "foreign": { "kicad": ["(locked yes)"] } },
+                { "id": "q3", "t": "curve", "pts": [[0.0, 0.0], [1.0, 1.0], [2.0, 1.0], [3.0, 0.0]], "dash": "dot" },
+                { "id": "q4", "t": "rect", "x": 0.0, "y": 0.0, "w": 9.0, "h": 5.0, "r": 1.0, "fill": "hatchBack" },
+                { "id": "q5", "t": "circle", "cx": 0.0, "cy": 0.0, "r": 9.0, "width": 0.0, "fill": "body" },
+                { "id": "q6", "t": "arc", "cx": 0.0, "cy": 0.0, "r": 9.0, "a1": 0.0, "a2": 90.0 },
+                { "id": "q7", "t": "box", "x": 0.0, "y": 0.0, "w": 90.0, "h": 50.0, "words": { "text": "Boxed", "size": 6.9, "align": "middle", "valign": "middle", "rot": 270, "bold": true, "italic": true, "color": "#c20000", "margins": [1.0, 2.0, 3.0, 4.0], "foreign": { "kicad": ["(x)"] } } },
+                { "id": "q8", "t": "table", "x": 0.0, "y": 0.0, "cols": [20.0, 30.0], "rows": [10.0], "border": true, "header": true, "rowLines": true, "colLines": true, "inner": { "width": 0.5, "dash": "dash", "color": "#c20000" }, "cells": [{ "text": "Both", "size": 5.0, "span": [2, 1], "fill": "solid", "fillColor": "#ffff00" }, { "size": 5.0, "span": [0, 0] }] },
+                { "id": "q9", "t": "picture", "x": 0.0, "y": 0.0, "w": 10.0, "h": 10.0, "picture": "0123" }
+            ],
             "parts": [{
                 "id": "p1", "symbol": "x:U", "x": 0.0, "y": 0.0, "rot": 0, "mirror": false, "unit": 1, "ref": "U1", "value": "",
                 "props": { "power": "0.5", "rth": "40", "current": "0.12", "model": "BC547", "modelPins": "1=3, 2=2, 3=1", "modelValues": "gain=300" }
@@ -21,6 +35,7 @@ fn full() -> Value {
             "x:Hole": { "id": "x:Hole", "name": "Hole", "pads": [], "graphics": [], "models": [{ "file": "X.3dshapes/Hole.step", "offset": [1.0, 0.0, 0.5], "rotate": [0.0, 0.0, 90.0], "scale": [2.0, 1.0, 1.0] }, { "file": "Plain.step" }] },
             "x:Plain": { "id": "x:Plain", "name": "Plain", "pads": [], "graphics": [], "models": [] }
         },
+        "pictures": { "0123": { "kind": "png", "data": "iVBORw0KGgo=" } },
         "meta": { "repository": "owner/name", "fab": "jlcpcb" },
         "safety": {
             "standard": "iec61508",
@@ -60,7 +75,7 @@ fn full() -> Value {
             },
             "components": [], "tracks": [], "vias": [], "zones": []
         } }],
-        "configurations": [{ "id": "g1", "name": "Full" }, { "id": "g2", "name": "Small, no U1", "layout": "l1", "fitted": { "/|p1": false } }],
+        "configurations": [{ "id": "g1", "name": "Full" }, { "id": "g2", "name": "Small, no U1", "layout": "l1", "fitted": { "/|p1": false }, "foreign": { "kicad": { "/|p1": ["(in_bom no)"] } } }],
         "board": {
             "name": "Large", "omitted": ["/|p1"],
             "outline": [[0.0, 0.0], [50.0, 0.0], [50.0, 40.0], [0.0, 40.0]],
@@ -112,7 +127,7 @@ fn a_file_without_arcs_in_tracks_is_saved_byte_for_byte_as_it_was() {
 
 #[test]
 fn fields_that_are_not_used_stay_out_of_the_file() {
-    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "arcs", "teardrops", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted", "simulation"];
+    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "arcs", "teardrops", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted", "simulation", "pictures", "rot", "align", "valign", "bold", "italic", "color", "lineHeight", "foreign"];
     // A file from before the fields existed.
     let mut old = full();
     fn strip(v: &mut Value, keys: &[&str]) {
@@ -126,6 +141,8 @@ fn fields_that_are_not_used_stay_out_of_the_file() {
         }
     }
     strip(&mut old, &agreed);
+    old["sheets"][0]["parts"][0]["rot"] = json!(0); // parts always had one
+    old["board"]["components"][0]["rot"] = json!(0.0);
     old["board"]["zones"][0].as_object_mut().unwrap().remove("clearance");
     old["board"].as_object_mut().unwrap().remove("name");
     let project: Project = serde_json::from_value(old.clone()).expect("older files keep opening");

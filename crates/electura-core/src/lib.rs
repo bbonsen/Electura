@@ -4,6 +4,7 @@
 //! crate, most of them through the JSON command surface of `electura-api`.
 
 pub mod annotate;
+pub mod base64;
 pub mod board;
 pub mod bom;
 pub mod bus;
@@ -12,17 +13,20 @@ pub mod config;
 pub mod connectivity;
 pub mod cooptimise;
 pub mod diff;
+pub mod drawing;
 pub mod drc;
 pub mod edit;
 pub mod erc;
 pub mod export;
 pub mod find;
 pub mod geom;
+pub mod inflate;
 pub mod job;
 pub mod lengths;
 pub mod libcheck;
 pub mod model;
 pub mod netlist;
+pub mod picture;
 pub mod pour;
 pub mod proposal;
 pub mod renumber;

@@ -269,7 +269,7 @@ pub fn add(project: &mut Project, name: &str, layout: Option<&str>, like: Option
     }
     let id = new_id("c", |id| project.configurations.iter().any(|c| c.id == id));
     let fitted = like.map(|c| c.fitted).unwrap_or_default();
-    project.configurations.push(Configuration { id: id.clone(), name, layout: own_layout(&layout), fitted });
+    project.configurations.push(Configuration { id: id.clone(), name, layout: own_layout(&layout), fitted, ..Default::default() });
     Ok(id)
 }
 

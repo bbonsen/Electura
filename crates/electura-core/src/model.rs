@@ -77,6 +77,10 @@ pub struct Project {
     /// Sources, probes, models and settings for the simulation of the circuit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub simulation: Option<crate::simulation::Simulation>,
+    /// The pictures drawn on the sheets, by a name that follows from their contents. See
+    /// [`crate::drawing::SheetShape::Picture`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: BTreeMap<String, crate::picture::Picture>,
 }
 
 fn default_format() -> String {
@@ -104,6 +108,7 @@ impl Project {
             meta: BTreeMap::new(),
             safety: None,
             simulation: None,
+            pictures: BTreeMap::new(),
         }
     }
 
@@ -137,6 +142,10 @@ pub struct Configuration {
     /// `Part::dnp`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fitted: BTreeMap<String, bool>,
+    /// What an imported file says about a component in this configuration and Electura does not
+    /// use, for the way back: format -> [`BoardComponent::source`] -> texts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub foreign: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 /// Key of a sheet instance: `/` for the root sheet, `/b3/b9` for the sheet reached through block
@@ -177,6 +186,10 @@ pub struct Sheet {
     pub flags: Vec<NoConnect>,
     #[serde(default)]
     pub texts: Vec<Text>,
+    /// Lines, shapes, text boxes, tables and pictures without a meaning for the circuit. They are
+    /// drawn behind everything else, the first one at the very back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawings: Vec<crate::drawing::SheetDrawing>,
 }
 
 impl Sheet {
@@ -362,6 +375,38 @@ pub struct Text {
     /// Text height in schematic units.
     #[serde(default = "default_text_size")]
     pub size: f64,
+    /// 0, or 270 for a text that reads upward.
+    #[serde(default, skip_serializing_if = "is_zero_rot")]
+    pub rot: i32,
+    /// Where the point is: at the start, middle or end of the lines, and at the top of the first
+    /// line, in the middle or at the bottom of the last.
+    #[serde(default, skip_serializing_if = "is_start")]
+    pub align: crate::drawing::Align,
+    #[serde(default, skip_serializing_if = "is_start")]
+    pub valign: crate::drawing::Align,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    /// `#rrggbb` or `#rrggbbaa`; not given: the colour of notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// From one line to the next, in heights of the text; not given: [`Text::LINE_HEIGHT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<f64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub foreign: crate::drawing::Foreign,
+}
+
+impl Text {
+    pub const LINE_HEIGHT: f64 = 1.3;
+}
+
+fn is_zero_rot(rot: &i32) -> bool {
+    *rot == 0
+}
+fn is_start(align: &crate::drawing::Align) -> bool {
+    *align == crate::drawing::Align::Start
 }
 
 fn default_text_size() -> f64 {

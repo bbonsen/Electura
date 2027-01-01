@@ -292,7 +292,7 @@ Defined in `crates/electura-core/src/model.rs`; the file format is that model as
 (`*.electura`).
 
 * **Project** — sheets, the embedded symbols and footprints, per-instance references, the board.
-* **Sheet** — parts, wires, labels, blocks, no-connect flags, notes.
+* **Sheet** — parts, wires, labels, blocks, no-connect flags, notes, drawings.
 * **Part** — a placed symbol or one unit of a multi-unit symbol; reference, value and free-form
   properties (`footprint`, `mpn`, `manufacturer`, `datasheet`, order numbers `lcsc`, `mouser`,
   `digikey`, the own number of a company `partNumber`, …).
@@ -346,8 +346,12 @@ here gives them their function.
 | `Part.props.modelPins` | which node of that model is which pin: `1=3, 2=2, 3=1`; a part with several alike in it has one such list for each, with `;` between | `S4` |
 | `Part.props.modelValues` | values for a simple model: `gain=300`, `position=25`, `closed=1` | `S4` |
 | `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted` | `S3` |
-| `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
+| `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign`, `SheetDrawing.foreign`, `Text.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
 | `Footprint.models: [{file, offset, rotate, scale}]` | the 3D models chosen for a footprint: the name of the file, not its contents. An empty list asks for the simple body; left out, the model is the one of the imported file, else the one KiCad names like the footprint | `L2` |
+| `Sheet.drawings: [{id, width?, dash, color?, fill, fillColor?, …shape}]`; a shape is a `line` (also closed), `curve`, `rect`, `circle`, `arc`, `box` (text in a frame), `table` or `picture` | drawings on a sheet, the first one at the very back. They mean nothing to the circuit: no net, check or list looks at them | `B5` |
+| `Project.pictures: {name: {kind, data}}` | the PNG and JPEG files that the sheets show, in base64, by a name that follows from the contents, so a picture that is used twice is stored once | `B5` |
+| `Text.rot`, `align`, `valign`, `bold`, `italic`, `color`, `lineHeight` | how a note is written, when it differs from one drawn in Electura | `B5` |
+| `Configuration.foreign: {format: {source: [text]}}` | what an imported file says about a component in one configuration, besides being fitted, for the way back; Electura does not use it | `B5` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
 
 The poured copper of a zone is **not** stored in the file: it follows from the rest of the board

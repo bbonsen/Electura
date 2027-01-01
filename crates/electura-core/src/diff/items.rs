@@ -449,6 +449,7 @@ impl Flat {
                 blocks: self.all(Kind::Block, &key.id)?,
                 flags: self.all(Kind::Flag, &key.id)?,
                 texts: self.all(Kind::Text, &key.id)?,
+                ..Default::default()
             });
         }
         p.board = self.build_board("")?;

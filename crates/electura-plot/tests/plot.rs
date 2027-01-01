@@ -20,7 +20,7 @@ fn texts(page: &Page) -> Vec<&str> {
 fn notes(at: &[[f64; 2]]) -> Project {
     let mut p = Project::new("Notes");
     for (i, [x, y]) in at.iter().enumerate() {
-        p.sheets[0].texts.push(Text { id: format!("t{i}"), x: *x, y: *y, text: format!("note {i}"), size: 6.0 });
+        p.sheets[0].texts.push(Text { id: format!("t{i}"), x: *x, y: *y, text: format!("note {i}"), size: 6.0, ..Default::default() });
     }
     p
 }

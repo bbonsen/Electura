@@ -3,7 +3,7 @@
 use crate::board::footprint::{self, Place};
 use crate::board::raw::{self, layer};
 use crate::cfb::{Compound, Folder};
-use crate::inflate::unpack;
+use electura_core::inflate::unpack;
 use crate::notes::Notes;
 use crate::record::{short_text, Blocks, Fields, Props};
 use crate::schematic::doc::kind;
