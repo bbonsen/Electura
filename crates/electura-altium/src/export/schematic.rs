@@ -323,6 +323,8 @@ impl<'a> Writer<'a> {
                 "manufacturer" => "Manufacturer",
                 "datasheet" => "Datasheet",
                 "lcsc" => "LCSC",
+                "mouser" => "Mouser Part Number",
+                "digikey" => "Digi-Key Part Number",
                 other => other,
             };
             let l = label(self, List::new(kind::PARAMETER), b[3] + 24.0).yes("ISHIDDEN", true).set("TEXT", v).set("NAME", name);

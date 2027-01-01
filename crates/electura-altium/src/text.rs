@@ -62,6 +62,8 @@ pub fn prop_key(name: &str) -> String {
         "mpn" | "manufacturerpartnumber" | "manufacturerpartnumber1" | "manufacturerpartno" | "mfrpartnumber" | "mfgpartnumber" | "manufacturerpn" | "mfgpn"
         | "mfrpn" => "mpn",
         "lcsc" | "lcscpart" | "lcscpartnumber" | "lcscpn" => "lcsc",
+        "mouser" | "mouserpart" | "mouserpartnumber" | "mouserpn" => "mouser",
+        "digikey" | "digikeypart" | "digikeypartnumber" | "digikeypn" => "digikey",
         "description" => "description",
         _ => return name.trim().to_string(),
     };
@@ -78,6 +80,11 @@ mod tests {
         for n in ["~RD", "R/~WR", "CLK", "~A/~B"] {
             assert_eq!(name(&to_altium(n)), n);
         }
+    }
+
+    #[test]
+    fn order_numbers_are_known_by_the_names_people_give_them() {
+        assert_eq!(["Mouser Part Number", "MOUSER_PN", "Digi-Key Part Number", "DigiKey", "LCSC", "Height"].map(prop_key), ["mouser", "mouser", "digikey", "digikey", "lcsc", "Height"]);
     }
 
     #[test]
