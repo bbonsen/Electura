@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { installPage } from './dom.mjs';
 import { loadCore, skip } from './wasm.mjs';
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { fromInput, readFiles } from '../src/features/teamlib/files.js';
 import { databaseIn, inputOf, filesOf, sharedFolder, TABLE } from './team-fixture.mjs';
 
@@ -56,7 +57,7 @@ test('two computers see a change after a refresh, and keep the last copy without
   assert.deepEqual((await two.refresh()).changes.changed, ['EX-1']);
   assert.equal(values(two)['EX-1'], '12k');
   // A drawing counts as a change of the parts that use it.
-  shared.write('footprints/Odd.pretty/Odd_2Pad.kicad_mod', filesOf(shared.dir).texts[`${two.inUse().place.split('/').pop()}/footprints/Odd.pretty/Odd_2Pad.kicad_mod`].replace('(size 1 1.5)', '(size 1 1.6)'));
+  shared.write('footprints/Odd.pretty/Odd_2Pad.kicad_mod', filesOf(shared.dir).texts[`${basename(shared.dir)}/footprints/Odd.pretty/Odd_2Pad.kicad_mod`].replace('(size 1 1.5)', '(size 1 1.6)'));
   assert.deepEqual((await two.refresh()).changes, { added: [], removed: [], changed: ['EX-2'] });
 
   // The server is gone: a refresh says so, and after a restart the last copy is there, drawings and all.
