@@ -1,0 +1,78 @@
+/* What the help on the internet needs besides help.css, which is the app's. The colours come from ui/style.css. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding-top: 68px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; background: var(--panel-2); font: 12px/1.5 var(--font); white-space: nowrap; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 20px; height: 54px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
+header a { text-decoration: none; }
+.site-name { display: flex; align-items: center; gap: 9px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.site-name small { color: var(--muted); font-weight: 400; }
+.site-search { flex: 1; max-width: 420px; }
+.site-search input { width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+header > nav { margin-left: auto; display: flex; gap: 18px; }
+header > nav a { color: var(--muted); }
+header > nav a:hover { color: var(--text); }
+.site-skip { position: absolute; left: -999px; z-index: 3; padding: 8px 12px; background: var(--panel); }
+.site-skip:focus { left: 8px; top: 8px; }
+
+.site-body { display: grid; grid-template-columns: 250px minmax(0, 1fr) 210px; gap: 40px; max-width: 1320px; margin: 0 auto; padding: 0 24px; }
+.site-nav, .site-inside { position: sticky; top: 54px; align-self: start; max-height: calc(100vh - 54px); overflow-y: auto; scrollbar-width: thin; padding: 24px 0; font-size: 14px; }
+.site-nav summary { display: none; }
+.site-body h2 { text-wrap: balance; }
+:is(.site-nav, .site-inside) h2 { margin: 20px 0 4px 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.site-inside h2 { margin-top: 0; }
+:is(.site-nav, .site-inside) a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--text); text-decoration: none; line-height: 1.4; }
+.site-inside a { color: var(--muted); }
+:is(.site-nav, .site-inside) a:hover { background: var(--hover); color: var(--text); }
+.site-nav a[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+
+main { min-width: 0; outline: none; padding: 26px 0 60px; }
+.help-body { padding: 0; overflow: visible; line-height: 1.6; max-width: 740px; }
+.help-body h1 { font-size: 27px; margin-bottom: 12px; }
+.help-body h2 { font-size: 20px; margin-top: 38px; }
+.help-body :is(h3, h4) { font-size: 16px; margin-top: 26px; }
+.help-body p, .help-body :is(ul, ol), .help-note { margin-bottom: 12px; }
+.help-body li { margin: 5px 0; }
+.help-body code, .help-body pre { font-size: 13px; }
+.help-body section:target > :first-child { box-shadow: -9px 0 0 var(--bg), -12px 0 0 var(--accent); }
+.help-body picture img { display: block; width: 100%; height: auto; margin: 20px 0 8px; border: 1px solid var(--border); border-radius: 10px; }
+.help-places { font-size: 13px; }
+.help-table :is(th, td) { padding: 7px 14px 7px 0; }
+.help-table th { font-size: 13px; }
+.site-mark { color: var(--muted); text-decoration: none; font-weight: 400; opacity: 0; }
+:is(h2, h3, h4):hover .site-mark, .site-mark:focus { opacity: 1; }
+.help-hits { max-width: 740px; margin: 0; }
+.help-hits a { display: block; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.help-hits a > span { display: block; }
+.help-hits a > span { color: var(--muted); font-size: 14px; }
+.help-hits a strong { font-size: 15px; }
+.help-hits a:hover { background: var(--hover); }
+.help-hits a.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+article footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+article footer nav { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+article footer nav a { text-decoration: none; font-weight: 600; }
+article footer nav a span { display: block; color: var(--muted); font-weight: 400; }
+article footer nav a[rel="next"] { text-align: right; }
+
+@media (max-width: 1150px) {
+  .site-body { grid-template-columns: 230px minmax(0, 1fr); }
+  .site-inside { display: none; }
+}
+@media (max-width: 800px) {
+  header { padding: 0 16px; gap: 12px; }
+  header > nav, .site-name small { display: none; }
+  .site-body { display: block; padding: 0 16px; }
+  .site-nav { position: static; max-height: none; margin-top: 16px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+  .site-nav summary { display: list-item; list-style-position: inside; padding: 10px 14px; cursor: pointer; font-weight: 600; }
+  .site-nav nav { padding: 0 4px 10px; }
+  main { padding-top: 18px; }
+}
+@media print {
+  header, .site-nav, .site-inside, article footer, .site-mark { display: none; }
+  .site-body { display: block; }
+}

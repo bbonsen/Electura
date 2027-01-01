@@ -9,6 +9,9 @@
 /** 'Copper zones & pours' -> 'copper-zones--pours', as GitHub makes the anchor of a heading. */
 export const slug = (title) => title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
 
+/** Text in `code` that is a key shows as one. */
+export const KEY = /^((Ctrl|Shift|Alt)\+)*([A-Z0-9?/+=-]|F\d{1,2}|Esc|Enter|Space|Del|Backspace|Tab|Page (Up|Down)|Ctrl|Shift|Alt|[←→↑↓])$/;
+
 const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 /** Words with what is marked in them: ['text', { code }, { strong: [...] }, { em: [...] }, { link, to }]. */

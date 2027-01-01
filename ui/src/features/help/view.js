@@ -2,27 +2,14 @@
 // puts beside the drawing or into a dialog. It goes back and forward like a browser.
 
 import { h, icon, keyLabel } from '../../ui.js';
-import { entryId } from '../../shell.js';
 import { isDesktop } from '../../platform.js';
-import { readPage, target, topicsOf } from './text.js';
+import { KEY, readPage, target, topicsOf } from './text.js';
 import { makeIndex, search } from './search.js';
-import { everywhere, keyGroups, keysIn } from './keys.js';
+import { keyGroups, keysIn } from './keys.js';
+import { nameOf, placesOf } from './places.js';
 
 const HOME = 'README';
-/** Text in `code` that is a key shows as one. */
-const KEY = /^((Ctrl|Shift|Alt)\+)*([A-Z0-9?/+=-]|F\d{1,2}|Esc|Enter|Space|Del|Backspace|Tab|Page (Up|Down)|Ctrl|Shift|Alt|[←→↑↓])$/;
-const MENUS = { file: 'File', tools: 'Tools', help: 'Help' };
-const GROUPS = { import: 'Import', export: 'Export' };
-
 const keys = (key) => keysIn(key).map((k) => h('kbd', {}, k));
-/** The menu entry or tool behind a topic, as registered now. */
-function entryOf(topic) {
-  const [kind, mode, id] = topic.split('/');
-  if (kind === 'menu') return everywhere('menu').find((m) => `menu/${entryId(m)}` === topic);
-  if (kind === 'tool') return everywhere('tools').find((t) => t.id === id && (t.mode || mode) === mode);
-  return null;
-}
-const nameOf = (topic) => { const x = entryOf(topic); return x ? (x.label || x.tip).replace(/\s+·\s+F\d+$/, '') : ''; };
 
 /** `made` is core/help.json: { version, pages }. `onClose()` is called for the button that closes. */
 export function createView(made, { onClose }) {
@@ -61,11 +48,10 @@ export function createView(made, { onClose }) {
     if (b.version) return h('p', {}, h('strong', {}, `Version ${made.version}`), isDesktop ? ', the desktop app.' : ', in a browser.');
     return h('div', {}, keyGroups().flatMap((g) => [h('h3', {}, g.title), h('div', { class: 'help-keys' }, g.rows.map((r) => h('div', {}, h('span', {}, r.title), h('span', {}, keys(r.key)))))]));
   };
-  /** Where the things of a section are in the window: the button of a tool, the entry of a menu, and the key. */
-  const places = (list) => {
-    const found = list.map(entryOf).filter(Boolean);
-    return found.length ? h('div', { class: 'help-places' }, found.map((x) => h('span', {},
-      x.menu ? [MENUS[x.menu], GROUPS[x.group], x.label].filter(Boolean).join(' ▸ ') : [icon(x.icon), nameOf(`tool/${x.mode}/${x.id}`)], x.key ? keys(x.key) : null))) : null;
+  /** Where the things of a section are in the window. */
+  const places = (topics) => {
+    const found = placesOf(topics);
+    return found.length ? h('div', { class: 'help-places' }, found.map((x) => h('span', {}, x.icon ? icon(x.icon) : null, x.text, x.keys.map((k) => h('kbd', {}, k))))) : null;
   };
 
   // ---- what shows --------------------------------------------------------------------------------------

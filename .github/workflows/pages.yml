@@ -1,0 +1,56 @@
+# Publishes the help (docs/help) on GitHub Pages: https://bbonsen.github.io/Electura/
+# A version tag publishes the help of that version. Run it by hand (Actions, Help site, Run workflow) to
+# publish the help as it is now, for example after a correction; it then says that it is of the next version.
+name: Help site
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Rust with the browser target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      # The app is started once, to say where each button, menu entry and key is.
+      - name: Core for the browser
+        run: npm run wasm
+
+      - name: Pages
+        run: node scripts/help-site.mjs site ${{ github.ref_type != 'tag' && '--next' || '' }}
+
+      # The two that get rights of their own are fixed to a commit.
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

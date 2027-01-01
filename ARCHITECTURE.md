@@ -206,6 +206,7 @@ What the circuit does before there is a board, from the same schematic.
 | A help window in the app, without internet: search, first steps, how to do each task, all keys | ✓ | `H1` |
 | Help about what is in front of you: from a tool, a dialog, or a finding of a check | ✓ | `H1` |
 | A short tour from the example to fabrication files | ✓ | `H1` |
+| The same pages on the internet, readable without JavaScript, with a search that stays on the page | ✓ | |
 
 ### 2.15 Not planned
 

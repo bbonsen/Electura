@@ -33,8 +33,8 @@ left out), `when()` (shown while it returns true; call `refresh()` when the answ
 ## Help
 
 Every menu entry, tool, panel, dialog, command and check finding needs a place in the pages of `docs/help/`, which
-the app and GitHub both show; `ui/tests/help.test.mjs` fails until it has one. Under the heading of the section that
-explains it, name it in a comment, one topic per line:
+the app, GitHub and the [online help](https://bbonsen.github.io/Electura/) show; `ui/tests/help.test.mjs` fails
+until it has one. Under the heading of the section that explains it, name it in a comment, one topic per line:
 
 ```
 ## Count things
