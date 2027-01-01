@@ -800,6 +800,14 @@ pub struct Board {
     /// Holes in the board, as closed polygons inside the outline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cutouts: Vec<Vec<[f64; 2]>>,
+    /// Rounded and cut corners and curved sides of [`Board::outline`]. Ask [`crate::shape`] for the
+    /// line that follows from both.
+    #[serde(default, skip_serializing_if = "RingShape::is_plain")]
+    pub outline_shape: RingShape,
+    /// The same for [`Board::cutouts`], in the same order. Those past the end of the list are plain
+    /// polygons.
+    #[serde(default, skip_serializing_if = "plain_rings")]
+    pub cutout_shapes: Vec<RingShape>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keepouts: Vec<Keepout>,
     /// Text and lines that belong to no component.
@@ -811,6 +819,59 @@ pub struct Board {
     /// See [`Footprint::foreign`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub foreign: BTreeMap<String, Vec<String>>,
+}
+
+/// What makes a closed polygon more than straight lines between its points. Corner `i` is at point
+/// `i`; side `i` runs from there to the next point, the last one back to the first.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RingShape {
+    /// Corners that are not sharp, by place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub corners: Vec<Corner>,
+    /// Sides that are not straight, by place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arcs: Vec<ArcSide>,
+}
+
+impl RingShape {
+    pub fn is_plain(&self) -> bool {
+        self.corners.is_empty() && self.arcs.is_empty()
+    }
+}
+
+fn plain_rings(rings: &[RingShape]) -> bool {
+    rings.iter().all(RingShape::is_plain)
+}
+
+/// A corner with its sharp end taken off. The size is the one asked for; where it does not fit, the
+/// board gets the largest that does.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Corner {
+    pub at: usize,
+    #[serde(flatten)]
+    pub cut: CornerCut,
+}
+
+/// In millimetres.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum CornerCut {
+    /// Rounded with this radius.
+    Fillet(f64),
+    /// A straight cut that begins and ends this far from the corner, measured along the sides.
+    Chamfer(f64),
+}
+
+/// A side that is part of a circle.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcSide {
+    pub at: usize,
+    /// How far it turns from its first point to its last, in degrees, clockwise on screen: 180 is half
+    /// a circle. Negative the other way round.
+    pub angle: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -864,6 +925,10 @@ pub struct DesignRules {
     /// Smallest distance between silkscreen and the openings in the solder mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub silk_clearance: Option<f64>,
+    /// Diameter of the smallest tool that mills cut-outs. An inner corner gets at least half of it as
+    /// its radius.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutter: Option<f64>,
     /// Differential pairs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pairs: Vec<DiffPair>,
@@ -887,6 +952,7 @@ impl Default for DesignRules {
             classes: BTreeMap::new(),
             hole_clearance: None,
             silk_clearance: None,
+            cutter: None,
             pairs: Vec::new(),
             lengths: Vec::new(),
         }

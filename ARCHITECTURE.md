@@ -316,6 +316,8 @@ here gives them their function.
 | Field | Meaning | Package |
 |---|---|---|
 | `Board.cutouts: [polygon]` | holes in the board outline | `A1` |
+| `Board.outlineShape`, `Board.cutoutShapes: [shape]`; a shape is `{corners: [{at, fillet}, {at, chamfer}], arcs: [{at, angle}]}` | rounded and cut corners and curved sides of the outline and of the cut-outs, by the place of the corner or side in the list of points. `outline` and `cutouts` keep the sharp corners | `A5` |
+| `DesignRules.cutter` | diameter of the smallest tool that mills cut-outs | `A5` |
 | `Board.keepouts: [{id, layers, outline, tracks, vias, copper, components}]` | areas and what is not allowed in them | `A1` |
 | `Board.drawings: [{id, layer, width?, …shape}]` | text and lines on the silkscreen and other layers | `A1` |
 | `BoardComponent.free: true` | not from the schematic (mounting hole, logo); `board.sync` keeps it | `A1` |
