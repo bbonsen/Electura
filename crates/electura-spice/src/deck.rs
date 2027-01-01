@@ -168,6 +168,7 @@ fn words(line: &str) -> Result<Vec<Word>, String> {
                 out.push(Word { text: line[at + 1..b[j].0].to_string(), from: at, to: end(j + 1), formula: true });
                 i = j + 1;
             }
+            '}' => return Err("a brace is closed that was not opened".into()),
             _ => {
                 let from = i;
                 while b.get(i).is_some_and(|(_, c)| !c.is_whitespace() && !",()={}'\"".contains(*c)) {
@@ -246,6 +247,9 @@ pub fn is_ground(node: &str) -> bool {
 
 fn element(line: &str) -> Result<Element, String> {
     let mut w = words(line)?;
+    if w.is_empty() {
+        return Err("there is nothing in its line".into());
+    }
     let name = w.remove(0).text;
     let letter = name.chars().next().unwrap_or(' ').to_ascii_lowercase();
     let need = |w: &[Word], n: usize| if w.len() < n { Err("something is missing in its line".to_string()) } else { Ok(()) };
@@ -254,6 +258,7 @@ fn element(line: &str) -> Result<Element, String> {
     let (nodes, what) = match letter {
         'r' | 'c' | 'l' => {
             let mut p = named(&mut w)?;
+            need(&w, 2)?;
             let nodes = two(&w);
             let mut rest = w.split_off(2);
             let value = take(&mut p, &letter.to_string());
@@ -758,7 +763,7 @@ mod tests {
     #[test]
     fn files_that_cannot_be_used_say_why() {
         for (text, word) in [
-            (".subckt a 1 2\nR1 1 2 1", ".ends"), (".include other.lib", "other.lib"), ("* LTspice Encrypted File\n* aa bb", "encrypted"), (".model x", "line 1"), (".subckt a 1\nR1 1 0 {1+}\n.ends", "R1"), ("R1 a b {", "brace"),
+            (".subckt a 1 2\nR1 1 2 1", ".ends"), (".include other.lib", "other.lib"), ("* LTspice Encrypted File\n* aa bb", "encrypted"), (".model x", "line 1"), (".subckt a 1\nR1 1 0 {1+}\n.ends", "R1"), ("R1 a b {", "brace"), ("R1 a b}1k", "brace"),
         ] {
             let e = Deck::parse(text).unwrap_err();
             assert!(e.contains(word), "{text}: {e}");

@@ -985,7 +985,7 @@ fn settings(c: &Component, s: &Symbol, kind: Kind) -> Result<Vec<SettingNow>, St
             (Kind::Battery, "voltage") => schematic(text, "V"),
             (Kind::Led, "vf") => Some(kinds::led_voltage(&about).unwrap_or(2.0)),
             (Kind::Zener | Kind::TwoWay, "vz") => kinds::zener_voltage(text),
-            (Kind::Regulator, "voltage") => if s.pins.iter().any(|p| models::role(&p.name) == Some(Role::Adjust)) { Some(1.25) } else { kinds::fixed_voltage(text).or_else(|| kinds::fixed_voltage(&s.name)) },
+            (Kind::Regulator, "voltage") => if s.pins.iter().any(|p| models::role(&kinds::called(p)) == Some(Role::Adjust)) { Some(1.25) } else { kinds::fixed_voltage(text).or_else(|| kinds::fixed_voltage(&s.name)) },
             (Kind::Switch, "closed") => name.contains("BRIDGED").then_some(1.0),
             (Kind::Changeover, "position") => (name.contains("JUMPER") && !name.contains("BRIDGED")).then_some(0.0),
             _ => None,
@@ -998,7 +998,7 @@ fn settings(c: &Component, s: &Symbol, kind: Kind) -> Result<Vec<SettingNow>, St
 /// The pins of a symbol in the order its kind needs them, once for each copy of it in the housing.
 pub fn roles(kind: Kind, s: &Symbol) -> Result<Vec<Vec<String>>, String> {
     let pins: Vec<&Pin> = s.pins.iter().collect();
-    let name = |p: &Pin| kinds::pin_name(&p.name);
+    let name = |p: &Pin| kinds::called(p);
     let number = |p: &&Pin| p.number.clone();
     let wrong = || format!("the pins of its symbol are not those of {}", kind.words());
     let called = |n: &str| pins.iter().find(|p| name(p) == n).map(number);
@@ -1077,7 +1077,7 @@ fn circuits(kind: Kind, s: &Symbol) -> Option<Vec<Vec<String>>> {
         Kind::Reference => &[&[Cathode], &[Anode], &[Reference]],
         _ => &[&[Ground], &[Trigger], &[Out], &[Reset], &[Control], &[Threshold], &[Discharge], &[High]],
     };
-    let role = |p: &Pin| models::role(&kinds::pin_name(&p.name));
+    let role = |p: &Pin| models::role(&kinds::called(p));
     let mut units: Vec<u32> = s.pins.iter().filter(|p| role(p) == Some(want[if kind == Kind::OpAmp || kind == Kind::Comparator { 4 } else { 0 }][0])).map(|p| p.unit).collect();
     units.dedup();
     let out: Option<Vec<Vec<String>>> = units.iter().map(|u| {

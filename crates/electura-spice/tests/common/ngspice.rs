@@ -25,10 +25,14 @@ struct Vector {
 type Say = extern "C" fn(*mut c_char, c_int, *mut c_void) -> c_int;
 type Exit = extern "C" fn(c_int, bool, bool, c_int, *mut c_void) -> c_int;
 
+type Circ = unsafe extern "C" fn(*const *const c_char) -> c_int;
+type Command = unsafe extern "C" fn(*const c_char) -> c_int;
+type Find = unsafe extern "C" fn(*const c_char) -> *const Vector;
+
 pub struct Judge {
-    circ: unsafe extern "C" fn(*const *const c_char) -> c_int,
-    command: unsafe extern "C" fn(*const c_char) -> c_int,
-    vector: unsafe extern "C" fn(*const c_char) -> *const Vector,
+    circ: Circ,
+    command: Command,
+    vector: Find,
 }
 
 static SAID: Mutex<String> = Mutex::new(String::new());
@@ -56,7 +60,7 @@ fn open() -> Option<Judge> {
         let get = |name: &str| dlsym(lib, CString::new(name).unwrap().as_ptr());
         let init: unsafe extern "C" fn(Say, Say, Exit, *const c_void, *const c_void, *const c_void, *const c_void) -> c_int = std::mem::transmute(get("ngSpice_Init"));
         init(say, say, exit, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null());
-        Some(Judge { circ: std::mem::transmute(get("ngSpice_Circ")), command: std::mem::transmute(get("ngSpice_Command")), vector: std::mem::transmute(get("ngGet_Vec_Info")) })
+        Some(Judge { circ: std::mem::transmute::<*mut c_void, Circ>(get("ngSpice_Circ")), command: std::mem::transmute::<*mut c_void, Command>(get("ngSpice_Command")), vector: std::mem::transmute::<*mut c_void, Find>(get("ngGet_Vec_Info")) })
     }
 }
 

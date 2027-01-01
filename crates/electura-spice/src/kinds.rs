@@ -4,7 +4,7 @@
 //! It is read from the symbol, its pins and the value, in that order of trust, so that symbols from
 //! KiCad and from a supplier's catalogue are known as well as our own.
 
-use electura_core::model::Symbol;
+use electura_core::model::{Pin, Symbol};
 use electura_core::netlist::Component;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -157,16 +157,23 @@ pub fn pin_name(name: &str) -> String {
     name.chars().filter(|c| !"~{}/ ".contains(*c)).collect::<String>().to_uppercase()
 }
 
+/// What a pin is called: by its number when it has no name, as in some libraries the number is `B` or `K`.
+pub fn called(p: &Pin) -> String {
+    pin_name(if p.name.trim().is_empty() { &p.number } else { &p.name })
+}
+
 /// What a part is, if its symbol says so.
 pub fn recognise(c: &Component, s: &Symbol) -> Option<Kind> {
     let name = s.name.to_uppercase();
     let value = c.value.to_uppercase();
     let words = format!(" {} {} {} {} ", s.name, s.description, s.keywords, c.value).to_lowercase().replace(['_', '-', ',', '/'], " ");
     let has = |w: &str| words.contains(w);
-    let pins: Vec<String> = s.pins.iter().map(|p| pin_name(&p.name)).collect();
+    let pins: Vec<String> = s.pins.iter().map(called).collect();
     let pin = |n: &str| pins.iter().any(|p| p == n);
     let every = |list: &[&str]| list.iter().all(|n| pin(n));
-    let prefix: String = c.reference.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_uppercase();
+    // On the sheet of a block it is `BLOCK1:R13`.
+    let own = c.reference.rsplit([':', '/']).next().unwrap_or_default();
+    let prefix: String = own.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_uppercase();
     let prefix = if prefix.is_empty() { s.prefix.to_uppercase() } else { prefix };
     let p = prefix.as_str();
     let n = s.pins.len();
@@ -369,7 +376,6 @@ mod tests {
     /// Every symbol of the library that comes with the program is known, or is known to have no model.
     #[test]
     fn our_own_symbols() {
-        use electura_core::model::Symbol;
         let of = |s: &Symbol| recognise(&Component { reference: format!("{}1", s.prefix), value: s.props.get("value").cloned().unwrap_or(s.name.clone()), footprint: String::new(), symbol: s.id.clone(), description: String::new(), props: Default::default(), dnp: false, units: vec![] }, s);
         let all = electura_library::builtin();
         let kind = |name: &str| of(all.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no {name}")));

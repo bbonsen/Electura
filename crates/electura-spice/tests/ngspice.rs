@@ -1,6 +1,8 @@
 //! The same circuits in Electura and in ngspice. They need KiCad on this machine:
 //! `cargo test -p electura-spice --test ngspice -- --ignored`.
 
+#![cfg(unix)]
+
 mod common;
 #[path = "common/ngspice.rs"]
 mod ngspice;

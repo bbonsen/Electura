@@ -360,7 +360,7 @@ impl Builder {
                 }
                 let none = vec![];
                 let others = coupled.get(&f.name).unwrap_or(&none);
-                let d = device::Inductor::new(&mut self.c.pattern, &mut self.c.states, at[0], at[1], self.c.current[&f.name], v, fr.maybe(start)?, others);
+                let d = device::Inductor::new(&mut self.c.pattern, &mut self.c.states, [at[0], at[1], self.c.current[&f.name]], v, fr.maybe(start)?, others);
                 self.push(f, at, Box::new(d));
             }
             What::Coupling { .. } => {}

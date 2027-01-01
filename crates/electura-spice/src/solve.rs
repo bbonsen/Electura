@@ -109,8 +109,9 @@ impl Solver {
                     (far, worst) = (d, i);
                 }
             }
-            // A node that hardly anything holds cannot be known better than the sums of its currents are.
-            if (6..).contains(&round) && !held && !first && far < 1e4 && self.system.met(&self.guess, AMPS, 1e-12) {
+            // A node that hardly anything holds cannot be known better than the sums of its currents are. It
+            // gets time to come down from a first guess, as a diode gives way by 50 mV a round.
+            if round >= if matches!(mode, Mode::Settled) { 30 } else { 6 } && !held && !first && far < 1e4 && self.system.met(&self.guess, AMPS, 1e-12) {
                 return Ok(round);
             }
             // Guesses that go back and forth are made to meet in the middle.

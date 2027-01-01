@@ -84,8 +84,10 @@ impl<const N: usize> D<N> {
     }
 }
 
+// A sum has the slopes of both, a product those of each times the other: no slip of the pen.
 macro_rules! op {
     ($op:ident, $f:ident, |$a:ident, $b:ident| $v:expr, $x:expr, $y:expr) => {
+        #[allow(clippy::suspicious_arithmetic_impl)]
         impl<const N: usize> $op for D<N> {
             type Output = D<N>;
             fn $f(self, o: D<N>) -> D<N> {
@@ -94,6 +96,7 @@ macro_rules! op {
                 D { v: $v, d: std::array::from_fn(|i| self.d[i] * x + o.d[i] * y) }
             }
         }
+        #[allow(clippy::suspicious_arithmetic_impl)]
         impl<const N: usize> $op<f64> for D<N> {
             type Output = D<N>;
             fn $f(self, o: f64) -> D<N> {
@@ -102,6 +105,7 @@ macro_rules! op {
                 D { v: $v, d: self.d.map(|d| d * x) }
             }
         }
+        #[allow(clippy::suspicious_arithmetic_impl)]
         impl<const N: usize> $op<D<N>> for f64 {
             type Output = D<N>;
             fn $f(self, o: D<N>) -> D<N> {

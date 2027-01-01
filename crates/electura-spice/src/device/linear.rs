@@ -75,8 +75,10 @@ pub struct Inductor {
 const WIRE: f64 = 1e-9;
 
 impl Inductor {
-    pub fn new(p: &mut Pattern, s: &mut States, a: usize, c: usize, current: usize, value: f64, start: Option<f64>, others: &[(usize, f64)]) -> Inductor {
-        let mut at = vec![a, c, current];
+    /// `ends` are its two ends and its current.
+    pub fn new(p: &mut Pattern, s: &mut States, ends: [usize; 3], value: f64, start: Option<f64>, others: &[(usize, f64)]) -> Inductor {
+        let [a, c, current] = ends;
+        let mut at = ends.to_vec();
         at.extend(others.iter().map(|o| o.0));
         at.push(0);
         Inductor { b: Block::of(p, &[a, c, current, 0], &at), value, start, state: s.charge(), others: others.iter().map(|o| o.1).collect() }

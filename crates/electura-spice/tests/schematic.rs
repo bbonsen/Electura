@@ -146,6 +146,7 @@ fn a_sweep_changes_one_thing() {
     b.sim().run = SimRun { kind: SimKind::Sweep, sweep: Some(SimSweep { what: "v1".into(), from: -5.0, to: 5.0, points: 101, log: false }), ..Default::default() };
     let r = b.run();
     near(measure(&r, "net:OUT", "min"), -2.5, 1e-3, "half of it");
+    assert_eq!(r["x"]["values"].as_array().unwrap().len(), 101, "every value that was asked for");
     assert!(measure(&r, "net:OUT", "max") < 0.9);
     b.sim().run.sweep = Some(SimSweep { what: "/|R1".into(), from: 10.0, to: 1e6, points: 61, log: true });
     b.sim().sources[0].wave = SimWave::Steady { value: 0.4 };
@@ -153,6 +154,15 @@ fn a_sweep_changes_one_thing() {
     assert_eq!(r["x"]["label"], "R1");
     assert_eq!(r["x"]["unit"], "Ω");
     near(measure(&r, "net:OUT", "min"), 0.4 / 1001.0, 1e-3, "1 MΩ");
+}
+
+/// Nothing drives the LED: what is left of the search is no voltage.
+#[test]
+fn a_net_that_nothing_drives_rests_at_nothing() {
+    let mut b = Bench::new("R1 R 330 OUT A\nD1 LED red GND A\nR2 R 1k IN GND");
+    b.steady("V1", "R2.1", 5.0);
+    let r = b.run();
+    assert!(volts(&r, "OUT").abs() < 1e-3, "{}", volts(&r, "OUT"));
 }
 
 /// A model of a maker, in the two forms it comes in.
@@ -251,4 +261,28 @@ fn every_part_of_the_library() {
     }
     println!("{counted} calculated, {open} not");
     assert!(counted > 100, "{counted}");
+}
+
+/// As in imported designs: references with the name of the block before them, pins that have only a number.
+#[test]
+fn parts_of_other_libraries() {
+    let mut b = Bench::new("R1 R 1k VCC C\nR2 R 100k VCC B\nT1 MMBT3904 X B GND C\nC1 C 100n C GND");
+    for s in b.project.symbols.values_mut() {
+        for p in &mut s.pins {
+            if s.name == "MMBT3904" {
+                p.number.clone_from(&p.name);
+            }
+            p.name.clear();
+        }
+    }
+    for p in &mut b.sheet().parts {
+        p.reference = format!("OUT1:{}", p.reference);
+    }
+    b.steady("V1", "R1.1", 5.0);
+    let run = b.start();
+    let missing: Vec<_> = run.plan().parts.iter().filter(|p| p.status == Status::Missing).map(|p| (&p.reference, &p.why)).collect();
+    assert!(missing.is_empty(), "{missing:?}");
+    let r = b.run();
+    let (vb, vc) = (volts(&r, "B"), volts(&r, "C"));
+    assert!((0.6..0.8).contains(&vb) && vc < 0.3, "{vb} {vc}");
 }

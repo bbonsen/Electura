@@ -40,10 +40,6 @@ lto = true
 [profile.release.package.electura-route]
 opt-level = 3
 
-# A run solves its equations thousands of times.
-[profile.release.package.electura-spice]
-opt-level = 3
-
 # Solving equations takes minutes in the tests without it.
 [profile.dev.package.electura-sim]
 opt-level = 2

@@ -5,7 +5,7 @@
 //! it is. What is left is for the user to say.
 
 use crate::deck::Outline;
-use crate::kinds::{pin_name, Kind};
+use crate::kinds::{called, pin_name, Kind};
 use electura_core::model::Symbol;
 use serde::Serialize;
 
@@ -176,7 +176,7 @@ pub fn write_pins(m: &Match) -> String {
 /// are returned as well. `kind` says what the part is, if that is known.
 pub fn fit(offer: &Offer, s: &Symbol, kind: Option<Kind>) -> (Match, Vec<String>) {
     let mut node_role: Vec<Option<Role>> = offer.nodes.iter().map(|n| role(&n.about).or_else(|| role(&n.name))).collect();
-    let pin_role = |p: &electura_core::model::Pin| role(&pin_name(&p.name));
+    let pin_role = |p: &electura_core::model::Pin| role(&called(p));
     // An adjustable regulator has no ground: what one calls adjust, the other may call common.
     if kind == Some(Kind::Regulator) {
         let adjusts = s.pins.iter().any(|p| pin_role(p) == Some(Role::Adjust));
@@ -194,7 +194,7 @@ pub fn fit(offer: &Offer, s: &Symbol, kind: Option<Kind>) -> (Match, Vec<String>
     // Units with the same pins as the first are as many circuits; the others, such as one with the
     // supply pins, belong to each of them.
     let names = |u: u32| {
-        let mut n: Vec<String> = s.pins.iter().filter(|p| p.unit == u).map(|p| pin_name(&p.name)).collect();
+        let mut n: Vec<String> = s.pins.iter().filter(|p| p.unit == u).map(called).collect();
         n.sort();
         n
     };

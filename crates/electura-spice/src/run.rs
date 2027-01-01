@@ -280,6 +280,7 @@ impl Run {
         let word = self.word(&s.c.unknowns[*i]);
         match t {
             Trouble::Stuck(_) => format!("{at}No solution: nothing says what {word} is, or two things say something different.{around} Look for two sources, or a source and an inductor, between the same nets."),
+            Trouble::Restless(_) if self.run.kind != SimKind::Time => format!("{at}No solution found: {word} keeps jumping.{around} A circuit that oscillates never settles: look at it over time instead. If it should settle, a value may be wrong by a factor of a thousand, or a part may be the wrong way round."),
             Trouble::Restless(_) => format!("{at}No solution found: {word} keeps jumping.{around} Often a value there is wrong by a factor of a thousand, or a part is the wrong way round. A little resistance in series with a capacitor or source there can help as well."),
         }
     }
@@ -461,7 +462,8 @@ impl Run {
                     c.iter_mut().filter(|v| v.abs() < least).for_each(|v| *v = 0.0);
                     c
                 }).collect();
-                let kept = thin(&self.x, &columns);
+                // The values of a sweep were asked for, so they are all in the table.
+                let kept = if self.run.kind == SimKind::Sweep { (0..self.x.len()).collect() } else { thin(&self.x, &columns) };
                 let (label, unit) = match &self.swept {
                     Some((name, unit)) if kind == SimKind::Sweep => (name.clone(), *unit),
                     _ => ("Time".to_string(), "s"),
