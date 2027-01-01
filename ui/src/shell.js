@@ -1,6 +1,6 @@
 // The shell: one place where every part of the interface registers what it adds to the window.
 //
-//   register({ id, menu, tools, panels, dialogs, overlays, commands, shortcuts })
+//   register({ id, menu, tools, panels, dialogs, overlays, commands, shortcuts, keys })
 //
 // Today's schematic and board use it like any later feature. A feature lives in a folder of its own,
 // `src/features/<name>/index.js`, and is loaded because the folder is there; see features/README.md
@@ -12,7 +12,7 @@ import { setSystemMenus, onSystemMenu } from './platform.js';
 
 // ---- the registry ----------------------------------------------------------------------------------
 
-const KINDS = ['menu', 'tools', 'panels', 'dialogs', 'overlays', 'commands', 'shortcuts'];
+const KINDS = ['menu', 'tools', 'panels', 'dialogs', 'overlays', 'commands', 'shortcuts', 'keys'];
 const registry = Object.fromEntries(KINDS.map((k) => [k, []]));
 const features = new Set();
 let started = false;
@@ -21,6 +21,7 @@ let started = false;
 const MENUS = [
   { id: 'file', label: 'File', icon: 'file', title: 'Open, save, import and export', groups: [['project'], ['import', 'Import'], ['export', 'Export']] },
   { id: 'tools', label: 'Tools', icon: 'tools', title: 'Work Electura does for you', groups: [] },
+  { id: 'help', label: 'Help', icon: 'help', title: 'How to do things, and all keys', groups: [['pages'], ['about']] },
 ];
 const SIDES = ['left', 'right', 'bottom'];
 
@@ -60,8 +61,9 @@ function check(feature) {
       if (kind === 'panels' && !(SIDES.includes(x.side) && (x.draw || x.mount))) bad(`${name} needs a side (${SIDES.join(', ')}) and draw or mount.`);
       if (kind === 'overlays' && !x.draw) bad(`${name} needs draw(ctx, view).`);
       if ((kind === 'commands' || kind === 'shortcuts') && !x.run) bad(`${name} needs run().`);
-      if (kind === 'shortcuts' && !x.key) bad(`${name} needs a key.`);
-      if (x.key) {
+      if ((kind === 'keys' || kind === 'shortcuts') && !(x.key && x.title)) bad(`${name} needs a key and a title.`);
+      // What the drawings read themselves is only listed: there a key depends on what is being done.
+      if (x.key && kind !== 'keys') {
         const other = [...seen.menu, ...seen.tools, ...seen.commands, ...seen.shortcuts].find((o) => o.key && keyId(o.key) === keyId(x.key) && sameMode(o, x));
         if (other) bad(`${name} wants the key ${x.key}, which belongs to "${other.id || other.label || other.title}".`);
       }
@@ -150,7 +152,7 @@ function drawToolbar() {
 function drawTool() {
   const tool = activeTool();
   for (const b of document.querySelectorAll('#toolbar button')) b.classList.toggle('active', b.dataset.tool === tool?.id);
-  $('hint').textContent = tool?.hint || '';
+  $('hint').replaceChildren(...(tool?.hint ? [tool.hint, helpButton(`tool/${state.mode}/${tool.id}`)] : []));
   const opts = $('tool-options');
   opts.replaceChildren();
   tool?.options?.(opts);
@@ -187,7 +189,7 @@ function drawMenus() {
 }
 
 let shownInSystem = '';
-const entryId = (x) => [x.menu, x.group, x.label].join('/');
+export const entryId = (x) => [x.menu, x.group, x.label].join('/');
 
 /** The same menus for the menu bar of a Mac. There the groups of File with a heading are menus in it. */
 export function systemMenus() {
@@ -201,7 +203,7 @@ export function systemMenus() {
       // A key of letters alone, such as Alt+A, would be taken from text that is being typed.
       else into.push({ id: entryId(x), label: x.label, ...(/^(Ctrl\+|F\d)/.test(x.key || '') ? { key: x.key } : {}) });
     }
-    return { label: m.label, items };
+    return { id: m.id, label: m.label, items };
   }).filter((m) => m.items.length);
 }
 
@@ -297,6 +299,9 @@ export function showPanel(id) {
   refresh();
 }
 
+/** The panel on the right that shows, or null. */
+export const rightPanelNow = () => current('right', rightPanel);
+
 /** Open or close the list at the bottom. */
 export function toggleBottom(open) {
   $('issues').classList.toggle('collapsed', open === undefined ? undefined : !open);
@@ -318,6 +323,21 @@ export function openDialog(id, ...args) {
   d.open?.(el, ...args);
   if (!el.open) el.showModal();
 }
+
+// ---- help ------------------------------------------------------------------------------------------------
+
+let helper = null;
+/** `fn(topic)` shows the help; features/help gives it. */
+export const onHelp = (fn) => { helper = fn; };
+/**
+ * Show the help about a thing, by its topic: 'tool/board/route', 'dialog/fab', 'panel/heat',
+ * 'menu/file/project/Save', 'finding/drc/short'. Which page that is stands in the pages (docs/help).
+ */
+export const help = (topic) => helper?.(topic);
+/** A small question mark that does so, to put beside the thing. */
+export const helpButton = (topic) => h('button', {
+  type: 'button', class: 'help-link', title: 'Help about this', 'aria-label': 'Help about this', dataset: { help: topic }, onclick: (e) => { e.stopPropagation(); help(topic); },
+}, icon('help'));
 
 // ---- overlays ----------------------------------------------------------------------------------------
 
@@ -407,9 +427,9 @@ register({
   id: 'shell',
   dialogs: [{ id: 'palette', mount: (el) => { drawPalette = mountPalette(el); }, open: () => drawPalette() }],
   shortcuts: [
-    { key: 'Ctrl+Shift+P', run: () => openDialog('palette') },
-    { key: 'F1', run: () => setMode('schematic') },
-    { key: 'F2', run: () => setMode('board') },
+    { key: 'Ctrl+Shift+P', title: 'Everything you can do, by name', run: () => openDialog('palette') },
+    { key: 'F1', title: 'Go to the schematic', run: () => setMode('schematic') },
+    { key: 'F2', title: 'Go to the board', run: () => setMode('board') },
   ],
 });
 

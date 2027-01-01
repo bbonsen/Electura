@@ -12,7 +12,7 @@ The development server lists the folders on every reload. The desktop app and a 
 ```js
 import { register, style } from '../../shell.js';
 style(new URL('./name.css', import.meta.url));
-register({ id: 'name', menu, tools, panels, dialogs, overlays, commands, shortcuts });
+register({ id: 'name', menu, tools, panels, dialogs, overlays, commands, shortcuts, keys });
 ```
 
 Every part is a list and optional. All entries may have `mode` (`'schematic'` or `'board'`; both when
@@ -21,13 +21,34 @@ left out), `when()` (shown while it returns true; call `refresh()` when the answ
 
 | Part | Entry |
 |---|---|
-| `menu` | `{ menu: 'file' \| 'tools', group, label, action, key? }`. Groups of *File*: `project`, `import`, `export`. In *Tools* the name of the group is its heading. |
+| `menu` | `{ menu: 'file' \| 'tools' \| 'help', group, label, action, key? }`. Groups of *File*: `project`, `import`, `export`. In *Tools* the name of the group is its heading. |
 | `tools` | `{ id, mode, icon, tip, key?, group?, hint?, options?(bar), choose?(), active?(), pointer?(kind, at), press?(event) }`. `icon` is a name from `ui.js` or an SVG path on a 24 × 24 grid. `pointer` gets `'down'`, `'move'`, `'up'` and `{ x, y, gx, gy, event }`, `gx` and `gy` snapped to the grid. |
 | `panels` | `{ id, side: 'left' \| 'right' \| 'bottom', title, draw(el), on: [events], className?, grow?, head?() }`, or `mount(el)` for a panel that redraws itself. The element has the panel's id. At the bottom, `status()` gives `{ kind: 'ok' \| 'warn' \| 'error', badge, text }`. |
 | `dialogs` | `{ id, mount(dialog), open?(dialog, ...args), className? }`, opened with `openDialog(id, ...args)`. |
 | `overlays` | `{ id, mode, title?, color?, draw(ctx, view) }`. On the board it is drawn over the copper and under the names and the connections still to make, in millimetres; `view` is `{ x, y, k, px, width, height, layer, layerVisible(i), colors }`, with `px` one screen pixel. On a sheet it is drawn on top, in the sheet's units, and `view` is `{ x, y, k, px, width, height, colors }`. With a `title` it can be hidden in the list of layers, where `color` (CSS) marks it. |
 | `commands` | `{ id, title, run, key? }`, found with `Ctrl+Shift+P`. Menu entries and tools are found there without a command of their own. |
-| `shortcuts` | `{ key: 'Ctrl+Shift+K', run }`. `Ctrl` is `⌘` on a Mac. Keys the drawing uses itself (`README.md`) win. |
+| `shortcuts` | `{ key: 'Ctrl+Shift+K', title, run }`. `Ctrl` is `⌘` on a Mac. Keys the drawing uses itself win. |
+| `keys` | `{ key, title, group? }`: a key your feature reads itself, for the list of keys in the help. `'R / Shift+R'` names two; `group` is a heading such as *While routing*. |
+
+## Help
+
+Every menu entry, tool, panel, dialog, command and check finding needs a place in the pages of `docs/help/`, which
+the app and GitHub both show; `ui/tests/help.test.mjs` fails until it has one. Under the heading of the section that
+explains it, name it in a comment, one topic per line:
+
+```
+## Count things
+
+<!-- help
+menu/tools/Sample/Count to 50 million
+tool/board/sample-mark
+dialog/sample
+finding/drc/short
+-->
+```
+
+`helpButton('dialog/sample')` from `shell.js` makes the question mark that leads there: put one in the head of a dialog
+or panel and beside each finding. Tools have theirs in the hint.
 
 Events for `on` are listed in `store.js`.
 

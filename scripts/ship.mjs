@@ -13,7 +13,7 @@ const ship = join(root, 'target', 'ship');
 
 // ---- the interface -------------------------------------------------------------------------------
 
-for (const made of ['electura.wasm', 'features.json']) {
+for (const made of ['electura.wasm', 'features.json', 'help.json']) {
   if (!existsSync(join(root, 'ui', 'core', made))) throw new Error(`ui/core/${made} is missing: run npm run wasm first.`);
 }
 const ui = join(root, 'ui');

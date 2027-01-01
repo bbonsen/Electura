@@ -9,6 +9,7 @@ use serde::Deserialize;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Entry {
     Menu {
+        id: Option<String>,
         label: String,
         items: Vec<Entry>,
     },
@@ -26,7 +27,8 @@ pub enum Entry {
     },
 }
 
-/// Put the page's menus in the menu bar: the first in the place of File, the others before Window.
+/// Put the page's menus in the menu bar: the first in the place of File, Help in that of
+/// the system's own, the others before Window.
 #[tauri::command]
 pub fn set_menus(app: tauri::AppHandle, menus: Vec<Entry>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -40,7 +42,7 @@ pub fn set_menus(app: tauri::AppHandle, menus: Vec<Entry>) -> Result<(), String>
 pub mod mac {
     use super::Entry;
     use crate::ask;
-    use tauri::menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
+    use tauri::menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
     use tauri::{AppHandle, Emitter, Result, Wry};
 
     /// Before the name the page has for an entry, so that it cannot be taken for one of our own.
@@ -80,16 +82,29 @@ pub mod mac {
             window.remove_at(window.items()?.len() - 1)?;
         }
         let before = menu.items()?.iter().position(|item| item.id() == WINDOW_SUBMENU_ID).unwrap_or(1);
+        let (help, others): (Vec<&Entry>, Vec<&Entry>) = others.iter().partition(|e| is_help(e));
         for (i, other) in others.iter().enumerate() {
             menu.insert(entry(app, other)?.as_ref(), before + i)?;
+        }
+        if let Some(help) = help.first() {
+            // One Help menu, not two: the system's is empty.
+            if let Some(own) = menu.get(HELP_SUBMENU_ID).and_then(|item| item.as_submenu().cloned()) {
+                menu.remove(&own)?;
+            }
+            menu.append(entry(app, help)?.as_ref())?;
         }
         Ok(menu)
     }
 
+    fn is_help(e: &Entry) -> bool {
+        matches!(e, Entry::Menu { id: Some(id), .. } if id == "help")
+    }
+
     fn entry(app: &AppHandle, e: &Entry) -> Result<Box<dyn IsMenuItem<Wry>>> {
         Ok(match e {
-            Entry::Menu { label, items } => {
-                let menu = Submenu::new(app, label, true)?;
+            Entry::Menu { label, items, .. } => {
+                // By this name the system knows it, and puts its search field in it.
+                let menu = if is_help(e) { Submenu::with_id(app, HELP_SUBMENU_ID, label, true)? } else { Submenu::new(app, label, true)? };
                 for item in items {
                     menu.append(entry(app, item)?.as_ref())?;
                 }
@@ -117,17 +132,17 @@ mod tests {
 
     #[test]
     fn the_menus_of_the_page_are_understood() {
-        let text = r#"[{"label":"File","items":[{"id":"file/project/Save","label":"Save","key":"Ctrl+S"},{"divider":true},
+        let text = r#"[{"id":"file","label":"File","items":[{"id":"file/project/Save","label":"Save","key":"Ctrl+S"},{"divider":true},
             {"label":"Import","items":[{"id":"x","label":"KiCad"}]},{"heading":"Board"}]}]"#;
         let menus: Vec<Entry> = serde_json::from_str(text).unwrap();
         let item = |id: &str, label: &str, key: Option<&str>| Entry::Item { id: id.into(), label: label.into(), key: key.map(String::from) };
         let items = vec![
             item("file/project/Save", "Save", Some("Ctrl+S")),
             Entry::Divider { _divider: true },
-            Entry::Menu { label: "Import".into(), items: vec![item("x", "KiCad", None)] },
+            Entry::Menu { id: None, label: "Import".into(), items: vec![item("x", "KiCad", None)] },
             Entry::Heading { heading: "Board".into() },
         ];
-        assert_eq!(menus, [Entry::Menu { label: "File".into(), items }]);
+        assert_eq!(menus, [Entry::Menu { id: Some("file".into()), label: "File".into(), items }]);
         assert!(serde_json::from_str::<Vec<Entry>>(r#"[{"label":"no id"}]"#).is_err());
         #[cfg(target_os = "macos")]
         assert_eq!(mac::system_key("Ctrl+Shift+S"), "Cmd+Shift+S");
