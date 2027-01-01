@@ -1,7 +1,7 @@
 // Simulation of the circuit: the panel, the tools for sources and probes, and the run. The graph is in
 // plot.js, the marks on the sheet in marks.js, and the work is done by crates/electura-spice.
 
-import { register, style, refresh, showPanel } from '../../shell.js';
+import { register, style, refresh, showPanel, helpButton } from '../../shell.js';
 import { state, on, emit, currentTab, goTo, select, setMode, setTool, configuration } from '../../store.js';
 import { h, toast, fail, icon } from '../../ui.js';
 import { call } from '../../core.js';
@@ -135,7 +135,7 @@ function drawValues() {
       h('select', { 'aria-label': 'Add a signal to the graph', onchange: (e) => { add(e.target.value); e.target.blur(); } }, h('option', { value: '' }, 'Add a signal…'),
         [['Voltages', 'net:'], ['Currents', 'source:']].map(([t, head]) => { const mine = extra.filter((s) => s.id.startsWith(head)); return mine.length ? h('optgroup', { label: t }, mine.map((s) => h('option', { value: s.id }, s.name))) : null; }),
         probes().filter((p) => now().hidden.has(p.id)).map((p) => h('option', { value: p.id }, label(p)))),
-      h('button', { class: 'icon small', title: 'Show all of it', 'aria-label': 'Show all of it', onclick: () => graph.whole() }, icon('fit')),
+      h('button', { class: 'icon small', title: 'Show all of it', 'aria-label': 'Show all of it', onclick: () => graph.whole() }, icon('fit')), helpButton('panel/sim-graph'),
       a !== null || b !== null ? h('button', { class: 'small', onclick: () => graph.clear() }, 'Clear cursors') : null),
     a !== null && b !== null && r.x.unit === 's' ? h('p', {}, `From A to B: ${show(Math.abs(b - a), 's')}, which is ${show(1 / Math.abs(b - a), 'Hz')}`) : null,
     ...list.map((c) => h('div', { class: 'sim-curve' },
@@ -272,7 +272,8 @@ function findingView(f) {
     h('div', {}, place ? h('button', { title: 'Show it on the sheet', onclick: () => reveal(f.path, f.x, f.y, f.items) }, f.message) : h('span', {}, f.message),
       f.fix ? h('button', { class: 'outline small', onclick: () => fix(f.fix) }, f.fix.label || 'Take it away') : null,
       f.code === 'sim-no-source' ? h('button', { class: 'outline small', onclick: () => setTool('sim-source') }, 'Place a source') : null,
-      f.code === 'sim-no-model' ? h('button', { class: 'outline small', onclick: () => { const p = check().parts.find((x) => x.parts.some((k) => f.items.includes(k.split('|').pop()))); now().part = p?.ref || null; unfolded.add('parts'); draw(); panel?.querySelector(`[data-key="part:${p?.ref}"]`)?.scrollIntoView({ block: 'center' }); } }, 'Choose a model') : null));
+      f.code === 'sim-no-model' ? h('button', { class: 'outline small', onclick: () => { const p = check().parts.find((x) => x.parts.some((k) => f.items.includes(k.split('|').pop()))); now().part = p?.ref || null; unfolded.add('parts'); draw(); panel?.querySelector(`[data-key="part:${p?.ref}"]`)?.scrollIntoView({ block: 'center' }); } }, 'Choose a model') : null),
+    helpButton(`finding/simulation/${f.code}`));
 }
 
 function resultView(r) {
@@ -324,9 +325,9 @@ function draw(el = panel) {
     found.length ? h('section', {}, h('h3', {}, broken ? 'Before it can run' : 'Findings'), grouped(found).map(findingView)) : null,
     h('div', { class: 'actions' },
       h('button', { class: 'primary', disabled: n.running || broken, dataset: { key: 'go' }, onclick: simulate }, n.running ? 'Running…' : n.result ? 'Run again' : 'Run'),
-      h('button', { class: 'outline', onclick: close }, 'Close')),
-    n.error ? h('div', { class: 'sim-error', role: 'alert' }, n.error) : null,
-    n.error && n.over ? h('button', { class: 'outline small', onclick: () => { chooseKind('time'); simulate(); } }, 'Look over time') : null,
+      h('button', { class: 'outline', onclick: close }, 'Close'), helpButton('panel/simulation')),
+    n.error ? h('div', { class: 'sim-finding' }, h('div', {}, h('div', { class: 'sim-error', role: 'alert' }, n.error),
+      n.over ? h('button', { class: 'outline small', onclick: () => { chooseKind('time'); simulate(); } }, 'Look over time') : null), helpButton('finding/simulation/sim-no-solution')) : null,
     n.result ? resultView(n.result) : null,
     h('section', {},
       folded('parts', missing ? `Models of the parts (${missing} without)` : 'Models of the parts', h('p', {}, 'What each part is calculated as. Click on one to change it, or to load the model of its maker.'), partsView(c, n, draw)),
@@ -428,6 +429,10 @@ const PROBE = 'M4 20l6-6 M9 11l4 4 M11 13l7.500-7.500a1.800 1.800 0 0 0-2.500-2.
 
 register({
   id: 'simulation',
+  keys: [
+    ['ArrowLeft / ArrowRight', 'Move cursor A; with Shift further'], ['Alt+ArrowLeft / Alt+ArrowRight', 'Move cursor B'],
+    ['+ / = / -', 'Zoom in or out'], ['0', 'Show all of it'], ['Esc', 'Take the cursors away'],
+  ].map(([key, title]) => ({ key, title, mode: 'schematic', group: 'In the graph of a simulation' })),
   menu: [{ menu: 'tools', group: 'Simulation', label: 'Simulate the circuit…', action: open }],
   tools: [
     { id: 'sim-source', mode: 'schematic', group: 'simulation', order: 20, icon: SOURCE, tip: 'Source for the simulation', hint: 'Click on the wire or pin that gets a voltage', ...tool('sim-source', placeSource) },

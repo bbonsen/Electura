@@ -29,6 +29,7 @@ In the app, press `?` for help with what you are doing at that moment. It works 
 
 ## Calculating
 
+* [Simulate the circuit](simulation.md): voltages and signals, before there is a board
 * [Voltage drop and heat](calculations.md)
 * [Functional safety (FMEDA)](fmeda.md)
 
