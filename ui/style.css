@@ -229,7 +229,7 @@ body[data-mode="schematic"] .board-only, body[data-mode="board"] .sch-only { dis
 #mode-switch { display: flex; background: var(--panel-2); border-radius: 8px; padding: 2px; flex: none; }
 #mode-switch button { height: 26px; padding: 0 12px; border-radius: 6px; color: var(--muted); }
 #mode-switch button.active { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-#tool-options .opt { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; }
+#tool-options .opt { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 #tool-options .opt input, #tool-options .opt select { height: 24px; width: 76px; }
 #tool-options .opt select { width: auto; }
 #toolbar {
@@ -247,7 +247,8 @@ body[data-mode="schematic"] .board-only, body[data-mode="board"] .sch-only { dis
 }
 #toolbar button:hover::after { opacity: 1; transition: opacity 0.1s 0.35s; }
 #tool-options {
-  position: absolute; left: 64px; top: 12px; display: flex; align-items: center; gap: 4px; padding: 4px;
+  position: absolute; left: 64px; top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px;
+  max-width: calc(100% - 76px); box-sizing: border-box;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
 }
 #tool-options:empty { display: none; }

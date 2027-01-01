@@ -85,7 +85,7 @@ button.pick span { overflow: hidden; text-overflow: ellipsis; }
 body[data-mode="board"] .preview { background: var(--pcb-bg); }
 #component-list .row .name { flex: none; max-width: 60%; }
 #component-list .row .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#tool-options .opts { display: flex; }
+#tool-options .opts { display: flex; flex-wrap: wrap; gap: 4px 0; }
 #tool-options .opt input.wide { width: 180px; }
 .shape-note { font-size: 12px; line-height: 1.5; }
 .shape-title { margin: 8px 0 0; }
