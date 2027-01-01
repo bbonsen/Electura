@@ -590,7 +590,7 @@ pub struct Footprint {
     #[serde(default)]
     pub graphics: Vec<FootprintGraphic>,
     /// Parts of an imported file that have no counterpart here, as text by file format (`kicad`),
-    /// so that they go back into a file of that format. Nothing in Electura shows or makes them.
+    /// so that they go back into a file of that format. Only the names of 3D models are read here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub foreign: BTreeMap<String, Vec<String>>,
     /// The 3D models chosen for it; an empty list asks for the simple body. Not given: those of the

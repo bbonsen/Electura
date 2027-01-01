@@ -30,6 +30,8 @@ pub enum Basis {
     Name,
     Usual,
     Guess,
+    /// Measured on the detailed model of the part.
+    Model,
 }
 
 /// The body of a component, standing on the board with the zero of its footprint at the origin. The

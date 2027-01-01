@@ -1,0 +1,9 @@
+[package]
+name = "electura-step"
+description = "3D models of components from STEP files: to look at, and as parts of a board in a STEP file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+electura-core.workspace = true

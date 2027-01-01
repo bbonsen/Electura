@@ -9,19 +9,23 @@
 //! solid, and [`collide`] looks where two of them meet.
 //!
 //! * [`body`] makes the body of a component from its footprint: the outline of the package, its pads
-//!   and what its name says. Nothing is taken from a library of models.
+//!   and what its name says.
+//! * [`model`] says which detailed model a component has and where it stands. Hosts that find its file
+//!   show that instead; `electura-step` reads it.
 //! * [`layers`] makes the board itself from what is plotted on it.
 
 pub mod body;
 pub mod collide;
 pub mod layers;
 pub mod mesh;
+pub mod model;
 pub mod step;
 pub mod triangulate;
 
 use crate::netlist::{Component, Netlist};
-use crate::{Board, BoardComponent, BoardSide, Project};
-use body::Body;
+use crate::{Board, BoardComponent, BoardSide, FootprintModel, Project};
+use body::{Basis, Body};
+use std::collections::BTreeSet;
 
 /// What something is made of, which decides how it looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -200,6 +204,8 @@ pub struct Placement {
 }
 
 impl Placement {
+    pub const HERE: Placement = Placement { o: [0.0; 3], x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0] };
+
     pub fn of(comp: &BoardComponent, thickness: f64) -> Placement {
         let (s, c) = comp.rot.to_radians().sin_cos();
         let bottom = comp.side == BoardSide::Bottom;
@@ -221,6 +227,11 @@ impl Placement {
         std::array::from_fn(|i| self.o[i] + d[i])
     }
 
+    /// The same place when what it is given in stands at `outer`.
+    pub fn within(&self, outer: &Placement) -> Placement {
+        Placement { o: outer.point(self.o), x: outer.turn(self.x), y: outer.turn(self.y) }
+    }
+
     pub fn solid(&self, s: &Solid) -> Solid {
         Solid { frame: Frame { o: self.point(s.frame.o), u: self.turn(s.frame.u), v: self.turn(s.frame.v) }, ..s.clone() }
     }
@@ -231,7 +242,10 @@ impl Placement {
 pub struct Placed<'a> {
     pub comp: &'a BoardComponent,
     pub place: Placement,
+    /// Also when it is shown by models: then it is as high as they are.
     pub body: Body,
+    /// The models that are there, to be shown instead of the body.
+    pub models: Vec<FootprintModel>,
 }
 
 /// What stands on a board, and what does not.
@@ -240,27 +254,41 @@ pub struct Parts<'a> {
     pub placed: Vec<Placed<'a>>,
     /// Components that are not fitted; they have no body.
     pub not_fitted: Vec<String>,
+    /// The files of all models that would be shown if they were there.
+    pub files: BTreeSet<String>,
 }
+
+/// The size of a model by the name of its file: its lowest and highest corner. `None` when there is no
+/// such file.
+pub type Sizes<'a> = &'a dyn Fn(&str) -> Option<[[f64; 3]; 2]>;
 
 /// The components of a board with their bodies. Mounting holes, test points, logos and other things
 /// without a part on them are left out, and so is what waits beside the board.
-pub fn parts<'a>(project: &'a Project, board: &'a Board, netlist: &Netlist) -> Parts<'a> {
+pub fn parts<'a>(project: &'a Project, board: &'a Board, netlist: &Netlist, sizes: Sizes) -> Parts<'a> {
     let mut out = Parts::default();
     let edge = crate::geom::points_box(&board.outline);
     for comp in &board.components {
         let Some(fp) = project.footprints.get(&comp.footprint) else { continue };
         let part: Option<&Component> = netlist.components.iter().find(|c| c.reference == comp.reference && !comp.free);
         let given = part.and_then(|c| c.props.get(body::HEIGHT)).and_then(|t| body::read_height(t));
-        let Some(body) = body::body(fp, given, board.stackup.thickness) else { continue };
+        let wanted = model::models(fp, Some(comp));
+        let found: Vec<([[f64; 3]; 2], FootprintModel)> = wanted.iter().filter_map(|m| Some((model::extent(m, sizes(&m.file)?), m.clone()))).collect();
+        let around = found.iter().map(|f| f.0).reduce(|a, b| [std::array::from_fn(|i| a[0][i].min(b[0][i])), std::array::from_fn(|i| a[1][i].max(b[1][i]))]);
+        let height = around.map(|a| a[1][2]).filter(|h| *h > 0.01);
+        let simple = body::body(fp, height.or(given), board.stackup.thickness).map(|b| Body { basis: if height.is_some() { Basis::Model } else { b.basis }, ..b });
         let beside = crate::board::component_box(comp, fp).is_some_and(|b| edge[0].is_finite() && crate::geom::box_gap(&b, &edge) > 0.0);
         if beside {
             continue;
         }
         if part.is_some_and(|c| c.dnp) {
-            out.not_fitted.push(comp.reference.clone());
+            if simple.is_some() {
+                out.not_fitted.push(comp.reference.clone());
+            }
             continue;
         }
-        out.placed.push(Placed { comp, place: Placement::of(comp, board.stackup.thickness), body });
+        out.files.extend(wanted.into_iter().map(|m| m.file));
+        let Some(body) = simple.or_else(|| model::block(around?)) else { continue };
+        out.placed.push(Placed { comp, place: Placement::of(comp, board.stackup.thickness), body, models: found.into_iter().map(|f| f.1).collect() });
     }
     out
 }

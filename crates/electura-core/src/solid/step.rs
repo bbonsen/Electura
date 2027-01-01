@@ -11,13 +11,38 @@ use crate::Board;
 use std::collections::HashMap;
 use std::fmt::Write;
 
-/// A thing of the assembly: solids of its own.
+/// A thing of the assembly: solids of its own, or a model from another STEP file.
 pub struct Part<'a> {
     pub name: String,
     pub about: String,
     pub solids: &'a [Solid],
+    pub model: Option<&'a dyn Source>,
     /// Where it stands, once for each use, with the name it has there.
     pub uses: Vec<(String, Placement)>,
+}
+
+/// A STEP file whose records can stand in ours. `electura-step` reads such files.
+pub trait Source {
+    /// The records with the numbers after `last`.
+    fn graft(&self, last: usize) -> Graft;
+}
+
+/// Records taken over from another file.
+pub struct Graft {
+    pub text: String,
+    /// The highest number in it.
+    pub last: usize,
+    /// What the file is about: as a rule one product.
+    pub roots: Vec<Root>,
+}
+
+/// A product in a graft: the numbers of its definition and of its shape, and of the coordinate system
+/// that the shape is given in, with where that one lies.
+#[derive(Clone, Copy, Debug)]
+pub struct Root {
+    pub definition: usize,
+    pub shape: usize,
+    pub zero: Option<(usize, Placement)>,
 }
 
 /// Text as the format wants it: in quotes, quotes doubled, anything beyond ASCII written as its number.
@@ -260,18 +285,31 @@ fn pieces(l: &Loop, outer: bool) -> (Vec<[f64; 2]>, Vec<Stretch>) {
     }
 }
 
+/// A component that is shown by models instead of its simple body: which, by their place in the list of
+/// models, and where each stands on the component.
+pub type Models = Vec<(usize, Placement)>;
+
 /// The board and what stands on it as an assembly, with zero at the lower left corner of the board on
-/// its underside.
-pub fn assembly(name: &str, board: &Board, holes: &[Hole], parts: &[Placed], date: Option<&str>) -> String {
+/// its underside. `models` has the models there are, each with its name, and `chosen` says for a
+/// component which of them it has; without any it gets its simple body.
+pub fn assembly(name: &str, board: &Board, holes: &[Hole], parts: &[Placed], models: &[(String, &dyn Source)], chosen: &dyn Fn(&Placed) -> Models, date: Option<&str>) -> String {
     let edge = points_box(&board.outline);
     let zero = if edge[0].is_finite() { [edge[0], -edge[3]] } else { [0.0; 2] };
     let shifted = |p: Placement| Placement { o: [p.o[0] - zero[0], p.o[1] - zero[1], p.o[2]], ..p };
     let plate = plate(board, holes);
-    let flat = Placement { o: [0.0; 3], x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0] };
-    let mut list = vec![Part { name: "Board".into(), about: format!("Circuit board, {} mm", mm(board.stackup.thickness)), solids: &plate, uses: vec![("Board".into(), shifted(flat))] }];
+    let flat = Placement::HERE;
+    let mut list = vec![Part { name: "Board".into(), about: format!("Circuit board, {} mm", mm(board.stackup.thickness)), solids: &plate, model: None, uses: vec![("Board".into(), shifted(flat))] }];
+    let mut taken: Vec<Part> = models.iter().map(|(name, m)| Part { name: name.clone(), about: String::new(), solids: &[], model: Some(*m), uses: Vec::new() }).collect();
     // The same footprint has the same body unless someone gave a part another height.
     let mut known: Vec<(&str, f64)> = Vec::new();
     for p in parts {
+        let own = chosen(p);
+        if !own.is_empty() {
+            for (i, at) in own {
+                taken[i].uses.push((p.comp.reference.clone(), shifted(at.within(&p.place))));
+            }
+            continue;
+        }
         let key = (p.comp.footprint.as_str(), p.body.height);
         let place = (p.comp.reference.clone(), shifted(p.place));
         if let Some(i) = known.iter().position(|k| *k == key) {
@@ -285,9 +323,11 @@ pub fn assembly(name: &str, board: &Board, holes: &[Hole], parts: &[Placed], dat
             name: if again { format!("{plain}, {} mm high", mm(key.1)) } else { plain.to_string() },
             about: format!("{} mm high", mm(key.1)),
             solids: &p.body.solids,
+            model: None,
             uses: vec![place],
         });
     }
+    list.extend(taken.into_iter().filter(|t| !t.uses.is_empty()));
     write(name, &list, date)
 }
 
@@ -307,10 +347,27 @@ pub fn write(name: &str, parts: &[Part], date: Option<&str>) -> String {
     let zero = w.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
 
     // Every part once, then its uses.
+    let flat = Placement::HERE;
     let mut styled = Vec::new();
     let mut places = vec![zero];
     let mut made = Vec::new();
     for part in parts {
+        if let Some(model) = part.model {
+            let graft = model.graft(w.last);
+            w.data.push_str(&graft.text);
+            w.last = graft.last;
+            for root in graft.roots {
+                // Where the shape's own zero comes to lie, so that the whole lies right.
+                let (from, own) = root.zero.unwrap_or((zero, flat));
+                for (reference, p) in &part.uses {
+                    let own = own.within(p);
+                    let at = w.axes(own.o, own.z(), own.x);
+                    places.push(at);
+                    made.push((reference, root.definition, root.shape, from, at));
+                }
+            }
+            continue;
+        }
         let mut items = vec![format!("#{zero}")];
         for s in part.solids {
             let solid = w.solid(s);
@@ -323,14 +380,14 @@ pub fn write(name: &str, parts: &[Part], date: Option<&str>) -> String {
         for (reference, p) in &part.uses {
             let at = w.axes(p.o, p.z(), p.x);
             places.push(at);
-            made.push((reference, definition, shape, at));
+            made.push((reference, definition, shape, zero, at));
         }
     }
     let list: Vec<String> = places.iter().map(|p| format!("#{p}")).collect();
     let whole = w.put(&format!("SHAPE_REPRESENTATION({},({}),#{space})", text(name), list.join(",")));
     let assembly = w.product(name, "", contexts, whole);
-    for (i, (reference, definition, shape, at)) in made.into_iter().enumerate() {
-        let shift = w.put(&format!("ITEM_DEFINED_TRANSFORMATION('','',#{zero},#{at})"));
+    for (i, (reference, definition, shape, from, at)) in made.into_iter().enumerate() {
+        let shift = w.put(&format!("ITEM_DEFINED_TRANSFORMATION('','',#{from},#{at})"));
         let relation = w.put(&format!(
             "(REPRESENTATION_RELATIONSHIP('','',#{shape},#{whole})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{shift})SHAPE_REPRESENTATION_RELATIONSHIP())"
         ));

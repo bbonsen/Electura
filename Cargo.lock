@@ -879,6 +879,7 @@ dependencies = [
  "electura-plot",
  "electura-route",
  "electura-sim",
+ "electura-step",
  "serde",
  "serde_json",
 ]
@@ -1060,6 +1061,13 @@ dependencies = [
  "electura-footprints",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "electura-step"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
 ]
 
 [[package]]
