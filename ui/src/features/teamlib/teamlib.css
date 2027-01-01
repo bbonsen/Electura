@@ -1,0 +1,19 @@
+/* The library of a company or team: its dialogs and its list. */
+
+dialog.teamlib-dialog { width: min(620px, 94vw); max-height: 86vh; }
+dialog.teamlib-dialog[open] { display: flex; flex-direction: column; }
+.teamlib-body { overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; user-select: text; font-size: 13px; line-height: 1.5; }
+.teamlib-body p { margin: 0; }
+.teamlib-body .warn, .teamlib-head .warn { color: var(--warn); }
+.teamlib-path { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.teamlib-kind { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.teamlib-kind > div { flex: 1; min-width: 0; }
+.teamlib-kind > button { flex: none; }
+.teamlib-notes ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow-y: auto; }
+.teamlib-said { font-weight: 600; }
+.teamlib-list { overflow-y: auto; padding: 8px; height: min(420px, 56vh); }
+
+.teamlib-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 2px 8px 6px; font-size: 12px; }
+.teamlib-head label { display: flex; align-items: center; gap: 5px; }
+.teamlib-none { margin: 0; padding: 0 8px 6px; font-size: 12px; }
+#issues-list .row > button.small { flex: none; }

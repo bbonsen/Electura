@@ -13,6 +13,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+electura-fab.workspace = true
 electura-kicad.workspace = true
 electura-parts.workspace = true
 # The key store of the system: Keychain, Credential Manager, Secret Service.
