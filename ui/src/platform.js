@@ -19,7 +19,13 @@ export async function confirm(message) {
   }
 }
 let asking = false;
-const hold = (e) => { if (asking) { e.preventDefault(); e.stopImmediatePropagation(); } };
+/** How many of the system's file dialogs are open. The page is still alive behind them. */
+let picking = 0;
+const pick = async (command, args) => {
+  picking++;
+  try { return await tauri.invoke(command, args); } finally { picking--; }
+};
+const hold = (e) => { if (asking || picking) { e.preventDefault(); e.stopImmediatePropagation(); } };
 if (tauri) for (const type of ['keydown', 'pointerdown', 'mousedown', 'click', 'dblclick', 'pointermove', 'wheel', 'contextmenu']) window.addEventListener(type, hold, { capture: true, passive: false });
 
 /**
@@ -34,9 +40,17 @@ window.__TAURI__?.event?.listen('leave', async () => {
   await tauri.invoke('ready_to_leave', { question: questions.find(Boolean) || null });
 });
 
+/**
+ * The menu bar of the system, where there is one for the app. `menus`: [{ label, items }], with items
+ * { id, label, key? }, { heading }, { divider: true } or a menu again.
+ */
+export function setSystemMenus(menus) { if (tauri) tauri.invoke('set_menus', { menus }).catch((err) => console.error('Menu bar:', err)); }
+/** `fn(id)` runs when the user picks an entry of it. */
+export const onSystemMenu = (fn) => window.__TAURI__?.event?.listen('menu', ({ payload }) => { if (!asking && !picking) fn(payload); });
+
 /** Ask for a file and return { name, path, text } or null. `ext` is a list like ['electura']. */
 export async function openTextFile(description, ext) {
-  if (tauri) return await tauri.invoke('open_text_file', { description, extensions: ext });
+  if (tauri) return await pick('open_text_file', { description, extensions: ext });
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -52,7 +66,7 @@ export async function openTextFile(description, ext) {
 
 /** Several files at once (KiCad projects span files). Returns [{ name, text }]. */
 export async function openTextFiles(description, ext) {
-  if (tauri) return await tauri.invoke('open_text_files', { description, extensions: ext });
+  if (tauri) return await pick('open_text_files', { description, extensions: ext });
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -66,7 +80,7 @@ export async function openTextFiles(description, ext) {
 
 /** Several files that are not text. Returns [{ name, data }] with the bytes as a Uint8Array. */
 export async function openDataFiles(description, ext) {
-  if (tauri) return (await tauri.invoke('open_data_files', { description, extensions: ext })).map((f) => ({ name: f.name, data: Uint8Array.from(f.data) }));
+  if (tauri) return (await pick('open_data_files', { description, extensions: ext })).map((f) => ({ name: f.name, data: Uint8Array.from(f.data) }));
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -86,7 +100,7 @@ const FOLDER_LIMIT = 64e6;
  * [{ name: 'folder/inside/file.ext', text }], or null when no folder was chosen.
  */
 export async function openTextFolder(description, ext) {
-  if (tauri) return await tauri.invoke('open_text_folder', { description, extensions: ext });
+  if (tauri) return await pick('open_text_folder', { description, extensions: ext });
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -110,14 +124,14 @@ export async function openTextFolder(description, ext) {
 export async function saveTextFile(name, text, { path = null, description = 'File', ext = [] } = {}) {
   if (tauri) {
     if (path) { await tauri.invoke('write_text_file', { path, text }); return path; }
-    return await tauri.invoke('save_text_file', { name, description, extensions: ext, text });
+    return await pick('save_text_file', { name, description, extensions: ext, text });
   }
   return download(name, text, 'text/plain');
 }
 
 /** Save bytes (a Uint8Array), such as an archive. Returns the path or name written, or null. */
 export async function saveDataFile(name, bytes, { description = 'File', ext = [] } = {}) {
-  if (tauri) return await tauri.invoke('save_data_file', { name, description, extensions: ext, data: Array.from(bytes) });
+  if (tauri) return await pick('save_data_file', { name, description, extensions: ext, data: Array.from(bytes) });
   return download(name, bytes, 'application/octet-stream');
 }
 
@@ -133,14 +147,14 @@ function download(name, content, type) {
 
 /** Save several files into one folder (desktop) or download them one by one (browser). */
 export async function saveTextFiles(files) {
-  if (tauri) return await tauri.invoke('save_text_files', { files });
+  if (tauri) return await pick('save_text_files', { files });
   for (const f of files) await saveTextFile(f.name, f.text);
   return files.length;
 }
 
 /** The same for files that are not text: [{ name, data }] with the bytes as a Uint8Array. */
 export async function saveDataFiles(files) {
-  if (tauri) return await tauri.invoke('save_data_files', { files: files.map((f) => ({ name: f.name, data: Array.from(f.data) })) });
+  if (tauri) return await pick('save_data_files', { files: files.map((f) => ({ name: f.name, data: Array.from(f.data) })) });
   for (const f of files) await saveDataFile(f.name, f.data);
   return files.length;
 }

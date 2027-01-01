@@ -3,13 +3,14 @@
 import { initCore, call } from './core.js';
 import * as shell from './shell.js';
 import {
-  state, on, emit, setProject, mutate, setTool, undo, redo, canUndo, canRedo, select, setMode, setBoardTool, selectBoard,
+  state, on, emit, setProject, openProject, tabs, showTab, mutate, setTool, undo, redo, canUndo, canRedo, select, setMode, setBoardTool, selectBoard,
 } from './store.js';
 import { readTheme } from './render.js';
 import { requestDraw, fitView, zoomBy } from './editor.js';
 import * as lib from './library.js';
-import { h, hydrateIcons, toast } from './ui.js';
-import { initFiles, restoreLast } from './files.js';
+import { h, hydrateIcons, keyLabel, toast } from './ui.js';
+import { initFiles, restoreLast, close, newProject } from './files.js';
+import { initTabs } from './tabs.js';
 import { initSchematic } from './schematic.js';
 import { initBoardView } from './board/index.js';
 import { readBoardTheme } from './board/render.js';
@@ -60,6 +61,7 @@ function initChrome() {
   on('mode', drawMode);
   on('change', drawTitle);
   on('project', drawTitle);
+  on('tabs', () => { if (state.project) drawTitle(); });
   on('status', (text) => { if (inBoard()) drawNetStatus(text); });
   on('highlight', () => drawNetStatus());
   on('pointer', (m) => {
@@ -118,10 +120,12 @@ async function loadFeatures() {
 async function boot() {
   document.documentElement.dataset.theme = localStorage.getItem('electura.theme') || 'dark';
   hydrateIcons();
+  for (const el of document.querySelectorAll('[title]')) el.title = keyLabel(el.title);
   await initCore();
   await lib.initLibrary();
 
-  const files = initFiles({ saved: drawTitle });
+  const files = initFiles();
+  initTabs({ close, create: newProject });
   initSchematic(files);
   initBoardView(files);
   initProposals();
@@ -139,7 +143,7 @@ async function boot() {
   fitView();
   // Handy when poking at the app from the console, and for automated checks.
   window.electura = {
-    state, call, lib, shell, setProject, fitView, zoomBy, select, setTool,
+    state, call, lib, shell, setProject, openProject, tabs, showTab, fitView, zoomBy, select, setTool,
     setMode, setBoardTool, selectBoard, fitBoard, zoomBoardBy, updateFromSchematic, runBoardCheck, board: boardModel,
   };
 }

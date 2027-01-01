@@ -16,7 +16,7 @@ import { register, style, openDialog } from '../../shell.js';
 import { call } from '../../core.js';
 import * as platform from '../../platform.js';
 import * as lib from '../../library.js';
-import { state, setProject, setMode, mutate, learnIds, wholeProject } from '../../store.js';
+import { state, openProject, setMode, mutate, learnIds, wholeProject } from '../../store.js';
 import { fitView } from '../../editor.js';
 import { fitBoard } from '../../board/editor.js';
 import { h, toast, fail } from '../../ui.js';
@@ -42,13 +42,10 @@ const pick = (format, question, ext) => (format.read || platform.openTextFiles)(
 // ---- in ------------------------------------------------------------------------------------------
 
 async function openDesign(format) {
-  if (state.dirty && !await platform.confirm('This project has changes that are not saved to a file. Continue without saving?')) return;
   const files = await pick(format, format.design.pick, format.design.ext);
   if (!files.length) return;
   const { project, warnings } = call(format.design.command, { files: Object.fromEntries(files.map((f) => [f.name, f.text])) });
-  setProject(project);
-  state.dirty = true;
-  setMode('schematic');
+  openProject(project, { dirty: true });
   fitView();
   const parts = project.board?.components?.length;
   report(`${format.name} design opened`, `${project.name}: ${count(project.sheets.length, 'sheet')}, ${project.board ? `a board with ${count(parts, 'component')}` : 'no board'}.`, warnings);

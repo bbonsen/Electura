@@ -15,8 +15,8 @@
       </div>
       <input id="project-name" class="ghost-input" spellcheck="false" aria-label="Project name">
       <div id="mode-switch" class="seg" role="tablist" aria-label="Editor">
-        <button data-mode="schematic" role="tab" title="Schematic (F1)">Schematic</button>
-        <button data-mode="board" role="tab" title="Board (F2)">Board</button>
+        <button data-mode="schematic" role="tab" title="Schematic (F1)"><span data-icon="schematic"></span>Schematic</button>
+        <button data-mode="board" role="tab" title="Board (F2)"><span data-icon="board"></span>Board</button>
       </div>
       <nav id="breadcrumb" aria-label="Sheet path"></nav>
       <div class="spacer"></div>
@@ -26,7 +26,7 @@
       </div>
       <div class="group">
         <button id="btn-add" class="primary sch-only" title="Add a component (A)"><span data-icon="plus"></span>Add part</button>
-        <button id="btn-annotate" class="sch-only" title="Number all parts that have no number yet">Annotate</button>
+        <button id="btn-annotate" class="sch-only" title="Number all parts that have no number yet"><span data-icon="number"></span>Annotate</button>
         <button id="btn-sync" class="board-only" title="Bring the board in step with the schematic"><span data-icon="sync"></span>Update from schematic</button>
         <button id="btn-check" title="Show the check"><span id="check-badge" class="badge ok">✓</span>Check</button>
       </div>
@@ -35,6 +35,8 @@
         <button id="btn-theme" class="icon" title="Light / dark" data-icon="theme"></button>
       </div>
     </header>
+
+    <nav id="tabs"></nav>
 
     <aside id="left"></aside>
 

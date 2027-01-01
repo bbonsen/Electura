@@ -8,6 +8,7 @@
 
 import { state, on, setMode, setTool, setBoardTool } from './store.js';
 import { h, icon, showMenu, keyLabel, fail } from './ui.js';
+import { setSystemMenus, onSystemMenu } from './platform.js';
 
 // ---- the registry ----------------------------------------------------------------------------------
 
@@ -180,6 +181,36 @@ function drawMenus() {
     const button = h('button', { id: 'btn-' + m.id, title: m.title, onclick: () => showMenu(button, menuItems(m.id)) }, h('span', { dataset: { icon: m.icon } }, icon(m.icon)), m.label);
     return button;
   }));
+  const menus = systemMenus(), now = JSON.stringify(menus);
+  if (now !== shownInSystem) setSystemMenus(menus);
+  shownInSystem = now;
+}
+
+let shownInSystem = '';
+const entryId = (x) => [x.menu, x.group, x.label].join('/');
+
+/** The same menus for the menu bar of a Mac. There the groups of File with a heading are menus in it. */
+export function systemMenus() {
+  return MENUS.map((m) => {
+    const items = [];
+    let into = items;
+    for (const x of menuItems(m.id)) {
+      if (x.divider) { into = items; items.push({ divider: true }); }
+      else if (x.heading && m.id === 'file') items.push({ label: x.heading, items: (into = []) });
+      else if (x.heading) items.push({ heading: x.heading });
+      // A key of letters alone, such as Alt+A, would be taken from text that is being typed.
+      else into.push({ id: entryId(x), label: x.label, ...(/^(Ctrl\+|F\d)/.test(x.key || '') ? { key: x.key } : {}) });
+    }
+    return { label: m.label, items };
+  }).filter((m) => m.items.length);
+}
+
+/** The user picked an entry in the menu bar, which is there over a dialog too. */
+export function pickFromSystem(id) {
+  if (document.querySelector('dialog[open]')) return;
+  document.activeElement?.blur?.(); // what is being typed in a field counts
+  const x = entries('menu').find((e) => entryId(e) === id && possible(e));
+  if (x) run(x.action);
 }
 
 // ---- panels ------------------------------------------------------------------------------------------
@@ -396,5 +427,6 @@ export function start() {
   on('tool', drawTool);
   on('layers', () => { if (state.mode === 'board') drawTool(); });
   window.addEventListener('keydown', onKeyDown);
+  onSystemMenu(pickFromSystem);
   document.body.dataset.mode = state.mode;
 }

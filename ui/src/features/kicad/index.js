@@ -5,7 +5,7 @@ import { register, style, openDialog } from '../../shell.js';
 import { call } from '../../core.js';
 import * as platform from '../../platform.js';
 import * as lib from '../../library.js';
-import { state, setProject, setMode, mutate, learnIds, wholeProject } from '../../store.js';
+import { state, openProject, setMode, mutate, learnIds, wholeProject } from '../../store.js';
 import { fitView } from '../../editor.js';
 import { h, toast, fail } from '../../ui.js';
 
@@ -30,7 +30,6 @@ export function topSheets(files) {
 }
 
 async function importProject() {
-  if (state.dirty && !await platform.confirm('This project has changes that are not saved to a file. Continue without saving?')) return;
   const files = await platform.openTextFolder('Folder of a KiCad project', ['kicad_pro', 'kicad_sch', 'kicad_pcb', 'kicad_dru']);
   if (!files) return;
   if (!files.some((f) => f.name.endsWith('.kicad_sch'))) throw new Error('There is no KiCad schematic in this folder.');
@@ -45,9 +44,7 @@ async function importProject() {
 
 function readProject(files, root) {
   const res = call('import.kicadProject', { files: Object.fromEntries(files.map((f) => [f.name, f.text])), ...(root ? { root } : {}) });
-  setProject(res.project);
-  state.dirty = true;
-  setMode('schematic');
+  openProject(res.project, { dirty: true });
   fitView();
   const p = res.project;
   const boards = (p.board?.components?.length || p.board?.outline?.length ? 1 : 0) + (p.layouts?.length || 0);

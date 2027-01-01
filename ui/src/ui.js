@@ -32,6 +32,10 @@ const ICONS = {
   undo: 'M9 7L4 12l5 5 M4 12h10a5 5 0 0 1 0 10h-2',
   redo: 'M15 7l5 5-5 5 M20 12H10a5 5 0 0 0 0 10h2',
   plus: 'M12 5v14 M5 12h14',
+  close: 'M7 7l10 10 M17 7L7 17',
+  schematic: 'M2 12h4l1.500-4 3 8 3-8 3 8 1.500-4h4',
+  board: 'M4 4h16v16H4z M8 8h5v5H8z M13 10.500h3.500V16 M8 16.500h4',
+  number: 'M10 4L7 20 M17 4l-3 16 M5 9h15 M4 15h15',
   file: 'M6 3h8l4 4v14H6z M14 3v4h4',
   theme: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z',
   fit: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
@@ -155,5 +159,6 @@ const IS_MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalTh
 /** A shortcut written as 'Ctrl+Shift+S', shown the way this platform writes it. */
 export function keyLabel(key) {
   if (!IS_MAC) return key;
-  return key.replace(/Ctrl\+/g, '\u2318').replace(/Shift\+/g, '\u21E7').replace(/Alt\+/g, '\u2325');
+  // Cmd+Tab belongs to the system; the Control key is the one that goes through tabs.
+  return key.replace(/Ctrl\+(?=(Shift\+)?Tab$)/, '\u2303').replace(/Ctrl\+/g, '\u2318').replace(/Shift\+/g, '\u21E7').replace(/Alt\+/g, '\u2325');
 }

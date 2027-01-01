@@ -9,7 +9,7 @@
 //   setup.js         the dialog for service, key and model
 
 import { register, style, showPanel, openDialog } from '../../shell.js';
-import { state, on, goTo, currentSheet } from '../../store.js';
+import { state, on, goTo, currentSheet, currentTab } from '../../store.js';
 import { seenAs, layoutSeen } from '../../view.js';
 import { h, icon, toast } from '../../ui.js';
 import { call } from '../../core.js';
@@ -268,6 +268,23 @@ register({
   dialogs: [{ id: 'assistant-setup', mount: (el) => { openSetup = mountSetup(el, draw); }, open: () => openSetup() }],
 });
 
-on('project', () => { if (talk) restart(); });
+// Every open project has a conversation of its own. Going to another one stops the model.
+const talks = new WeakMap();
+let ofTab = currentTab();
+on('project', () => {
+  const tab = currentTab();
+  if (tab === ofTab) return restart();
+  if (busy) { busy.abort.abort(new DOMException('Stopped.', 'AbortError')); problem = 'Stopped.'; }
+  talks.set(ofTab, { workbench, talk, problem, notes, offeredSteps, typed: ui?.input.value || '', again: !!offered });
+  ofTab = tab;
+  const before = talks.get(tab);
+  restart();
+  if (ui) { ui.input.value = before?.typed || ''; grow(); }
+  if (!before) return;
+  ({ workbench, talk, problem, notes, offeredSteps } = before);
+  draw();
+  // The proposal that was open closed when the project went to the back.
+  if (before.again) setTimeout(() => { if (ofTab === tab && !busy && !offered && workbench.draft) void propose(); });
+});
 restart();
 loadTools().catch((err) => { console.error(err); toast('The list of tools of the assistant could not be loaded.', 'error'); });

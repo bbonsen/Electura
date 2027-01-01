@@ -34,7 +34,7 @@ window.confirm = (q) => { asked.push(q); return answer; };
 
 const shell = await import('../src/shell.js');
 const { call } = await import('../src/core.js');
-const { state, setProject, undo } = await import('../src/store.js');
+const { state, setProject, undo, tabs, currentTab } = await import('../src/store.js');
 if (!skip) await loadCore();
 const lib = await import('../src/library.js');
 await import('../src/features/formats/index.js');
@@ -85,14 +85,14 @@ test('a schematic and its board open as one project, with what was not carried o
   $('formats').close();
 });
 
-test('changes that are not saved are not lost without a yes', { skip }, async () => {
+test('a design opens beside the project that is open', { skip }, async () => {
   setProject(example());
   state.dirty = true;
-  answer = false;
+  const mine = currentTab(), asks = asked.length;
   await choose('Eagle schematic and board…', { 'module.sch': fixture('module.sch') });
-  answer = true;
-  assert.match(asked.at(-1), /not saved/);
-  assert.notEqual(state.project.name, 'module');
+  assert.deepEqual([state.project.name, state.dirty, asked.length], ['module', true, asks]);
+  assert.deepEqual([mine.project.name, mine.dirty, tabs().includes(mine)], [example().name, true, true]);
+  $('formats').close();
 });
 
 test('a design goes to Eagle and comes back the same', { skip }, async () => {

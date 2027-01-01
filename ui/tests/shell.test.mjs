@@ -73,6 +73,31 @@ test('the menu keeps its groups in order and shows only what is possible', () =>
   assert.deepEqual(labels('tools'), ['Placement', 'Place']);
 });
 
+test('the menu bar of the system has the same entries', async () => {
+  const done = [];
+  shell.register({ id: 'for-the-system', menu: [
+    { menu: 'file', group: 'project', label: 'Keep', key: 'Ctrl+Alt+K', action: () => done.push('keep') },
+    { menu: 'file', group: 'export', label: 'Parcel', action: () => done.push('parcel') },
+    { menu: 'tools', group: 'Odd', label: 'Letters', key: 'Alt+Q', action: () => done.push('letters') },
+    { menu: 'tools', group: 'Odd', label: 'Not now', when: () => false, action: () => done.push('no') },
+  ] });
+  const [file, tools] = shell.systemMenus();
+  assert.deepEqual([file.label, tools.label], ['File', 'Tools']);
+  assert.deepEqual(file.items.find((x) => x.label === 'Keep'), { id: 'file/project/Keep', label: 'Keep', key: 'Ctrl+Alt+K' });
+  assert.deepEqual(file.items.find((x) => x.label === 'Export').items.find((x) => x.label === 'Parcel'), { id: 'file/export/Parcel', label: 'Parcel' });
+  const odd = tools.items.slice(tools.items.findIndex((x) => x.heading === 'Odd'));
+  assert.deepEqual(odd.slice(0, 2), [{ heading: 'Odd' }, { id: 'tools/Odd/Letters', label: 'Letters' }], 'a key without Ctrl stays out, and so does what is not possible');
+  assert.ok(!odd.some((x) => x.label === 'Not now'));
+  for (const id of ['file/project/Keep', 'tools/Odd/Not now', 'nothing']) shell.pickFromSystem(id);
+  const dialog = document.createElement('dialog');
+  dialog.open = true;
+  document.body.append(dialog);
+  shell.pickFromSystem('file/export/Parcel');
+  dialog.remove();
+  await null;
+  assert.deepEqual(done, ['keep'], 'not under an open dialog');
+});
+
 test('panels follow the editor, and the right side has tabs when there are two', () => {
   setMode('schematic');
   assert.equal($('layers'), null);

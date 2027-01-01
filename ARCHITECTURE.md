@@ -34,6 +34,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 |---|---|---|
 | One plain-text file per project (`*.electura`), self-contained, readable in a diff | ✓ | |
 | Undo and redo across schematic and board, autosave, recovery after a crash | ✓ | |
+| Several projects open at once, each in a tab | ✓ | |
 | The same project opens in the desktop app, the browser and the command line | ✓ | |
 | Visual comparison of two versions of a project, on the sheet and on the board, and merging two copies with a choice per change | ✓ | `E1` |
 
@@ -488,6 +489,14 @@ tools. Right: the properties of what is selected, or the assistant. Bottom: find
 checks. Library editors, the component picker and fabrication output open as full-size dialogs
 over it and never lose the place you were at.
 
+**Tabs.** Several projects can be open; `state` in `store.js` reads and writes what belongs to the tab in
+front, so a feature knows one project and hears `project` when another comes into view. Whoever waits for
+a dialog or a reply and then writes, keeps the tab it began with. Each project is kept in the browser's store
+by itself, so that an edit writes one project and not all of them.
+
+**Menus.** *File* and *Tools* come from what the features register. On a Mac the page sends the same entries
+to the menu bar (`menus.rs`), which answers with the entry that was picked.
+
 **Rules for every feature**
 
 * Nothing opens on its own, except what the user asked for.
@@ -500,7 +509,8 @@ over it and never lose the place you were at.
 
 | Module | Role |
 |---|---|
-| `store.js`, `view.js` | project state, navigation, selection, undo and redo; which layout is in view |
+| `tabs.js` | the row of open projects |
+| `store.js`, `view.js` | the open projects and their state, navigation, selection, undo and redo; which layout is in view |
 | `geom.js`, `render.js`, `editor.js` | the schematic: geometry, drawing, tools |
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |

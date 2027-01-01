@@ -3,7 +3,7 @@
 // can be undone.
 
 import { register, openDialog } from '../../shell.js';
-import { state, emit, setProject, replaceWhole, wholeProject, serialize, mutate, undo } from '../../store.js';
+import { state, emit, tabs, currentTab, showTab, openProject, setProject, replaceWhole, wholeProject, serialize, mutate, undo } from '../../store.js';
 import { call } from '../../core.js';
 import { confirm } from '../../platform.js';
 import { fitView } from '../../editor.js';
@@ -20,7 +20,8 @@ let now = null;
 /** What was typed and not used yet, kept when the dialog draws itself again. Never a token. */
 let typed = {};
 
-const path = () => state.file?.path || null;
+/** The file of the project the dialog was opened for. */
+const path = () => now?.tab.file?.path || null;
 
 // ---- doing things ---------------------------------------------------------------------------------------
 
@@ -61,6 +62,8 @@ async function load() {
 
 /** How things are now, after anything that may have changed them. */
 async function look() {
+  // Something that took long has ended, and the user is in another project: there is nothing to show.
+  if (now.tab !== currentTab()) return;
   const text = now.text = serialize();
   now.status = await repo('status', { path: path(), text });
   now.signedIn = now.status.remote?.origin ? await repo('signed_in', { url: now.status.remote.url }) : false;
@@ -271,11 +274,14 @@ async function copy(url) {
 }
 
 async function openCopied(project) {
-  if (state.dirty && !await confirm('This project has changes that are not saved to a file. Continue without saving?')) return;
   const f = await repo('open', { folder: now.copied.folder, project });
-  setProject(readProject(f.text, f.name), { name: f.name, path: f.path });
-  fitView();
-  Object.assign(now, { ask: null, copied: null });
+  const there = tabs().find((t) => t.file?.path === f.path);
+  if (there) showTab(there);
+  else {
+    openProject(readProject(f.text, f.name), { file: { name: f.name, path: f.path } });
+    fitView();
+  }
+  Object.assign(now, { tab: currentTab(), ask: null, copied: null });
   await load();
 }
 
@@ -436,8 +442,9 @@ function draw() {
 }
 
 export function showRepository(ask = null) {
+  if (now?.busy && now.tab !== currentTab()) return toast(`${now.busy} That is for “${now.tab.project.name}”; try again when it is done.`);
   if (now?.busy) { openDialog('repository'); draw(); return; }
-  now = { busy: null, problem: null, ask, versions: [], found: null, status: null };
+  now = { tab: currentTab(), busy: null, problem: null, ask, versions: [], found: null, status: null };
   openDialog('repository');
   if (path()) return doing('Looking…', load);
   draw();

@@ -11,17 +11,14 @@ mod ask;
 mod files;
 mod git;
 mod keys;
+mod menus;
 mod net;
 mod suppliers;
 
 fn main() {
     let app = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let app = app.menu(ask::quit_menu).on_menu_event(|app, event| {
-        if event.id() == "quit" {
-            ask::leave(app);
-        }
-    });
+    let app = app.menu(menus::mac::first).on_menu_event(menus::mac::picked);
     app
         .plugin(tauri_plugin_dialog::init())
         .manage(files::Granted::default())
@@ -38,6 +35,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             ask::confirm,
             ask::ready_to_leave,
+            menus::set_menus,
             files::open_text_file,
             files::open_text_files,
             files::open_data_files,

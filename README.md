@@ -17,6 +17,8 @@ you the first time; the release notes say how to open the app anyway.
 
 * **Schematic editor** — place, wire, label, move with wires following, rotate, flip, copy and
   paste, undo and redo, light and dark theme.
+* **Several projects at once** — each in a tab, with its own undo, view and conversation with the
+  assistant. All of them are there again the next time you start Electura.
 * **Find** (`Ctrl+F`) — a part by reference, value or part number, a net, a note or a sub-sheet, on
   all sheets at once.
 * **Hierarchy** — draw a block to create a sub-sheet; ports inside the sheet become pins on the
@@ -257,6 +259,9 @@ Then ask, for example: "Check the schematic, fix what is wrong and save it."
 | `T` | Note | `/` | Flip the wire corner |
 
 `Ctrl+F` (`⌘F` on a Mac) finds things on the sheets, `Ctrl+Shift+P` (`⌘⇧P`) every command by name.
+`Ctrl+N`, `Ctrl+O`, `Ctrl+S` and `Ctrl+W` start, open, save and close a project, and `Ctrl+Tab` goes to the
+next one that is open (a browser keeps some of these for itself). On a Mac the *File* and *Tools* menus are in
+the menu bar too.
 
 On the board (`F1` schematic, `F2` board):
 

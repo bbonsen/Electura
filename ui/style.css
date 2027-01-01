@@ -95,8 +95,8 @@ body {
   display: grid;
   height: 100%;
   grid-template-columns: 232px minmax(0, 1fr) 288px;
-  grid-template-rows: 46px minmax(0, 1fr) auto;
-  grid-template-areas: "top top top" "left stage right" "left issues right";
+  grid-template-rows: 46px 32px minmax(0, 1fr) auto;
+  grid-template-areas: "top top top" "tabs tabs tabs" "left stage right" "left issues right";
 }
 
 /* ---- controls --------------------------------------------------------------------------- */
@@ -171,6 +171,28 @@ kbd {
 .badge.ok { background: var(--ok); }
 .badge.warn { background: var(--warn); }
 .badge.error { background: var(--danger); }
+
+/* ---- open projects ------------------------------------------------------------------------ */
+
+#tabs {
+  grid-area: tabs; display: flex; align-items: center; gap: 4px; padding: 0 8px; min-width: 0;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+}
+#tabs .row { display: flex; align-self: stretch; gap: 2px; min-width: 0; padding-top: 3px; overflow-x: auto; scrollbar-width: none; }
+#tabs .tab {
+  display: flex; align-items: center; flex: 0 1 auto; min-width: 96px; max-width: 240px; padding-right: 4px;
+  border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; color: var(--muted);
+}
+#tabs .tab:hover { background: var(--hover); }
+#tabs .tab.active { background: var(--panel); border-color: var(--border); color: var(--text); }
+#tabs .name { flex: 1; min-width: 0; height: 28px; padding: 0 4px 0 10px; }
+#tabs .name:hover, #tabs .close:hover { background: transparent; }
+#tabs .name span:last-child { overflow: hidden; text-overflow: ellipsis; }
+#tabs .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+#tabs .close { width: 20px; height: 20px; padding: 0; justify-content: center; border-radius: 5px; color: var(--muted); opacity: 0; }
+#tabs .close svg { width: 13px; height: 13px; }
+#tabs .tab:hover .close, #tabs .tab.active .close, #tabs .close:focus-visible { opacity: 1; }
+#tabs .close:hover { color: var(--text); background: var(--border); }
 
 /* ---- side panels ---------------------------------------------------------------------------- */
 

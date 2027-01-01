@@ -31,6 +31,14 @@ left out), `when()` (shown while it returns true; call `refresh()` when the answ
 
 Events for `on` are listed in `store.js`.
 
+Several projects can be open, each in a tab, and `state` is that of the one in front. `project` says that another
+one is in view: drop what you know of the old one. Open a project with `openProject(project, { file, dirty })`; it
+gets a tab of its own, so nothing has to be asked. After an `await` the user may be in another project: take
+`currentTab()` before it, and write to that.
+
+On a Mac the entries of `menu` are in the menu bar too. A key shows there when it starts with `Ctrl` or is a
+function key.
+
 Ask with `await confirm('…?')` from `platform.js`, never with `window.confirm`: in the desktop app that
 one counts as yes before the user has answered.
 

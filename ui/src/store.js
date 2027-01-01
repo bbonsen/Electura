@@ -1,57 +1,86 @@
-// Application state: the open project, where we are in the hierarchy, selection, undo history.
+// Application state: the open projects, where we are in the hierarchy, selection, undo history.
 // Everything that changes the project goes through mutate() or a gesture so it can be undone.
 
 import { seenAs, layoutSeen, hasLayout, markAs } from './view.js';
 
 export const KINDS = ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts'];
 
+/** What the interface shows. What belongs to the project in view is that of its tab: see newTab(). */
 export const state = {
-  project: null,
-  /** Block ids from the root sheet down to the sheet being edited. */
-  path: [],
-  selection: new Set(),
   tool: 'select',
   /** Options of the active tool, e.g. the symbol being placed or the label kind. */
   toolOpts: {},
-  view: { x: -200, y: -150, k: 2 },
-  /** Latest result of the electrical rule check: { issues, errors, warnings, netlist }. */
-  analysis: null,
-  /** Index into analysis.netlist.nets of the highlighted net, or null. */
-  highlightNet: null,
   /** Bumped on every project change; caches key on it. */
   rev: 0,
-  dirty: false,
-  /** { name, path } of the file the project was opened from or saved to. */
-  file: null,
-  /**
-   * Id of the configuration that schematic and board show, or null when the project has none.
-   * `project.board` is the layout it uses, see view.js.
-   */
-  config: null,
-  /** Which editor is showing: 'schematic' or 'board'. */
-  mode: 'schematic',
-  /** Board editor state. Selection keys are 'c:<ref>', 't:<track id>', 'v:<via id>', 'z:<zone id>', 'outline'. */
+  /** Board editor state. */
   pcb: {
-    view: { x: -10, y: -10, k: 8 },
-    selection: new Set(),
     tool: 'select',
     toolOpts: {},
-    /** Active copper layer. */
-    layer: 0,
     /** Hidden layer keys: 'cu0', 'cu1', ..., 'silk-top', 'silk-bottom', 'fab', 'courtyard', 'ratsnest'. */
     hidden: new Set(['fab']),
-    /** Name of the highlighted net, or null. */
-    highlightNet: null,
     grid: 0.25,
-    /** Latest design rule check: { issues, errors, warnings, ratsnest }. */
-    report: null,
-    /** What updating from the schematic would change: a sync report, or null when in step. */
-    pending: null,
   },
 };
 
 // ---------------------------------------------------------------------------------------------
-// Events: 'project' (another project loaded), 'change' (project edited), 'draw' (repaint only),
+// Several projects can be open, each in a tab. What belongs to one of them is kept in its tab; `state`
+// reads and writes that of the tab in front, so the rest of the interface knows only one project.
+// Whoever waits for something (a dialog, a reply) and then writes, keeps the tab it began with:
+// by then another one may be in front.
+
+let tabsMade = 0;
+function newTab(id = `${Date.now().toString(36)}-${++tabsMade}`) {
+  const own = {
+    project: null,
+    /** Block ids from the root sheet down to the sheet being edited. */
+    path: [],
+    selection: new Set(),
+    view: { x: -200, y: -150, k: 2 },
+    /** Latest result of the electrical rule check: { issues, errors, warnings, netlist }. */
+    analysis: null,
+    /** Index into analysis.netlist.nets of the highlighted net, or null. */
+    highlightNet: null,
+    dirty: false,
+    /** { name, path } of the file the project was opened from or saved to. */
+    file: null,
+    /**
+     * Id of the configuration that schematic and board show, or null when the project has none.
+     * `project.board` is the layout it uses, see view.js.
+     */
+    config: null,
+    /** Which editor is showing: 'schematic' or 'board'. */
+    mode: 'schematic',
+  };
+  const pcb = {
+    view: { x: -10, y: -10, k: 8 },
+    /** Keys: 'c:<ref>', 't:<track id>', 'v:<via id>', 'z:<zone id>', 'outline'. */
+    selection: new Set(),
+    /** Active copper layer. */
+    layer: 0,
+    /** Name of the highlighted net, or null. */
+    highlightNet: null,
+    /** Latest design rule check: { issues, errors, warnings, ratsnest }. */
+    report: null,
+    /** What updating from the schematic would change: a sync report, or null when in step. */
+    pending: null,
+    sync: null,
+    fitted: false,
+  };
+  return { ...own, pcb, id, undo: [], redo: [], lastId: 0 };
+}
+let tab = newTab();
+let open = [tab];
+const inTab = (target, of, not = []) => {
+  for (const k of Object.keys(of())) {
+    if (!not.includes(k)) Object.defineProperty(target, k, { enumerable: true, get: () => of()[k], set: (v) => { of()[k] = v; } });
+  }
+};
+inTab(state, () => tab, ['pcb', 'id', 'undo', 'redo', 'lastId']);
+inTab(state.pcb, () => tab.pcb);
+
+// ---------------------------------------------------------------------------------------------
+// Events: 'project' (another project in view: loaded, or its tab came to the front), 'tabs' (a tab
+// was opened or closed, or is called something else), 'change' (project edited), 'draw' (repaint only),
 // 'nav' (moved to another sheet), 'selection', 'tool', 'analysis', 'mode' (schematic <-> board),
 // 'config' (another configuration in view), 'drc' (board check finished),
 // 'layers' (visible or active layer), 'highlight', 'view', 'theme'.
@@ -68,18 +97,17 @@ export function emit(evt, data) {
 // ---------------------------------------------------------------------------------------------
 // Ids
 
-let idCounter = 0;
 function scanIds(node) {
   if (Array.isArray(node)) node.forEach(scanIds);
   else if (node && typeof node === 'object') {
     if (typeof node.id === 'string') {
       const m = /(\d+)$/.exec(node.id);
-      if (m) idCounter = Math.max(idCounter, +m[1]);
+      if (m) tab.lastId = Math.max(tab.lastId, +m[1]);
     }
     for (const k in node) if (k !== 'symbols' && k !== 'footprints') scanIds(node[k]);
   }
 }
-export const uid = (prefix) => prefix + ++idCounter;
+export const uid = (prefix) => prefix + ++tab.lastId;
 /** Keep new ids clear of those of items that came from elsewhere. */
 export function learnIds(project) {
   scanIds(project.sheets);
@@ -110,11 +138,10 @@ function normalize(project) {
   return project;
 }
 
-const undoStack = [];
-const redoStack = [];
 let gesture = null;
 
-export function setProject(project, file = null) {
+/** Put a project in the tab in front, without a word to the rest of the interface. */
+function load(project, file, dirty) {
   state.project = normalize(project);
   state.config = null;
   look();
@@ -123,19 +150,91 @@ export function setProject(project, file = null) {
   state.highlightNet = null;
   state.analysis = null;
   state.file = file;
-  state.dirty = false;
-  undoStack.length = 0;
-  redoStack.length = 0;
-  idCounter = 0;
+  state.dirty = dirty;
+  tab.undo.length = 0;
+  tab.redo.length = 0;
+  tab.lastId = 0;
   learnIds(project);
   state.pcb.highlightNet = null;
   forgetBoard();
   syncBlocks();
   state.rev++;
+}
+
+function tellProject() {
   emit('project');
   emit('nav');
   emit('selection');
   emit('change');
+}
+
+/** Put another project in the place of the one in view. To open one beside it: openProject(). */
+export function setProject(project, file = null, { dirty = false } = {}) {
+  load(project, file, dirty);
+  tellProject();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tabs
+
+export const tabs = () => open;
+export const currentTab = () => tab;
+
+/** An empty project nobody has touched: what is opened takes its place. */
+const untouched = (t) => !t.dirty && !t.file && !t.undo.length && !t.project?.board && !t.project?.configurations?.length
+  && (t.project?.sheets || []).every((s, i) => !i && KINDS.every((k) => !s[k].length));
+
+/** Bring a tab to the front. What is being drawn belongs to the one that goes. */
+function front(t) {
+  cancelGesture();
+  const was = state.mode;
+  tab = t;
+  Object.assign(state, { tool: 'select', toolOpts: {} });
+  Object.assign(state.pcb, { tool: 'select', toolOpts: {} });
+  state.rev++;
+  emit('tabs');
+  if (was !== state.mode) emit('mode');
+  tellProject();
+  emit('tool');
+  emit('view');
+}
+
+/** A tab with a project in it. One that cannot be read changes nothing of what is open. */
+function filled(project, file, dirty, id) {
+  const now = tab, t = newTab(id);
+  tab = t;
+  try { load(project, file, dirty); } finally { tab = now; }
+  return t;
+}
+
+/** Open a project in a tab of its own, in the schematic. */
+export function openProject(project, { file = null, dirty = false } = {}) {
+  const t = filled(project, file, dirty);
+  const at = open.indexOf(tab);
+  if (at >= 0 && untouched(tab)) open[at] = t; else open.push(t);
+  front(t);
+  return t;
+}
+
+/** Have a project open behind the others, as it was when Electura was closed. */
+export function addTab(project, { file = null, dirty = false, id } = {}) {
+  const t = filled(project, file, dirty, id);
+  open = [...open.filter((x) => x.project), t];
+  return t;
+}
+
+export function showTab(t) {
+  if (t !== tab && open.includes(t)) front(t);
+}
+
+/** Close a tab, whatever is in it: ask first. Without any left there is an empty project. */
+export function closeTab(t) {
+  const at = open.indexOf(t);
+  if (at < 0) return;
+  open.splice(at, 1);
+  if (t !== tab) return void emit('tabs');
+  if (open.length) return front(open[Math.min(at, open.length - 1)]);
+  openProject(blankProject());
 }
 
 /** Nothing that is known of the board on screen holds any more: another one takes its place. */
@@ -290,7 +389,7 @@ export function showLayout(id) {
 }
 
 /** A copy of the project with every layout in its own place: as it is saved. */
-export const wholeProject = () => seenAs(JSON.parse(JSON.stringify(state.project)));
+export const wholeProject = (project = state.project) => seenAs(JSON.parse(JSON.stringify(project)));
 
 /** Put a changed copy from wholeProject() in the place of the project, as one undo step. */
 export function replaceWhole(next, config = state.config) {
@@ -303,9 +402,9 @@ export function replaceWhole(next, config = state.config) {
 
 function committed(before, config) {
   syncBlocks();
-  undoStack.push({ text: before, config });
-  if (undoStack.length > 100) undoStack.shift();
-  redoStack.length = 0;
+  tab.undo.push({ text: before, config });
+  if (tab.undo.length > 100) tab.undo.shift();
+  tab.redo.length = 0;
   state.dirty = true;
   state.rev++;
   emit('change');
@@ -369,10 +468,10 @@ function restore(from, to) {
   emit('selection');
   emit('change');
 }
-export const undo = () => restore(undoStack, redoStack);
-export const redo = () => restore(redoStack, undoStack);
-export const canUndo = () => undoStack.length > 0;
-export const canRedo = () => redoStack.length > 0;
+export const undo = () => restore(tab.undo, tab.redo);
+export const redo = () => restore(tab.redo, tab.undo);
+export const canUndo = () => tab.undo.length > 0;
+export const canRedo = () => tab.redo.length > 0;
 
 // ---------------------------------------------------------------------------------------------
 // Items and selection
@@ -528,8 +627,8 @@ export function renamePort(sheet, label, text) {
 export const usesOf = (sheetId) => state.project.sheets.reduce((n, s) => n + s.blocks.filter((b) => b.sheet === sheetId).length, 0);
 
 /** Project as saved: without symbols no part uses any more. */
-export function serialize() {
-  const p = wholeProject();
+export function serialize(project = state.project) {
+  const p = wholeProject(project);
   const used = new Set();
   for (const s of p.sheets) for (const part of s.parts) used.add(part.symbol);
   for (const id of Object.keys(p.symbols)) if (!used.has(id)) delete p.symbols[id];

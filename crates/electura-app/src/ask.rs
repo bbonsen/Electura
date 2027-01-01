@@ -70,16 +70,3 @@ pub fn ready_to_leave(asking: State<'_, Asking>, question: Option<String>) {
         let _ = page.send(question);
     }
 }
-
-/// The system's own Quit item ends the app at once, without a word to it. Put one in its place that
-/// goes through `leave`.
-#[cfg(target_os = "macos")]
-pub fn quit_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem};
-    let menu = Menu::default(app)?;
-    if let Some(first) = menu.items()?.first().and_then(|item| item.as_submenu().cloned()) {
-        first.remove_at(first.items()?.len() - 1)?;
-        first.append(&MenuItem::with_id(app, "quit", "Quit Electura", true, Some("Cmd+Q"))?)?;
-    }
-    Ok(menu)
-}
