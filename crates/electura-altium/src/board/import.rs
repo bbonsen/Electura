@@ -327,7 +327,7 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
     let read = rules::read(pcb, notes, |n| nets.name(n));
     let outline = path::from_props(&pcb.board);
     let mut pieces = Vec::new();
-    let mut curved = 0;
+    let (mut curved, mut drawn) = (0, 0);
     for i in &loose {
         let on = layers.of(i.layer);
         let on_all = i.layer == layer::MULTI;
@@ -378,6 +378,11 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
                     _ => continue,
                 };
                 let net = nets.name(pcb.net(i));
+                if net.is_empty() && width < read.rules.min_track_width - 1e-6 {
+                    // A picture filled with fine lines, which would be thousands of tracks.
+                    drawn += 1;
+                    continue;
+                }
                 let all: Vec<usize> = on.map_or_else(|| (0..layers.order.len()).collect(), |l| vec![l]);
                 for l in all {
                     pieces.extend(pts.windows(2).map(|w| path::Piece { a: w[0], b: w[1], width, layer: l, net: net.clone(), locked: i.locked }));
@@ -423,7 +428,8 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
             }
         }
     }
-    notes.simpler.many("arcs of tracks (short straight pieces here)", curved);
+    notes.lost.many("lines without a net in copper, finer than any track (a picture or a logo)", drawn);
+    notes.simpler.many("arcs of tracks (straight pieces here, up to 0.005 mm beside them)", curved);
     board.tracks = path::tracks(&pieces);
 
     polygons(pcb, &layers, &outline, &read, &mut board, &mut nets, notes);
@@ -446,7 +452,9 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
 fn polygons(pcb: &Pcb, layers: &Layers, board_outline: &[P], read: &rules::Read, board: &mut Board, nets: &mut NetMap, notes: &mut Notes) {
     let net_of = |p: &crate::record::Props| p.get("NET").and_then(|n| n.trim().parse::<usize>().ok()).and_then(|n| pcb.nets.get(n)).cloned().unwrap_or_default();
     let last = pcb.polygons.iter().map(|p| p.int("POURINDEX")).max().unwrap_or(0).clamp(0, 900);
-    for p in &pcb.polygons {
+    // The parts of a split plane have no order; one that lies in another is the smaller one.
+    let areas: Vec<(&str, f64)> = pcb.polygons.iter().map(|p| (p.text("LAYER"), signed_area2(&path::from_props(p)).abs())).collect();
+    for (p, (own_layer, own_area)) in pcb.polygons.iter().zip(&areas) {
         let outline = path::from_props(p);
         let Some(on) = super::raw::layer_by_name(p.text("LAYER")).and_then(|l| layers.of(l)) else {
             notes.lost.add("polygons on layers without copper");
@@ -467,7 +475,7 @@ fn polygons(pcb: &Pcb, layers: &Layers, board_outline: &[P], read: &rules::Read,
         let split = is_plane(layers.order[on]);
         let net = nets.name(&net_of(p));
         let own = read.named.get(&polygon_name(p.text("NAME"))).copied().unwrap_or_default();
-        add_zone(board, net, on, outline, if split { priority + 1 } else { priority }, own.0.or(read.polygon_clearance), own.1.or(read.thermal));
+        add_zone(board, net, on, outline, if split { 1 + areas.iter().filter(|(l, a)| l == own_layer && a > own_area).count() as u32 } else { priority }, own.0.or(read.polygon_clearance), own.1.or(read.thermal));
     }
     for (on, l) in layers.order.iter().enumerate().filter(|(_, l)| is_plane(**l)) {
         let name = pcb.board.text(&format!("PLANE{}NETNAME", l - layer::FIRST_PLANE + 1)).trim();

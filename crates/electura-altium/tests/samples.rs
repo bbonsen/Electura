@@ -179,7 +179,8 @@ fn libraries_are_as_altium_says() {
                 let side = match (p.drill, p.side) { (Some(_), _) => "all", (_, electura_core::BoardSide::Bottom) => "bottom", _ => "top" };
                 shown(&p.number, [p.x, p.y], [p.w, p.h], p.rot, p.drill.unwrap_or(0.0), side)
             }).collect();
-            (want.sort(), have.sort());
+            want.sort();
+            have.sort();
             pads += want.len();
             if want != have {
                 bad.push(format!("{file}:\n  Altium {want:#?}\n  here {have:#?}"));
@@ -194,7 +195,8 @@ fn libraries_are_as_altium_says() {
             }).collect();
             let symbol = symbols.iter().find(|s| s.name == t["libReference"].as_str().unwrap());
             let mut have: Vec<String> = symbol.iter().flat_map(|s| &s.pins).map(|p| show(&p.name, &p.number, p.x, p.y, i64::from(p.unit))).collect();
-            (want.sort(), have.sort());
+            want.sort();
+            have.sort();
             pins += want.len();
             if want != have {
                 bad.push(format!("{file}:\n  Altium {want:#?}\n  here {have:#?}"));
@@ -220,7 +222,8 @@ fn libraries_are_as_kicad_reads_them() {
         assert!(out.exists(), "{}", String::from_utf8_lossy(&res.stderr));
         let (mut all, mut same, mut other) = (0, 0, Vec::new());
         let mut compare = |name: &str, mut a: Vec<String>, mut b: Vec<String>| {
-            (a.sort(), b.sort());
+            a.sort();
+            b.sort();
             all += a.len();
             if a == b {
                 same += 1;

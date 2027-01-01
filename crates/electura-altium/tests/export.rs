@@ -61,7 +61,8 @@ fn boards_come_back() {
         let (a, b) = (project.board.as_ref().unwrap(), back.project.board.as_ref().unwrap());
         assert_eq!((a.vias.len(), a.zones.len(), a.stackup.copper.len()), (b.vias.len(), b.zones.len(), b.stackup.copper.len()));
         assert!((a.stackup.thickness - b.stackup.thickness).abs() < 1e-3);
-        assert!((a.rules.clearance - b.rules.clearance).abs() < 1e-4 && (a.rules.via_diameter - b.rules.via_diameter).abs() < 1e-4);
+        // A ten thousandth less is asked after an import, as Altium's grid is coarser.
+        assert!((0.0..1.01e-4).contains(&(a.rules.clearance - b.rules.clearance)) && (a.rules.via_diameter - b.rules.via_diameter).abs() < 1e-4);
         for (x, y) in a.components.iter().zip(&b.components) {
             assert_eq!((&x.reference, x.side, x.locked), (&y.reference, y.side, y.locked));
             assert!((x.rot - y.rot).rem_euclid(360.0) < 1e-3, "{}: {} {}", x.reference, x.rot, y.rot);

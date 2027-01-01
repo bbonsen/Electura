@@ -65,9 +65,9 @@ fn gaps(r: &Props) -> Option<(f64, f64)> {
 }
 
 /// A distance as Electura checks it. Places are on a grid in Altium and rounded here, so that copper
-/// right at the limit can be some millionths of a millimetre closer.
+/// right at the limit can be some millionths of a millimetre closer: a ten thousandth less is asked.
 fn limit(mm: f64) -> f64 {
-    (((mm - 1e-5) * 1e5).round() / 1e5).max(0.0)
+    (((mm - 1e-4) * 1e4).round() / 1e4).max(0.0)
 }
 
 /// The rules, and what they say about polygons: their distance and how pads are joined to them.
@@ -270,7 +270,7 @@ mod tests {
         let r = Props::parse(b"|GAP=10mil|OBJECTCLEARANCES=ClearanceObj_Track-ClearanceObj_Via:59055;ClearanceObj_Track-ClearanceObj_Hole:0;ClearanceObj_Poly-ClearanceObj_Via:80000;x:1;-:;a-b:z");
         let (lines, polygons) = gaps(&r).unwrap();
         assert!((lines - 0.15).abs() < 1e-5 && (polygons - 0.2032).abs() < 1e-9);
-        assert_eq!((limit(0.1778), limit(0.0)), (0.17779, 0.0));
+        assert_eq!((limit(0.1778), limit(0.0)), (0.1777, 0.0));
         assert!(about("InNet('A') And OnLayer('Top')") == About::Other && about("Ähm") == About::Other);
     }
 }
