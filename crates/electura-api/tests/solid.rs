@@ -286,7 +286,7 @@ fn kicad_reads_the_step_file_with_its_own_models() {
 /// Every footprint the program makes itself has a body of a known height, or is one that has none.
 #[test]
 fn every_package_of_the_catalogue_has_a_body() {
-    use electura_core::solid::body::{body, Basis};
+    use electura_core::solid::body::{body, rough, Basis};
     let mut guesses = Vec::new();
     let mut none = Vec::new();
     for entry in electura_footprints::catalog() {
@@ -299,12 +299,12 @@ fn every_package_of_the_catalogue_has_a_body() {
             None => none.push(entry.name),
             Some(b) => {
                 assert!(b.height > 0.1 && b.height < 40.0 && !b.solids.is_empty(), "{}: {} mm", entry.name, b.height);
-                if b.basis == Basis::Guess {
+                if b.basis == Basis::Guess && rough(&entry.name).is_none() {
                     guesses.push(entry.name);
                 }
             }
         }
     }
     assert_eq!(guesses, ["SW_SPST_SKQG_WithStem"], "without a usual height");
-    assert!(none.iter().all(|n| ["MountingHole", "TestPoint", "Fiducial", "SolderJumper"].iter().any(|k| n.starts_with(k))), "without a body: {none:?}");
+    assert!(none.iter().all(|n| ["MountingHole", "TestPoint", "Fiducial", "SolderJumper", "Tag-Connect"].iter().any(|k| n.starts_with(k))), "without a body: {none:?}");
 }

@@ -17,6 +17,7 @@ const LIBRARY: &str = r#"(kicad_symbol_lib (version 20231120) (generator "x")
   (symbol "FLAG" (power) (symbol "FLAG_1_1" (pin power_out line (at 0 0 0) (length 0) (name "") (number "1"))))
   (symbol "+5V" (power) (property "Value" "+5V" (at 0 0 0)) (symbol "+5V_1_1" (pin power_in line (at 0 0 0) (length 0) (name "") (number "1")))))"#;
 
+#[allow(clippy::too_many_arguments)] // One for each column.
 fn row(name: &str, about: &str, keywords: &str, footprint: &str, pins: u32, units: u32, power: u8, value: &str) -> SymbolRow {
     SymbolRow(name.into(), about.into(), keywords.into(), footprint.into(), pins, units, power, value.into())
 }
