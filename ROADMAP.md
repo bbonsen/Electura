@@ -612,7 +612,6 @@ Tests show that the parts work; this shows that a person can make a board with t
 | Signing accounts for macOS and Windows | `R1` |
 | Whether the terms of the ODB++ specification allow it in an open-source program | `F2` |
 | Which language comes first besides English, and who reads it over | `I1` |
-| How plugins run: WebAssembly (proposed, as it keeps them apart from the app and works in the browser), or programs of their own | `X1` |
 
 ---
 
@@ -647,4 +646,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `S4` Circuit simulation | done, on `main`; within 0.84 % of ngspice on its test circuits; models of makers were tried with files made for the tests only, as no maker's file may be in the repository; not yet used in the desktop app | `claude/s4-simulation-dc9ee7` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
 | `L2` A large library and detailed 3D models | done, on `main`; the download of release 10.0.8 was tried with the app's own code; the desktop app is not yet used by hand | `claude/l2-library-c11808` |
+| `X1` Plugins and scripts | done, on its branch; used by hand in the browser build; the desktop app, an address on the internet, and Windows and Linux still to try by hand | `claude/x1-plugins` |
 | all others | open | – |

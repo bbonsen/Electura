@@ -180,7 +180,8 @@ IEC 61508.
 | Eagle: schematic, board, library, in and out (the XML files of Eagle 6 and later; checked against KiCad's import, not yet opened in Eagle or Fusion) | ◐ | `G1` |
 | Altium: schematic, board and project in and out, libraries in (checked against KiCad's import and the nets Altium stored in nine public designs; exports not opened in Altium) | ◐ | `G2` |
 | EasyEDA, PADS, Allegro, CADSTAR and gEDA designs, in | ○ | `G3` |
-| Plugins that add commands, panels and checks; scripts in Python | ○ | `X1` |
+| Plugins that add commands, panels and checks, from a file or a repository, each with the permissions you agreed to (not yet used by hand in the desktop app; from a repository tried with local ones only) | ◐ | `X1` |
+| Scripts in Python that work on a project without the app | ✓ | `X1` |
 | The interface in other languages than English | ○ | `I1` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
@@ -262,6 +263,7 @@ Electura/
 │   ├── electura-spice/       circuit simulation
 │   ├── electura-fmeda/       failure rates, failure modes, safety metrics, the report as a workbook
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
+│   ├── electura-plugin/      plugins: description, permissions, answers; example plugins; scripts in Python
 │   ├── electura-api/         commands and jobs, one module per area
 │   ├── electura-wasm/        the command surface for the interface
 │   ├── electura-cli/         `electura`
@@ -467,7 +469,7 @@ the network come in pairs: one makes the request (`parts.search`), one reads the
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3` `L2`, `index.*` `L2`, `sim.*` `S1` `S2`, `spice.*` `S4`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`.
+`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3` `L2`, `index.*` `L2`, `sim.*` `S1` `S2`, `spice.*` `S4`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`, `plugin.*` `X1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -539,6 +541,7 @@ to the menu bar (`menus.rs`), which answers with the entry that was picked.
 | `features/github/` | comparing and merging versions with a drawing of its own, the repository of a project |
 | `features/simulation/` | simulation of the circuit: what is set up, the marks on the sheet, the graph |
 | `features/configurations/` | configuration picker and table, layouts |
+| `features/plugins/` | installing plugins, a worker with limits for each, what they add to the window |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
 | `features/<name>/` | each later feature in a folder of its own, registered with the shell |
@@ -940,6 +943,31 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 * **In the interface** a format is one description in `ui/src/features/formats/`; the menu entries,
   the questions and the list of notes are the same for all.
 
+**Plugins** (`electura-plugin`, `ui/src/features/plugins/`, `electura-app/src/plugins.rs`, `X1`). Decided by the
+user: a plugin is WebAssembly, kept apart from the app, and works in the browser build too. It is one file with
+its description inside.
+
+* **No runtime of our own.** The web view runs WebAssembly already, so a plugin runs in a web worker of its own,
+  in the desktop app as in a browser. wasmtime, wasmer, wasmi and wasm3 were compared. Each would be one more
+  dependency, of 64 kB to several megabytes, for the desktop app only, and the browser build would need this way beside it.
+* **What it can reach** is one imported function, `electura.host`: commands of a second copy of the core, in the
+  plugin's worker. They are pure, so there is no file, network, page or key behind them. The design gets into
+  that worker only with the permission to read it.
+* **Limits.** Time: the page ends the worker, which works whatever the plugin is doing. Memory:
+  `module.rs` writes 256 MB as the maximum into the module before it is compiled, and refuses kinds of memory it cannot
+  limit. A plugin that was ended is not started again until the user wants it.
+* **What it gives back** is checked by `reply.rs` against the permissions. A panel is a list of controls; text
+  goes into the page as text. Files and requests are asked for in the answer, and the host carries them out.
+* **A changed design** is tried in the worker's core first, applied and checked, so that one the core
+  cannot digest breaks that copy and not the window's. Then it is a proposal like any other.
+* **The list of what was agreed to** is kept by the desktop shell, which asks in a dialog the page cannot
+  answer, and holds every request and file against that list and not against the plugin. In a browser the
+  page is the host; there a plugin has no network at all.
+* **From a repository**, git fetches `electura-plugin.json` of one commit, without the larger files. The question
+  names commit, version and size. Only after a yes the plugin of that commit is fetched and held against it.
+* **Scripts** in Python start `electura serve` and send it commands, one line of JSON each
+  (`electura-plugin/python/electura.py`).
+
 ---
 
 ## 8. Safety and privacy
@@ -956,6 +984,9 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 * Content from outside (datasheets, part data, imported files, a repository) is data. The
   assistant never treats it as instructions, and never changes a design without a proposal. An outside
   agent is told the same with every reply; whether it keeps to it is up to that program.
+* A plugin is the code of somebody else. It gets the permissions the user agreed to and no more, an update that
+  wants more asks again, and none gets near the key store. One that may read the design and reach a host could send the
+  design there; the question before installing says so.
 * No usage data is collected.
 
 ---
