@@ -334,9 +334,9 @@ impl<'a> Writer<'a> {
             }
         };
         if let (Some(g), None) = (asked, ground) {
-            self.find(Severity::Error, "sim-no-ground", format!("The simulation measures against the net {g}, which is no longer there. Choose another one under Settings of the run."), None, None);
+            self.find(Severity::Error, "sim-no-ground", format!("The simulation measures against the net {g}, which is no longer there. Choose another one under More settings."), None, None);
         } else if ground.is_none() {
-            self.find(Severity::Error, "sim-no-ground", "There is no ground. Every voltage is measured against one net: place a GND symbol on it, or choose a net as ground under Settings of the run.".into(), None, None);
+            self.find(Severity::Error, "sim-no-ground", "There is no ground. Every voltage is measured against one net: place a GND symbol on it, or choose a net as ground under More settings.".into(), None, None);
         }
         self.plan.ground = ground.map(|g| self.net.nets[g].name.clone());
         let mut used: HashSet<String> = HashSet::from(["0".into()]);

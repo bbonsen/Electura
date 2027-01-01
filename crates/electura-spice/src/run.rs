@@ -275,13 +275,19 @@ impl Run {
         let (Trouble::Stuck(i) | Trouble::Restless(i)) = t;
         let mut who: Vec<String> = s.around(*i).iter().filter_map(|e| self.plan.owner(e).map(str::to_string)).collect();
         who.dedup();
-        let at = when.map_or(String::new(), |w| format!("{w}: "));
-        let around = if who.is_empty() { String::new() } else { format!(" The parts there are {}.", plan::list(&who)) };
+        let none = when.map_or("There is no solution".into(), |w| format!("{w} there is no solution"));
         let word = self.word(&s.c.unknowns[*i]);
+        let around = match &who[..] {
+            [] => String::new(),
+            // It is in the words already.
+            [one] if word.ends_with(&format!(" {one}")) => String::new(),
+            [one] => format!(" The part there is {one}."),
+            more => format!(" The parts there are {}.", plan::list(more)),
+        };
         match t {
-            Trouble::Stuck(_) => format!("{at}No solution: nothing says what {word} is, or two things say something different.{around} Look for two sources, or a source and an inductor, between the same nets."),
-            Trouble::Restless(_) if self.run.kind != SimKind::Time => format!("{at}No solution found: {word} keeps jumping.{around} A circuit that oscillates never settles: look at it over time instead. If it should settle, a value may be wrong by a factor of a thousand, or a part may be the wrong way round."),
-            Trouble::Restless(_) => format!("{at}No solution found: {word} keeps jumping.{around} Often a value there is wrong by a factor of a thousand, or a part is the wrong way round. A little resistance in series with a capacitor or source there can help as well."),
+            Trouble::Stuck(_) => format!("{none}: nothing says what {word} is, or two things say something different.{around} Look for two sources, or a source and an inductor, between the same nets."),
+            Trouble::Restless(_) if self.run.kind != SimKind::Time => format!("{none}: {word} keeps jumping.{around} A circuit that oscillates never settles: look at it over time instead. If it should settle, a value may be wrong by a factor of a thousand, or a part may be the wrong way round."),
+            Trouble::Restless(_) => format!("{none}: {word} keeps jumping.{around} Often a value there is wrong by a factor of a thousand, or a part is the wrong way round. A little resistance in series with a capacitor or source there can help as well."),
         }
     }
 
