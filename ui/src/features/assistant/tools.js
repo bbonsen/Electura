@@ -6,6 +6,7 @@
 
 import { call } from '../../core.js';
 import * as library from '../../library.js';
+import * as kicad from '../../kicad/index.js';
 import { fetchJson } from '../../platform.js';
 import { seenAs, hasLayout, layoutSeen } from '../../view.js';
 
@@ -125,6 +126,7 @@ export class Workbench {
     const about = ABOUT[name]?.(args) || tool.name.replace(/_/g, ' ');
     try {
       if (error) throw new Error(error);
+      if (tool.command === 'design.edit') await this.bring(args?.edits);
       const reply = await (tool.host ? this[tool.host](args) : tool.changes ? this.change(tool, args) : this.read(tool, args));
       let text = typeof reply === 'string' ? reply : JSON.stringify(reply);
       if (text.length > MOST) text = `${text.slice(0, MOST)}\n[Cut off here: ${text.length - MOST} more characters. Ask for less at a time.]`;
@@ -167,11 +169,23 @@ export class Workbench {
     return [...new Set(ids)].map((id) => this.symbols.get(id) || library.findSymbol(id)).filter(Boolean);
   }
 
-  searchLibrary({ query }) {
-    const hits = library.search(String(query), null, 25);
+  /** Read what the edits take from KiCad's libraries; what is not there the core will say. */
+  async bring(edits) {
+    for (const e of Array.isArray(edits) ? edits.slice(0, 200) : []) {
+      const id = typeof e?.symbol === 'string' && !this.symbols.has(e.symbol) ? e.symbol : '';
+      const symbol = id.startsWith('kicad:') ? await library.fetchSymbol(id).catch(() => null) : null;
+      for (const fp of [symbol?.props?.footprint, e?.props?.footprint]) if (typeof fp === 'string' && fp) await library.fetchFootprint(fp).catch(() => null);
+    }
+  }
+
+  async searchLibrary({ query }) {
+    await kicad.load().catch((err) => console.warn('KiCad’s libraries:', err));
+    let hits = library.search(String(query), null, 25);
+    // To connect a part its pins have to be known; for the last ones the number has to do.
+    hits = await Promise.all(hits.map((s, i) => (s.outline && i < 10 ? library.fetchSymbol(s.id).then((x) => ({ ...x, _lib: s._lib }), () => s) : s)));
     if (!hits.length) return 'Nothing by these words. Use fewer or more general ones.';
     return hits.map((s) => ({
-      id: s.id, name: s.name, about: short(s.description || s.props?.description), library: s._lib, pins: pinsOf(s), units: s.units > 1 ? s.units : undefined,
+      id: s.id, name: s.name, about: short(s.description || s.props?.description), library: s._lib, pins: s.outline ? `${s.pinCount}, by name when searched for more exactly` : pinsOf(s), units: s.units > 1 ? s.units : undefined,
       footprint: s.props?.footprint || undefined, supply: s.power || undefined,
     }));
   }

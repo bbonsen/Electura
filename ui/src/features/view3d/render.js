@@ -2,6 +2,8 @@
 // belongs to is a number, and a small texture says how that component is tinted. Selecting or marking a
 // component changes that texture and nothing else.
 
+import { MATERIALS } from './models.js';
+
 const VERTEX = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 point;
@@ -9,7 +11,7 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in uint material;
 layout(location = 3) in uint owner;
 uniform mat4 view;
-uniform vec4 materials[16];
+uniform vec4 materials[${MATERIALS}];
 uniform uint without;
 uniform bool ghosts;
 uniform highp sampler2D tints;
@@ -27,7 +29,7 @@ void main() {
   bool ghost = part >= 128.0;
   tint.a = (ghost ? part - 128.0 : part) / 127.0;
   // Outside the picture: every corner of a triangle has the same material and owner.
-  bool out_ = (without >> material & 1u) == 1u || (ghosts && !ghost);
+  bool out_ = (material < 32u && (without >> material & 1u) == 1u) || (ghosts && !ghost);
   gl_Position = out_ ? vec4(2.0, 2.0, 2.0, 1.0) : view * vec4(point, 1.0);
 }`;
 
@@ -146,7 +148,7 @@ export class Renderer {
 
   /**
    * Paint `names` as the camera sees them. `materials` are the core's, { color, metal }; those whose
-   * number is in `without` stay out. `background` is [red, green, blue].
+   * number, below 32, is in `without` stay out. `background` is [red, green, blue].
    */
   draw(camera, names, materials, without, background) {
     const { gl, canvas, at } = this;

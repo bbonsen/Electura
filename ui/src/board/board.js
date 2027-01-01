@@ -2,9 +2,10 @@
 // rule check, and giving parts a footprint.
 
 import { call } from '../core.js';
-import { state, on, emit, mutate, inGesture, selectBoard } from '../store.js';
+import { state, on, emit, mutate, inGesture, selectBoard, currentTab } from '../store.js';
 import { nextFrame } from '../frame.js';
 import * as lib from '../library.js';
+import { inUse, onLibraries } from '../kicad/index.js';
 import { toast, fail } from '../ui.js';
 import { showProposal } from '../proposal/index.js';
 import * as M from './model.js';
@@ -14,12 +15,24 @@ import { fitBoard } from './editor.js';
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-/** The project with the footprints of imported parts (LCSC, KiCad) the user's library knows. */
+/** What the generator makes of a name, or null. */
+const generated = new Map();
+function standard(name) {
+  if (!generated.has(name)) {
+    let fp = null;
+    try { fp = call('footprint.generate', { name }); } catch { fp = null; }
+    if (fp) fp.id = name;
+    generated.set(name, fp);
+  }
+  return generated.get(name);
+}
+
+/** The project with the footprints the core cannot make: of imported parts, and of KiCad's libraries. */
 export function withLibraryFootprints(project) {
   const extra = {};
   const want = (name) => {
     if (!name || project.footprints[name] || extra[name]) return;
-    const fp = lib.findFootprint(name);
+    const fp = lib.ownFootprint(name) || (!standard(name) && lib.findFootprint(name));
     if (fp) extra[name] = fp;
   };
   for (const sheet of project.sheets) for (const part of sheet.parts) want(part.props?.footprint);
@@ -29,6 +42,21 @@ export function withLibraryFootprints(project) {
 
 function syncedProject(project = state.project) {
   return call('board.sync', { project: withLibraryFootprints(project) });
+}
+
+/** Names that KiCad's libraries were asked for, so that what is in none of them is asked for once. */
+const asked = new Set();
+onLibraries(() => asked.clear());
+
+/** Read footprints that were not found from KiCad's libraries; `then()` is called when there are any. */
+async function fetchMissing(report, then) {
+  const names = [...new Set(report.unknownFootprint.map(([, name]) => name))].filter((n) => !asked.has(n));
+  if (!names.length || inUse() === null) return;
+  const tab = currentTab();
+  names.forEach((n) => asked.add(n));
+  const found = [];
+  for (const n of names) if (await lib.fetchFootprint(n).catch((err) => { console.warn(n, err); return null; })) found.push(n);
+  if (found.length && tab === currentTab()) then(found);
 }
 
 // ---- the running check ---------------------------------------------------------------------------
@@ -47,6 +75,7 @@ export function runBoardCheck() {
     const res = syncedProject();
     const r = res.report;
     pcb.sync = r;
+    void fetchMissing(r, scheduleBoardCheck);
     pcb.pending = !state.project.board || r.added.length || r.removed.length || r.changed.length ? r : null;
     pcb.report = state.project.board ? call('board.drc', { project: state.project, copper: true }) : null;
   } catch (err) {
@@ -97,6 +126,7 @@ export function updateFromSchematic({ quiet = false } = {}) {
       toast(notes ? `${what} Still waiting: ${notes}.` : what);
     }
     scheduleBoardCheck();
+    void fetchMissing(r, () => updateFromSchematic({ quiet }));
     return r;
   } catch (err) {
     fail(err);
@@ -115,19 +145,10 @@ export function catalog() {
   return catalogCache;
 }
 
-const generated = new Map();
-/** A footprint by name: from the project, the user's library, or generated. */
+/** A footprint by name: from the project, the user's library, generated, or of KiCad's once it was read. */
 export function footprintByName(name) {
   if (!name) return null;
-  const known = state.project.footprints?.[name] || lib.findFootprint(name);
-  if (known) return known;
-  if (!generated.has(name)) {
-    let fp = null;
-    try { fp = call('footprint.generate', { name }); } catch { fp = null; }
-    if (fp) fp.id = name;
-    generated.set(name, fp);
-  }
-  return generated.get(name);
+  return state.project.footprints?.[name] || lib.ownFootprint(name) || standard(name) || lib.findFootprint(name) || null;
 }
 
 /** The distinct pin numbers of the schematic component: what its footprint has to offer. */

@@ -140,11 +140,13 @@ fn generated_footprints_are_sane() {
         // Duplicate numbers only where copper pads of one net belong to the package: the tab of
         // a TabPin package, the two legs of a switch contact.
         let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-        for p in fp.pads.iter().filter(|p| !p.number.is_empty()) {
+        // ... and the solder lugs that hold a connector down (MP) or ground its shell (SH).
+        for p in fp.pads.iter().filter(|p| !p.number.is_empty() && p.number != "MP" && p.number != "SH") {
             *count.entry(p.number.as_str()).or_default() += 1;
         }
         // ... and the shield pads of a USB receptacle.
-        let duplicates_allowed = id.contains("TabPin") || id.contains(":SW_") || id.contains(":USB_");
+        // ... the ground posts of a coaxial connector and the two clips of a coin cell holder.
+        let duplicates_allowed = ["TabPin", ":SW_", ":USB_", "Connector_Coaxial:", ":BatteryHolder_"].iter().any(|k| id.contains(k));
         if !duplicates_allowed {
             for (n, c) in &count {
                 if *c > 1 {

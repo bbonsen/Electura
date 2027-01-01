@@ -166,10 +166,125 @@ fn radio() -> Vec<Symbol> {
     )
 }
 
+/// Pads `from` to `to` that are all the same ground.
+fn grounds(from: u32, to: u32) -> String {
+    (from..=to).map(|n| format!("{n}:GND:w")).collect::<Vec<_>>().join(" ")
+}
+
+fn more_radios() -> Vec<Symbol> {
+    build(
+        "Interface",
+        &[
+            Part(
+                "RFM95W",
+                "LoRa transceiver module 868 / 915 MHz (SX1276), SPI, 16 castellated pads; RFM96W and RFM98W for 433 MHz have the same pads",
+                "lora radio transceiver module sx1276 rfm95 rfm95w rfm96 rfm98 hoperf lorawan wireless spi",
+                "RF_Module:HOPERF_RFM9XW_SMD",
+                "L 4:SCK:i 3:MOSI:i 2:MISO:t 5:NSS:i - 6:RESET:b | \
+                 R 9:ANT:p - 14:DIO0:b 15:DIO1:b 16:DIO2:b 11:DIO3:b 12:DIO4:b 7:DIO5:b | T 13:3.3V:w | B 1:GND:w 8:GND:w 10:GND:w",
+            ),
+            Part(
+                "RFM69HCW",
+                "FSK transceiver module 433 / 868 / 915 MHz, 20 dBm, SPI, 16 castellated pads (the pads of the RFM95W)",
+                "fsk radio transceiver module sx1231 rfm69 rfm69hcw hoperf wireless spi",
+                "RF_Module:HOPERF_RFM9XW_SMD",
+                "L 4:SCK:i 3:MOSI:i 2:MISO:t 5:NSS:i - 6:RESET:b | \
+                 R 9:ANT:p - 14:DIO0:b 15:DIO1:b 16:DIO2:b 11:DIO3:b 12:DIO4:b 7:DIO5:b | T 13:3.3V:w | B 1:GND:w 8:GND:w 10:GND:w",
+            ),
+            Part(
+                "Ra-02",
+                "LoRa transceiver module 433 MHz (SX1278) with U.FL socket, SPI, 16 castellated pads",
+                "lora radio transceiver module sx1278 ra-02 ai-thinker wireless spi",
+                "RF_Module:Ai-Thinker-Ra-01-LoRa",
+                "L 12:SCK:i 14:MOSI:i 13:MISO:t 15:NSS:i - 4:RESET:b | \
+                 R 5:DIO0:b 6:DIO1:b 7:DIO2:b 8:DIO3:b 10:DIO4:b 11:DIO5:b | T 3:3.3V:w | B 1:GND:w 2:GND:w 9:GND:w 16:GND:w",
+            ),
+            Part(
+                "nRF24L01P",
+                "2.4 GHz transceiver 2 Mbit/s, SPI, QFN-20",
+                "radio transceiver 2.4ghz nrf24l01 nrf24l01p nordic wireless spi qfn-20",
+                "Package_DFN_QFN:QFN-20-1EP_4x4mm_P0.5mm_EP2.5x2.5mm",
+                "L 3:SCK:i 4:MOSI:i 5:MISO:t 2:CSN:i 1:CE:i - 6:IRQ:o | R 12:ANT1:p 13:ANT2:p 11:VDD_PA:p - 10:XC1:p 9:XC2:p - 16:IREF:p 19:DVDD:p | \
+                 T 7:VDD:w 15:VDD:w 18:VDD:w | B 8:VSS:w 14:VSS:w 17:VSS:w 20:VSS:w 21:EP:w",
+            ),
+            Part(
+                "NEO-M8N",
+                "GNSS receiver module for GPS, GLONASS, Galileo and BeiDou, 24 castellated pads",
+                "gps gnss glonass galileo receiver module neo-m8n neo-6m neo-7m u-blox uart i2c",
+                "RF_GPS:ublox_NEO",
+                "L 21:RXD/SPI_MOSI:i 20:TXD/SPI_MISO:o 18:SDA/SPI_CS:b 19:SCL/SPI_CLK:i 2:D_SEL:i - 8:~RESET:i 1:~SAFEBOOT:i 4:EXTINT:i | \
+                 R 11:RF_IN:p 9:VCC_RF:p 14:LNA_EN:o - 3:TIMEPULSE:o 6:USB_DP:b 5:USB_DM:b - 15:RESERVED:p 16:RESERVED:p 17:RESERVED:p | \
+                 T 23:VCC:w 22:V_BCKP:w 7:VDD_USB:w | B 10:GND:w 12:GND:w 13:GND:w 24:GND:w",
+            ),
+        ],
+    )
+}
+
+fn more_modules() -> Vec<Symbol> {
+    let mut v = build(
+        "MCU",
+        &[
+            Part(
+                "ESP32-WROOM-32E",
+                "ESP32 Wi-Fi and Bluetooth module, revision 3 chip, 38 castellated pads plus ground pad",
+                "esp32 wroom wroom-32e wroom-32d wifi bluetooth ble module espressif mcu wireless",
+                "",
+                "L 3:EN:i - 4:SENSOR_VP:i 5:SENSOR_VN:i 6:IO34:i 7:IO35:i 8:IO32:b 9:IO33:b 10:IO25:b 11:IO26:b \
+                   12:IO27:b 13:IO14:b 14:IO12:b 16:IO13:b 23:IO15:b | \
+                 R 25:IO0:b 35:TXD0/IO1:b 24:IO2:b 34:RXD0/IO3:b 26:IO4:b 29:IO5:b 27:IO16:b 28:IO17:b 30:IO18:b \
+                   31:IO19:b 33:IO21:b 36:IO22:b 37:IO23:b | \
+                 T 2:3V3:w | B 1:GND:w 15:GND:w 38:GND:w 39:GND:w | N 17 18 19 20 21 22 32",
+            ),
+            Part(
+                "Adafruit_Feather",
+                "Feather board of any kind, 16 + 12 pins (numbering of the KiCad Adafruit_Feather footprint)",
+                "feather adafruit board module development samd21 esp32 nrf52 32u4",
+                "Module:Adafruit_Feather",
+                "L 1:~RST:i 2:3V3:p 3:AREF:p 4:GND:w 5:A0:b 6:A1:b 7:A2:b 8:A3:b 9:A4:b 10:A5:b 11:SCK:b 12:MOSI:b 13:MISO:b 14:RX:b 15:TX:b 16:SPARE:b | \
+                 R 28:VBAT:p 27:EN:i 26:USB:p 25:D13:b 24:D12:b 23:D11:b 22:D10:b 21:D9:b 20:D6:b 19:D5:b 18:SCL:b 17:SDA:b",
+            ),
+        ],
+    );
+    v.push(
+        ic(
+            "ESP32-S3-MINI-1",
+            "MCU",
+            "ESP32-S3 Wi-Fi and Bluetooth LE module, small, 65 pads",
+            "esp32 esp32-s3 mini wifi bluetooth ble module espressif mcu wireless usb",
+            &format!(
+                "L 45:EN:i - 4:IO0:b 5:IO1:b 6:IO2:b 7:IO3:b 8:IO4:b 9:IO5:b 10:IO6:b 11:IO7:b 12:IO8:b 13:IO9:b 14:IO10:b 15:IO11:b \
+                   16:IO12:b 17:IO13:b 18:IO14:b 19:IO15:b 20:IO16:b 21:IO17:b 22:IO18:b | \
+                 R 23:IO19/USB_D-:b 24:IO20/USB_D+:b - 25:IO21:b 26:IO26:b 28:IO33:b 29:IO34:b 31:IO35:b 32:IO36:b 33:IO37:b 34:IO38:b \
+                   35:IO39:b 36:IO40:b 37:IO41:b 38:IO42:b 39:TXD0/IO43:b 40:RXD0/IO44:b 41:IO45:b 44:IO46:b 27:IO47:b 30:IO48:b | \
+                 T 3:3V3:w | B 1:GND:w 2:GND:w 42:GND:w 43:GND:w {}",
+                grounds(46, 65)
+            ),
+        ),
+    );
+    v.push(
+        ic(
+            "ESP32-C6-MINI-1",
+            "MCU",
+            "ESP32-C6 RISC-V module with Wi-Fi 6, Bluetooth LE, Zigbee and Thread, small, 53 pads",
+            "esp32 esp32-c6 mini risc-v wifi bluetooth ble zigbee thread matter module espressif mcu wireless",
+            &format!(
+                "L 8:EN:i - 12:IO0:b 13:IO1:b 5:IO2:b 6:IO3:b 9:IO4:b 10:IO5:b 15:IO6:b 16:IO7:b 22:IO8:b 23:IO9:b | \
+                 R 17:IO12/USB_D-:b 18:IO13/USB_D+:b - 19:IO14:b 20:IO15:b 24:IO18:b 25:IO19:b 26:IO20:b 27:IO21:b 28:IO22:b 29:IO23:b - \
+                   31:TXD0/IO16:b 30:RXD0/IO17:b | \
+                 T 3:3V3:w | B 1:GND:w 2:GND:w 11:GND:w 14:GND:w {} | N 4 7 21 32 33 34 35",
+                grounds(36, 53)
+            ),
+        ),
+    );
+    v
+}
+
 pub(crate) fn symbols() -> Vec<Symbol> {
     let mut v = wireless();
     v.extend(boards());
     v.extend(radio());
+    v.extend(more_radios());
+    v.extend(more_modules());
     for s in &mut v {
         // Boards plug in through headers; modules are soldered parts.
         if s.name.starts_with("Arduino")
@@ -177,6 +292,8 @@ pub(crate) fn symbols() -> Vec<Symbol> {
             || s.name.starts_with("WeMos")
             || s.name.starts_with("ESP32_DevKit")
             || s.name.starts_with("BluePill")
+            || s.name.starts_with("Adafruit")
+            || s.name.starts_with("Seeed")
         {
             s.prefix = "A".to_string();
         }

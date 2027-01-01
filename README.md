@@ -35,7 +35,7 @@ you the first time; the release notes say how to open the app anyway.
 * **Do not fit** — a part that stays in the drawing and on the board, but not in the parts list.
 * **Sheets as PDF and SVG** (File ▸ Sheets as PDF or SVG…) — every sheet with a title block, on
   A4 to A0, Letter or Tabloid, in colour or black only.
-* **Library** — 488 built-in symbols (passives, discretes, connectors, logic, analog, power,
+* **Library** — 1,235 built-in symbols (passives, discretes, connectors, logic, analog, power,
   MCUs, interface, sensors, modules), plus your own:
   * **New component** from a pin table, or paste a pin list.
   * **Symbol editor** — draw pins, lines, shapes and text freely, with several units per part, or
@@ -48,6 +48,10 @@ you the first time; the release notes say how to open the app anyway.
     steps. LCSC parts bring their symbol and footprint; for the others Electura shows what fits in the
     library and why, and you choose. Mouser and Digi-Key need a free key of your own, which the
     desktop app keeps in the system's key store. Neither has been tried with a real key yet.
+  * **KiCad's libraries** (File ▸ KiCad's libraries…) — more than 20,000 symbols and 15,000 footprints,
+    searched together with the built-in ones. The desktop app uses them from an installed KiCad, or
+    downloads them after you have seen their terms; a browser copies them from the folder you choose.
+    They stay on your computer; a project carries what it uses.
   * **KiCad** symbol libraries (`.kicad_sym`), footprints (`.kicad_mod`) and whole footprint
     folders (`.pretty`).
 * **KiCad interchange** — open a KiCad project from its folder and save one: schematic with its
@@ -79,7 +83,7 @@ you the first time; the release notes say how to open the app anyway.
 * **Board editor** (the Board tab, `F2`) — the board is made from the schematic and follows it:
   * **Update from schematic** adds new components, removes the ones that are gone and follows
     footprint changes, keeping what you placed and routed.
-  * **Footprints** — choose from about 400 generated standard packages (chip parts, SOIC, SOT,
+  * **Footprints** — choose from 742 generated standard packages (chip parts, SOIC, SOT,
     QFP, QFN, DIP, headers, JST, terminal blocks, modules and more), or from parts imported from
     LCSC or KiCad, with suggestions that fit the part. They use KiCad's names and are checked
     against KiCad's own footprints; still check the datasheet of your part before ordering.
@@ -154,7 +158,8 @@ you the first time; the release notes say how to open the app anyway.
   is not a qualified tool, and the handbook rates are from 1995: a claim of safety needs a review by
   an expert.
 * **3D view** (`F3` on the board) — copper, solder mask, silkscreen and holes as they will be made, with
-  a simple body the size of its package for every component. Turn it, look from above and below, hide
+  the detailed 3D model of each component where there is one (from KiCad's folder or a STEP file of your
+  own) and a simple body the size of its package where there is none. Turn it, look from above and below, hide
   what is in the way. Components that are in each other's way are marked and listed: too high for the
   module above them, or on the other side under someone's pins. Heights are the usual ones for a
   package until you enter the one from the data sheet. **Export STEP** gives the board with its
@@ -303,6 +308,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-library` | Built-in symbols and the box-symbol generator |
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
+| `crates/electura-step` | STEP models of components |
 | `crates/electura-eagle` | Eagle schematics, boards and libraries |
 | `crates/electura-altium` | Altium schematics, boards and libraries |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
@@ -322,6 +328,13 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `ui/` | The interface: plain ES modules and a canvas, no build step. New features go in `ui/src/features/` |
 | `docs/help/` | The help, for the app and for reading here |
 | `hosts.json` | The hosts the app may reach |
+
+## Libraries of KiCad
+
+Electura ships none of KiCad's symbols, footprints or models. It reads those of the KiCad on your
+computer, or downloads them from KiCad's site when you ask for it. They are under the Creative Commons
+licence CC-BY-SA 4.0 with an exception for designs: what you make with them is yours, but whoever passes on
+the libraries themselves has to keep that licence (www.kicad.org/libraries/license).
 
 ## Part data
 

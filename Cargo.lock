@@ -880,6 +880,7 @@ dependencies = [
  "electura-route",
  "electura-sim",
  "electura-spice",
+ "electura-step",
  "serde",
  "serde_json",
 ]
@@ -888,6 +889,7 @@ dependencies = [
 name = "electura-app"
 version = "0.1.0"
 dependencies = [
+ "electura-kicad",
  "electura-parts",
  "keyring",
  "serde",
@@ -1071,6 +1073,13 @@ dependencies = [
  "electura-library",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "electura-step"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
 ]
 
 [[package]]

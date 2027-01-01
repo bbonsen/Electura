@@ -31,6 +31,26 @@ pub const AREA: Area = Area {
             run: |a| out(electura_kicad::import_symbol_lib(&arg::<String>(a, "text")?, &arg::<String>(a, "name")?)?),
         },
         Command {
+            name: "index.kicadSymbols",
+            about: "{text} -> [[name, description, keywords, footprint, pins, units, power, value]] of a .kicad_sym library, without reading its drawings. value is '' when it is the name.",
+            run: |a| out(electura_kicad::index::symbols(&arg::<String>(a, "text")?)?),
+        },
+        Command {
+            name: "index.kicadFootprints",
+            about: "{files: {name: text}} -> [[name, description, tags, pads]] of .kicad_mod files. Those that cannot be read are left out.",
+            run: |a| out(arg::<BTreeMap<String, String>>(a, "files")?.iter().filter_map(|(name, text)| electura_kicad::index::footprint(name, text).ok()).collect::<Vec<_>>()),
+        },
+        Command {
+            name: "index.join",
+            about: "{files: {name: text}} -> text of one .kicad_sym library from the files of a .kicad_symdir folder.",
+            run: |a| out(electura_kicad::index::join(arg::<BTreeMap<String, String>>(a, "files")?.values().map(String::as_str))?),
+        },
+        Command {
+            name: "index.excerpt",
+            about: "{text, name} -> text of a .kicad_sym library with only this symbol and those it is derived from.",
+            run: |a| out(electura_kicad::index::excerpt(&arg::<String>(a, "text")?, &arg::<String>(a, "name")?)?),
+        },
+        Command {
             name: "export.kicadFootprint",
             about: "{footprint} -> text of a .kicad_mod file.",
             run: |a| out(electura_kicad::export_footprint(&arg::<Footprint>(a, "footprint")?)),

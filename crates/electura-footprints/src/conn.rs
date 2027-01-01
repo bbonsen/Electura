@@ -1,6 +1,6 @@
 //! Connectors: pin headers and sockets, JST PH and XH headers, Phoenix screw terminals and a
 //! few USB receptacles.
-//! The origin is pin 1; the courtyard is 0.5 mm outside the body.
+//! The origin is pin 1, and the middle for the surface-mounted ones; the courtyard is 0.5 mm outside the body.
 
 use crate::draw::{num, B};
 use crate::name::count;
@@ -15,8 +15,8 @@ fn rows_by_pins(token: &str) -> Option<(usize, usize)> {
 }
 
 /// `PinHeader_1x04_P2.54mm_Vertical`, `PinHeader_2x05_P2.54mm_Vertical`,
-/// `PinSocket_1x08_P2.54mm_Vertical`, also at 2.00 and 1.27 mm pitch, and
-/// `PinHeader_1x04_P2.54mm_Horizontal`.
+/// `PinSocket_1x08_P2.54mm_Vertical`, also at 2.00 and 1.27 mm pitch, and at 2.54 mm the angled
+/// `PinHeader_1x04_P2.54mm_Horizontal`, `PinSocket_1x04_P2.54mm_Horizontal`.
 pub(crate) fn pin_header(name: &str) -> Option<B> {
     let t: Vec<&str> = name.split('_').collect();
     let [kind, layout, pitch, mount] = t.as_slice() else { return None };
@@ -38,7 +38,7 @@ pub(crate) fn pin_header(name: &str) -> Option<B> {
     };
     let horizontal = match *mount {
         "Vertical" => false,
-        "Horizontal" if !socket && rows == 1 && p == 2.54 => true,
+        "Horizontal" if p == 2.54 => true,
         _ => return None,
     };
     let last = (n as f64 - 1.0) * p;
@@ -56,17 +56,47 @@ pub(crate) fn pin_header(name: &str) -> Option<B> {
         b.tht(i + 1, col as f64 * dx, row as f64 * p, pad, pad, drill, i == 0);
     }
     let along = p / 2.0;
-    if horizontal {
+    if horizontal && socket {
+        // The socket lies to the left of the pins and overhangs the edge of the board.
+        let edge = -1.52 - (rows as f64 - 1.0) * p;
+        b.body(edge - 8.51, -along, edge, last + along);
+    } else if horizontal {
         // Plastic body beside the pins, pins pointing away to the right.
-        b.body(1.5, -along, 4.04, last + along);
+        let edge = 1.5 + (rows as f64 - 1.0) * p;
+        b.body(edge, -along, edge + 2.54, last + along);
         for row in 0..n {
             let y = row as f64 * p;
-            b.rect("fab", 4.04, y - 0.32, 10.04, y + 0.32);
+            b.rect("fab", edge + 2.54, y - 0.32, edge + 8.54, y + 0.32);
         }
     } else {
         let far = (rows as f64 - 1.0) * dx;
         b.body((-half).min(far - half), -along, half.max(far + half), last + along);
     }
+    Some(b.done(0.5))
+}
+
+/// `PinHeader_2x05_P1.27mm_Vertical_SMD`: the two-row header of the SWD and JTAG debug connectors,
+/// also at 2.00 and 2.54 mm pitch. The origin is the middle; odd numbers are on the left.
+pub(crate) fn pin_header_smd(name: &str) -> Option<B> {
+    let t: Vec<&str> = name.split('_').collect();
+    let ["PinHeader", layout, pitch, "Vertical", "SMD"] = t.as_slice() else { return None };
+    let (2, n) = rows_by_pins(layout)? else { return None };
+    // Pitch, pad centres from the middle, pad, width of the body.
+    let (p, cx, pad, body): (f64, f64, (f64, f64), f64) = match *pitch {
+        "P2.54mm" => (2.54, 2.525, (3.15, 1.0), 5.08),
+        "P2.00mm" => (2.0, 2.085, (2.58, 1.0), 4.0),
+        "P1.27mm" => (1.27, 1.95, (2.4, 0.74), 3.42),
+        _ => return None,
+    };
+    if n > 40 {
+        return None;
+    }
+    let first = -(n as f64 - 1.0) * p / 2.0;
+    let mut b = B::new(format!("Pin header, 2 x {n}, pitch {} mm, straight, SMD", num(p)));
+    for i in 0..2 * n {
+        b.smd_rect(i + 1, if i % 2 == 0 { -cx } else { cx }, first + (i / 2) as f64 * p, pad.0, pad.1);
+    }
+    b.body(-body / 2.0, first - p / 2.0, body / 2.0, -first + p / 2.0);
     Some(b.done(0.5))
 }
 

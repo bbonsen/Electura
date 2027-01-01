@@ -41,5 +41,10 @@ button.view3d-label.bad { pointer-events: auto; cursor: pointer; border-color: v
 .view3d-show { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .view3d-height { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .view3d-height input { width: 76px; height: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+.view3d-place { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.view3d-place span:first-child { width: 34px; }
+.view3d-place input { flex: 1; min-width: 0; width: 0; height: 28px; padding: 0 6px; text-align: right; font-variant-numeric: tabular-nums; }
+.view3d-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#view3d-panel h4 { margin: 6px 0 0; font-size: 12px; }
 button.view3d-finding { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: auto; padding: 5px 6px; border-radius: 6px; font-size: 12px; line-height: 1.45; text-align: left; white-space: normal; }
 button.view3d-link { display: inline; height: auto; padding: 0; font-size: inherit; color: var(--text); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }

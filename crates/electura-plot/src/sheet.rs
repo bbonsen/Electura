@@ -84,13 +84,11 @@ fn turned(part: &Part, dir: PinDir) -> PinDir {
     }
 }
 
-/// Without the braces KiCad puts around an inverted name.
+/// Without the braces KiCad puts around an inverted name, a subscript and a superscript.
 fn clean(name: &str) -> String {
-    match name.split_once("~{") {
-        Some((before, rest)) => match rest.split_once('}') {
-            Some((inside, after)) => format!("{before}{inside}{}", clean(after)),
-            None => name.to_string(),
-        },
+    let Some(at) = ["~{", "_{", "^{"].iter().filter_map(|mark| name.find(mark)).min() else { return name.to_string() };
+    match name[at + 2..].split_once('}') {
+        Some((inside, after)) => format!("{}{inside}{}", &name[..at], clean(after)),
         None => name.to_string(),
     }
 }
@@ -436,4 +434,16 @@ pub fn draw(project: &Project, sheet: &Sheet, key: &str, unfitted: &BTreeSet<(St
         }
     }
     p.d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn markup_of_kicad_is_not_printed() {
+        for (name, printed) in [("~{RESET}", "RESET"), ("V_{CC}", "VCC"), ("RD/~{WR}", "RD/WR"), ("10^{3}V_{IN}", "103VIN"), ("A_B", "A_B"), ("odd_{", "odd_{")] {
+            assert_eq!(clean(name), printed);
+        }
+    }
 }

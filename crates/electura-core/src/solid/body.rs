@@ -6,7 +6,7 @@
 //! 1. the part's property [`HEIGHT`], when someone has entered it;
 //! 2. the name of the footprint, where it says so (`CP_EIA-3528-21`, `SW_PUSH_6mm_H5mm`);
 //! 3. the usual height of the package family, by its name ([`usual`]);
-//! 4. a guess from its size.
+//! 4. a guess: from a list of packages whose usual height is not known for sure ([`rough`]), or from its size.
 //!
 //! [`Body::basis`] tells which one it was, so that nobody takes a guess for a fact. The heights of the
 //! families are rounded nominal or largest values of the packages, not those of one maker's part.
@@ -30,6 +30,8 @@ pub enum Basis {
     Name,
     Usual,
     Guess,
+    /// Measured on the detailed model of the part.
+    Model,
 }
 
 /// The body of a component, standing on the board with the zero of its footprint at the origin. The
@@ -69,11 +71,16 @@ fn named(name: &str) -> Option<f64> {
     if let Some(size) = name.strip_prefix("CP_Elec_") {
         return number(size.split('_').next()?.split('x').nth(1)?);
     }
+    if let Some(size) = name.strip_prefix("Buzzer_") {
+        if let Some(h) = size.split(['R', '_']).next().and_then(|t| t.split('x').nth(1)).and_then(number) {
+            return Some(h);
+        }
+    }
     tokens.find_map(|t| {
         let sizes: Vec<&str> = t.split('x').collect();
         match sizes.as_slice() {
             [a, b, c] if t.ends_with("mm") => number(a).and(number(b)).and(number(c)),
-            [one] => one.strip_prefix('H').filter(|r| r.ends_with("mm")).and_then(number),
+            [one] => one.strip_prefix('H').filter(|r| r.ends_with("mm") || name.starts_with("L_")).and_then(number),
             _ => None,
         }
     })
@@ -97,74 +104,169 @@ const CHIPS: &[(&str, [f64; 4])] = &[
 /// The height above the board that packages of a family usually have, by how their name begins. The
 /// longer name of two that fit comes first.
 const USUAL: &[(&str, f64)] = &[
+    ("Ai-Thinker-Ra-01", 3.2),
+    ("Aosong_DHT11", 15.5),
     ("Arduino_", 8.5),
+    ("BarrelJack", 11.0),
     ("BGA", 1.4),
+    ("Bosch_LGA-14_3x2.5", 0.9),
+    ("Bosch_LGA-8", 0.95),
+    ("C_Rect_L13.0mm_W4.0mm", 9.0),
+    ("C_Rect_L13.0mm_W6.0mm", 12.0),
+    ("C_Rect_L18.0mm_W6.0mm", 12.5),
+    ("C_Rect_L18.0mm_W9.0mm", 16.0),
+    ("C_Rect_L26.5mm_W8.5mm", 18.5),
+    ("C_Rect_L7.2mm_W2.5mm", 6.5),
+    ("C_Rect_L7.2mm_W3.5mm", 8.5),
+    ("C_Rect_L7.2mm_W4.5mm", 9.5),
+    ("C_Rect_L7.2mm_W7.2mm", 13.0),
+    ("Converter_DCDC_RECOM_R-78E", 10.4),
+    ("Crystal_SMD_2016", 0.6),
+    ("Crystal_SMD_3225", 0.8),
+    ("Crystal_SMD_HC49", 4.3),
     ("Crystal_HC49-4H", 3.6),
     ("Crystal_HC49-U", 13.5),
-    ("Crystal_SMD_HC49", 4.3),
-    ("Crystal_SMD_3225", 0.8),
-    ("Crystal_SMD_2016", 0.6),
     ("Crystal_SMD", 1.2),
-    ("DFN", 0.9),
-    ("DIP", 4.6),
+    ("D_MicroMELF", 1.15),
+    ("D_MiniMELF", 1.6),
+    ("D_SOD-123", 1.2),
+    ("D_SOD-128", 1.0),
+    ("D_SOD-323", 1.0),
+    ("D_SOD-523", 0.65),
+    ("D_SOD-882", 0.5),
+    ("D_SOD-923", 0.4),
     ("D_DO-15_", 3.8),
     ("D_DO-201", 5.5),
     ("D_DO-35", 2.2),
     ("D_DO-41", 2.9),
     ("D_MELF", 2.6),
-    ("D_MicroMELF", 1.15),
-    ("D_MiniMELF", 1.6),
     ("D_SMA", 2.3),
     ("D_SMB", 2.4),
     ("D_SMC", 2.4),
-    ("D_SOD-123", 1.2),
-    ("D_SOD-323", 1.0),
-    ("D_SOD-523", 0.65),
+    ("D_SMF", 1.0),
+    ("DFN", 0.9),
+    ("Diode_Bridge_Vishay_GBU", 18.5),
+    ("Diode_Bridge_DIP-4", 3.3),
+    ("DIP", 4.6),
     ("ESP-01", 9.0),
     ("ESP-12", 3.2),
     ("ESP32-", 3.2),
+    ("Fuse_Littelfuse-NANO2", 2.7),
+    ("Fuse_0603", 0.6),
+    ("Fuse_0805", 0.8),
+    ("Fuse_1206", 0.7),
+    ("Fuse_1210", 0.7),
+    ("Fuse_1812", 0.8),
+    ("Fuse_2920", 1.1),
+    ("Hirose_FH12", 2.0),
+    ("HSOP-8", 1.7),
+    ("HTSOP-8", 1.7),
     ("HTSSOP", 1.2),
+    ("HVSSOP", 1.1),
+    ("HVSON", 1.0),
+    ("IDC-Header", 9.1),
+    ("JST_GH_SM", 4.1),
+    ("JST_SH_SM", 2.95),
     ("JST_PH_B", 6.0),
     ("JST_PH_S", 4.8),
     ("JST_XH_B", 7.0),
     ("JST_XH_S", 6.1),
+    ("L_Coilcraft_XAL4020", 2.1),
+    ("L_Coilcraft_XAL5030", 3.1),
+    ("L_Coilcraft_XAL6060", 6.1),
+    ("L_Sunlord_MWSA0402", 2.0),
+    ("L_Sunlord_MWSA0503", 3.0),
+    ("L_Sunlord_MWSA0603", 3.0),
+    ("L_Sunlord_MWSA1004", 4.0),
+    ("L_Sunlord_SWPA3015", 1.5),
+    ("L_Sunlord_SWPA4030", 3.0),
+    ("L_Sunlord_SWPA5040", 4.0),
+    ("L_Sunlord_SWPA6045", 4.5),
+    ("L_Sunlord_SWPA8040", 4.0),
+    ("L_Bourns-SRN4018", 1.8),
+    ("L_Bourns-SRN6028", 2.8),
+    ("L_Bourns_SRN6045", 4.5),
+    ("LED_RGB_5050-6", 1.6),
+    ("LED_SK6812MINI", 1.9),
+    ("LED_PLCC_2835", 0.8),
     ("LED_D10.0mm", 13.5),
+    ("LED_SK6812_", 1.6),
+    ("LED_WS2812B", 1.6),
     ("LED_D3.0mm", 5.3),
     ("LED_D5.0mm", 8.7),
     ("LED_D8.0mm", 11.0),
-    ("LED_WS2812B", 1.6),
+    ("LGA-14_3x2.5", 0.9),
+    ("LGA-12_2x2", 1.0),
+    ("LGA-16_3x3", 1.0),
     ("LQFP", 1.6),
+    ("Molex_PicoBlade_53261", 3.4),
+    ("Molex_Mini-Fit_Jr", 12.8),
     ("MSOP", 1.1),
+    ("nRF24L01", 7.5),
+    ("Oscillator_SMD_EuroQuartz_XO53", 1.3),
+    ("Oscillator_SMD_Abracon_ASE", 1.2),
+    ("Oscillator_SMD_Abracon_ASV", 1.8),
+    ("PhoenixContact_MSTBA", 8.6),
+    ("PhoenixContact_MC", 7.3),
     ("PinHeader_1x", 8.6),
     ("PinHeader_2x", 8.6),
     ("PinSocket_1x", 8.5),
     ("PinSocket_2x", 8.5),
+    ("Potentiometer_Bourns_3296W", 10.0),
+    ("Potentiometer_Bourns_3386P", 4.9),
     ("Pololu_", 6.5),
     ("QFN", 0.9),
     ("QSOP", 1.75),
-    ("R_MELF", 2.2),
+    ("R_Array_Concave_4x0402", 0.45),
+    ("R_Array_Concave_4x0603", 0.6),
+    ("R_Array_Convex_4x0402", 0.45),
+    ("R_Array_Convex_4x0603", 0.6),
+    ("R_Array_Convex_4x1206", 0.6),
+    ("R_Array_SIP", 5.1),
     ("R_MicroMELF", 1.1),
     ("R_MiniMELF", 1.4),
+    ("R_MELF", 2.2),
+    ("Relay_DPDT_Finder_40.52", 25.0),
     ("Relay_DPDT_Omron_G5V-2", 11.5),
+    ("Relay_SPDT_Omron-G5LE", 19.0),
     ("Relay_SPDT_SANYOU_SRD", 15.6),
-    ("SOIC", 1.75),
+    ("Relay_DPDT_Omron_G6S", 9.4),
+    ("RJ45", 13.5),
+    ("SC-74-6", 1.1),
+    ("Sensirion_DFN-4", 0.5),
+    ("Sensirion_DFN-8", 0.9),
+    ("SMDIP", 3.9),
+    ("SOP-16_", 1.9),
     ("SOT-143", 1.1),
     ("SOT-223", 1.8),
     ("SOT-23-", 1.45),
-    ("SOT-23", 1.1),
     ("SOT-323", 1.1),
     ("SOT-353", 1.1),
     ("SOT-363", 1.1),
     ("SOT-523", 0.9),
     ("SOT-563", 0.6),
+    ("SOT-723", 0.5),
+    ("SOT-883", 0.5),
+    ("SOP-4_", 2.1),
+    ("SOT-23", 1.1),
     ("SOT-89", 1.6),
+    ("SOIC", 1.75),
     ("SO-", 1.75),
     ("SSOP", 2.0),
-    ("SW_PUSH_6mm", 4.3),
-    ("SW_SPST_B3U", 1.6),
+    ("ST_VL53L0X", 1.0),
+    ("SW_Push_1P1T_XKB_TS-1187A", 1.5),
+    ("SW_Push_1P1T_NO_CK_KMR2", 1.9),
     ("SW_SPST_PTS645Sx43", 4.3),
-    ("TO-126", 14.5),
+    ("SW_PUSH-12mm", 7.3),
+    ("SW_PUSH_6mm", 4.3),
+    ("SW_SPST_B3S", 4.3),
+    ("SW_SPST_B3U", 1.6),
+    ("TerminalBlock_Phoenix_MKDS", 10.0),
+    ("TerminalBlock_Phoenix_PT", 10.0),
+    ("Texas_DSG0008A", 0.8),
     ("TO-220-3_Horizontal", 4.6),
+    ("TO-277A", 1.1),
+    ("TO-126", 14.5),
     ("TO-220", 19.5),
     ("TO-247", 25.0),
     ("TO-252", 2.4),
@@ -172,19 +274,62 @@ const USUAL: &[(&str, f64)] = &[
     ("TO-92L", 10.0),
     ("TO-92", 7.0),
     ("TQFP", 1.2),
+    ("TSOT-23", 1.0),
     ("TSSOP", 1.2),
-    ("TerminalBlock_Phoenix_MKDS", 10.0),
-    ("TerminalBlock_Phoenix_PT", 10.0),
+    ("U.FL", 1.25),
+    ("ublox_NEO", 2.4),
     ("UFQFPN", 0.6),
     ("UQFN", 0.6),
+    ("USB_Micro-B", 2.6),
+    ("USB_Mini-B", 4.0),
     ("USB_A", 7.0),
     ("USB_B", 11.0),
     ("USB_C", 3.3),
     ("VQFN", 1.0),
     ("VSSOP", 1.1),
+    ("VSON", 0.8),
     ("WEMOS_", 7.5),
     ("WQFN", 0.8),
-    ("nRF24L01", 7.5),
+    ("WSON", 0.8),
+];
+
+/// Packages whose usual height is not known for sure: better than one from their size, but still a guess.
+const ROUGH: &[(&str, f64)] = &[
+    ("Potentiometer_Bourns_PTV09A", 20.0),
+    ("Potentiometer_Bourns_TC33X", 1.3),
+    ("Diode_Bridge_Round", 5.5),
+    ("Diode_Bridge_Vishay_KBU", 19.0),
+    ("Diode_Bridge_Vishay_KBL", 15.0),
+    ("TO-3P-3_Vertical", 23.0),
+    ("TO-251", 9.0),
+    ("TO-262", 12.0),
+    ("LGA-16_4x4", 1.1),
+    ("JST_GH_BM", 4.3),
+    ("JST_SH_BM", 4.3),
+    ("JST_EH", 8.0),
+    ("JST_VH", 9.5),
+    ("JST_ZH", 6.0),
+    ("Molex_KK-254", 11.5),
+    ("Molex_PicoBlade_53047", 4.2),
+    ("Molex_PicoBlade_53398", 4.2),
+    ("FanPinHeader", 11.5),
+    ("NS-Tech_Grove", 8.0),
+    ("SMA_Amphenol", 13.5),
+    ("RaspberryPi_Pico", 14.0),
+    ("Adafruit_Feather", 14.0),
+    ("HOPERF_RFM9XW", 2.0),
+    ("Vishay_MOLD-3Pin", 8.0),
+    ("R_LDR_5.1x4.3", 5.0),
+    ("SW_DIP_SPSTx02_Slide_9.78x7.26mm_W7.62mm", 6.0),
+    ("SW_DIP_SPSTx04_Slide_9.78x12.34mm_W7.62mm", 6.0),
+    ("SW_DIP_SPSTx08_Slide_9.78x22.5mm_W7.62mm", 6.0),
+    ("SW_DIP_SPST", 4.0),
+    ("SW_SPDT_CK_JS102011", 3.5),
+    ("Relay_SPDT_Finder_36.11", 16.0),
+    ("Fuseholder_Cylinder-5x20", 11.0),
+    ("Fuseholder_TR5", 9.0),
+    ("BatteryHolder_Keystone_3034", 4.0),
+    ("BatteryHolder_Keystone_103", 6.0),
 ];
 
 /// The number behind `key` in a name of the kind `R_Axial_DIN0207_L6.3mm_D2.5mm`.
@@ -192,9 +337,18 @@ fn size(name: &str, key: char) -> Option<f64> {
     name.split('_').find_map(|t| t.strip_prefix(key).filter(|r| r.ends_with("mm")).and_then(number))
 }
 
+fn listed(list: &[(&str, f64)], name: &str) -> Option<f64> {
+    list.iter().find(|(start, _)| name.starts_with(start)).map(|x| x.1)
+}
+
+/// A height to begin with where the usual one is not known for sure.
+pub fn rough(name: &str) -> Option<f64> {
+    listed(ROUGH, name)
+}
+
 /// The usual height of the package a name stands for.
 pub fn usual(name: &str) -> Option<f64> {
-    if name.contains("Metric") {
+    if name.contains("Metric") && !name.starts_with("Fuse_") {
         let mut t = name.split('_');
         let kind = match t.next()? {
             "R" => 0,
@@ -236,12 +390,12 @@ pub fn usual(name: &str) -> Option<f64> {
     if name.starts_with("PinHeader") && name.ends_with("Horizontal") {
         return Some(2.6);
     }
-    USUAL.iter().find(|(start, _)| name.starts_with(start)).map(|x| x.1)
+    listed(USUAL, name)
 }
 
 /// Things that are only copper, a hole or print.
 fn bodiless(fp: &Footprint, name: &str) -> bool {
-    const FLAT: &[&str] = &["MountingHole", "TestPoint", "Fiducial", "Logo", "Symbol", "NetTie", "SolderJumper", "Jumper_", "SolderPad", "Solderpad", "EdgeConnector", "ToolingHole"];
+    const FLAT: &[&str] = &["MountingHole", "TestPoint", "Fiducial", "Logo", "Symbol", "NetTie", "SolderJumper", "Jumper_", "SolderPad", "Solderpad", "EdgeConnector", "ToolingHole", "Tag-Connect"];
     let library = fp.id.rsplit_once(':').map_or("", |x| x.0);
     FLAT.iter().any(|f| name.starts_with(f) || library.ends_with(f) || library.contains(&format!("{f}:"))) || fp.pads.iter().all(|p| p.kind == PadKind::Npth)
 }
@@ -464,6 +618,7 @@ pub fn body(fp: &Footprint, given: Option<f64>, thickness: f64) -> Option<Body> 
         .map(|h| (h, Basis::Given))
         .or_else(|| named(name).map(|h| (h, Basis::Name)))
         .or_else(|| usual(name).map(|h| (h, Basis::Usual)))
+        .or_else(|| rough(name).map(|h| (h, Basis::Guess)))
         .unwrap_or_else(|| (if through { l.min(w).clamp(2.0, 15.0) } else { (l.min(w) * 0.4).clamp(0.5, 3.0) }, Basis::Guess));
     let top = height;
     let mut m = Maker { fp, solids: Vec::new(), tail: thickness + TAIL };
@@ -563,13 +718,22 @@ pub fn body(fp: &Footprint, given: Option<f64>, thickness: f64) -> Option<Body> 
                 m.block([b[2], p[1] - pin / 2.0, b[2] + 2.4 * pitch, p[1] + pin / 2.0], [z, z + pin], Material::Metal);
             }
             m.pins(z, Some(pin));
-        } else {
+        } else if through {
             m.pins(top, Some(pin));
+        } else {
+            // Feet go out to the pads; the pins stand in one row or two.
+            let rows = if name.starts_with("PinHeader_1x") { 0.0 } else { pitch / 2.0 };
+            let pads: Vec<[f64; 2]> = m.pads(PadKind::Smd).map(|p| [p.x, -p.y]).collect();
+            for p in pads {
+                let x = rows * p[0].signum();
+                m.block([x - pin / 2.0, p[1] - pin / 2.0, x + pin / 2.0, p[1] + pin / 2.0], [0.0, top], Material::Metal);
+            }
+            m.leads(b, pin);
         }
     } else if starts(&["PinSocket"]) {
         m.block(b, [0.0, top], Material::PlasticDark);
         m.pins(0.0, Some(0.5));
-    } else if through && starts(&["Arduino_", "Pololu_", "WEMOS_", "ESP-01", "nRF24L01", "Raspberry", "NUCLEO"]) || (through && name.contains("Breakout")) {
+    } else if through && starts(&["Arduino_", "Adafruit_", "Pololu_", "WEMOS_", "ESP-01", "nRF24L01", "Raspberry", "NUCLEO"]) || (through && name.contains("Breakout")) {
         // A board on pin headers.
         let low = 2.54f64.min(top * 0.6);
         let thick = 1.6f64.min(top - low);

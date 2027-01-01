@@ -7,6 +7,7 @@ import { h, icon, toast, fail } from '../ui.js';
 import { call } from '../core.js';
 import { isDesktop, confirm, fetchJson, openTextFiles } from '../platform.js';
 import * as lib from '../library.js';
+import * as kicad from '../kicad/index.js';
 import { renderPreview } from '../render.js';
 import { mutate } from '../store.js';
 import { schematicComponent } from '../board/model.js';
@@ -61,7 +62,18 @@ export function openPicker(mode = 'library', { target = null, query = '', done =
   if (!dialog.open) dialog.showModal();
   refresh();
   els.input.focus();
+  if (!kicad.isReady()) void readKicad();
   if (query && st.mode === 'parts') void searchParts();
+}
+
+/** KiCad's libraries join the search once their index has been read, which is at the first use. */
+async function readKicad() {
+  try {
+    await kicad.load();
+  } catch (err) {
+    st.trouble = String(err?.message || err);
+  }
+  if (dialog.open && st.mode === 'library') refresh();
 }
 
 function setMode(mode) {
@@ -105,7 +117,8 @@ function refresh() {
   els.input.placeholder = st.mode === 'library' ? 'Search components…' : 'A part number, or words like "10k 0603", then Enter';
   els.foot.replaceChildren(...(st.target ? [h('span', { class: 'muted' }, `Choosing a part for ${st.target.join(', ')}`)] : [
     h('button', { class: 'outline', onclick: () => { dialog.close(); onNew(); } }, 'New component…'),
-    h('button', { class: 'outline', onclick: importKicad }, 'Import KiCad library…')]),
+    h('button', { class: 'outline', onclick: importKicad }, 'Import KiCad library…'),
+    h('button', { class: 'outline', title: 'Search all of KiCad’s symbols and footprints here as well', onclick: () => openDialog('kicad-libraries') }, kicad.inUse() ? 'KiCad’s libraries…' : 'Use KiCad’s libraries…')]),
   h('span', { class: 'spacer' }),
   h('span', { class: 'muted' }, st.mode === 'library' ? '↑ ↓ to choose · Enter to place' : 'Enter to search · ↑ ↓ to choose'),
   h('button', { onclick: () => dialog.close() }, 'Close'));
@@ -124,7 +137,13 @@ function renderCats() {
   }, h('span', { class: 'name', title: name }, name), user && st.category !== value ? h('span', { class: 'tag' }, 'mine') : null, h('span', { class: 'count' }, count),
   user && st.category === value ? h('button', { class: 'icon small', title: `Delete the library ${name}`, 'aria-label': `Delete the library ${name}`, onclick: (e) => { e.stopPropagation(); removeLibrary(name, count); } }, icon('trash')) : null);
   els.cats.append(row('All', lib.libraryCount(), null));
-  for (const c of lib.categories()) els.cats.append(row(c.name, c.count, c.name, c.user));
+  let theirs = false;
+  for (const c of lib.categories()) {
+    if (c.kicad && !theirs) els.cats.append(h('div', { class: 'cat-head' }, 'KiCad’s libraries'));
+    theirs ||= !!c.kicad;
+    els.cats.append(row(c.name, c.count, c.id, c.user));
+  }
+  if (st.trouble) els.cats.append(h('p', { class: 'warn source-note' }, st.trouble));
 }
 
 function renderResults() {
@@ -345,10 +364,11 @@ function renderDetail() {
   if (st.mode === 'parts' && st.loading) return void els.detail.append(h('div', { class: 'empty' }, 'Loading symbol…'));
   const sym = currentSymbol();
   if (!sym) return;
+  if (sym.outline) void fetchCurrent(sym);
   const canvas = h('canvas', { class: 'preview' });
   const p = sym.props || {};
   const facts = [
-    `${(sym.pins || []).length} pins`,
+    `${sym.outline ? sym.pinCount : (sym.pins || []).length} pins`,
     (sym.units || 1) > 1 ? `${sym.units} units` : null,
     p.footprint ? `Footprint ${p.footprint.split(':').pop()}` : null,
     p.lcsc ? `LCSC ${p.lcsc}` : null,
@@ -364,11 +384,27 @@ function renderDetail() {
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: placeCurrent }, 'Place'),
       st.mode === 'library' && !sym.power ? h('button', {
-        title: sym.id.startsWith('user:') ? '' : 'Make your own version of this component', onclick: () => { dialog.close(); onNew(sym); },
+        title: sym.id.startsWith('user:') ? '' : 'Make your own version of this component', onclick: () => { if (sym.outline) return; dialog.close(); onNew(sym); }, disabled: !!sym.outline,
       }, sym.id.startsWith('user:') ? 'Edit…' : 'Edit a copy…') : null,
       st.mode === 'library' && isMine(sym._lib) ? h('button', { title: 'Take this component out of your library', onclick: () => removeComponent(sym) }, 'Delete…') : null),
   );
-  nextFrame(() => renderPreview(canvas, sym));
+  if (!sym.outline) nextFrame(() => renderPreview(canvas, sym));
+}
+
+/** Read the drawing of the KiCad symbol in view, and show it when it is still the one in view. */
+async function fetchCurrent(sym) {
+  // Who holds an arrow key passes by many of them.
+  await new Promise((r) => setTimeout(r, 40));
+  const inView = () => dialog.open && st.mode === 'library' && st.results[st.active]?.id === sym.id;
+  if (!inView()) return;
+  try {
+    const whole = await lib.fetchSymbol(sym.id);
+    st.results = st.results.map((s) => (s.id === sym.id ? { ...whole, _lib: s._lib } : s));
+  } catch (err) {
+    if (inView()) els.detail.append(h('p', { class: 'warn' }, String(err?.message || err)));
+    return;
+  }
+  if (inView()) renderDetail();
 }
 
 const isMine = (name) => lib.categories().some((c) => c.name === name && c.user);
@@ -397,10 +433,20 @@ async function remove(run, done) {
   refresh();
 }
 
-function placeCurrent() {
+async function placeCurrent() {
   const sym = currentSymbol();
   if (!sym || (st.mode === 'parts' && st.loading)) return;
-  const clean = { ...sym };
+  let clean = { ...sym };
+  if (st.mode === 'library' && lib.isKicad(sym)) {
+    try {
+      clean = { ...await lib.fetchSymbol(sym.id) };
+      // It goes into the project together with the part.
+      if (clean.props?.footprint) await lib.fetchFootprint(clean.props.footprint);
+    } catch (err) {
+      return fail(err);
+    }
+    if (!dialog.open) return;
+  }
   delete clean._lib;
   if (st.mode === 'parts') {
     lib.addToLibrary(lib.LIB_LCSC, [clean]).catch(fail);

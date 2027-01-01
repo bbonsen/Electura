@@ -11,11 +11,11 @@ build at the same time.
 
 ## 1. Today
 
-* **Schematic capture** — hierarchy, ports, buses, live electrical check, numbering, 488 built-in
+* **Schematic capture** — hierarchy, ports, buses, live electrical check, numbering, 1,235 built-in
   symbols, part search at LCSC, Mouser and Digi-Key, KiCad schematics and symbols, bill of materials
   with costs, command line.
 * **Board** — made from the schematic; placement with locking; 45° routing with vias; 2, 4 or 6
-  layers; net classes; ratsnest; design rule check with 21 rules; 401 generated footprints; KiCad
+  layers; net classes; ratsnest; design rule check with 21 rules; 742 generated footprints; KiCad
   board import and export.
 * **Library editors** — draw symbols and footprints, or have a package drawn from its numbers;
   free-form pads, solder paste and mask margin, carried through the checks and KiCad files; a check
@@ -36,6 +36,8 @@ Known limits, each with the package that removes it:
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
 | The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
 | The heat calculation makes small packages such as SOT-223 40 to 80 % too warm | open |
+| Symbols of KiCad with a second drawing (De Morgan) show only the first in the search | open |
+| A browser cannot download KiCad's libraries, and has to be given their folder again for models it has not shown before | open |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
 
 ---
@@ -644,4 +646,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `A5` Board shape | done, on `main`; used by hand in the browser build; the desktop app, and Eagle and Altium themselves, still to try | `claude/a5-board-shape-914324` |
 | `S4` Circuit simulation | done, on `main`; within 0.84 % of ngspice on its test circuits; models of makers were tried with files made for the tests only, as no maker's file may be in the repository; not yet used in the desktop app | `claude/s4-simulation-dc9ee7` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
+| `L2` A large library and detailed 3D models | done, on `main`; the download was tried against a stand-in only, and the desktop app not yet used by hand | `claude/l2-library-c11808` |
 | all others | open | – |

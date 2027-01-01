@@ -17,6 +17,7 @@ electura-fab.workspace = true
 electura-place.workspace = true
 electura-sim.workspace = true
 electura-spice.workspace = true
+electura-step.workspace = true
 electura-fmeda.workspace = true
 electura-autoroute.workspace = true
 electura-route.workspace = true

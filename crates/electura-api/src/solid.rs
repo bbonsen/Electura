@@ -4,8 +4,13 @@
 //! will be made. Meshes travel as base64: points as three 32-bit floats, normals as three signed bytes,
 //! materials as one byte, triangles as three 32-bit numbers, all little-endian. Coordinates are
 //! millimetres with y up and z = 0 at the underside of the board.
+//!
+//! Detailed models are files that the host finds by the names `solid.parts` gives, in KiCad's folder or
+//! elsewhere. The job `solid.models` reads them; with their sizes `solid.parts` leaves out the simple
+//! bodies and says where each model stands, so that a model is read and sent once however often it is
+//! used. `export.step` takes the same files and puts them into ours as they are.
 
-use crate::args::{opt, out, project};
+use crate::args::{arg, opt, out, project};
 use crate::{Area, Command, JobKind};
 use electura_core::board::{bottom_layer, rotate};
 use electura_core::job::{Budget, Job, Progress};
@@ -14,30 +19,44 @@ use electura_core::pour::{pour, PouredZone};
 use electura_core::solid::collide::collisions;
 use electura_core::solid::layers::{self, Hole, Plotted};
 use electura_core::solid::mesh::Mesh;
-use electura_core::solid::{body::Basis, parts, step, Material};
-use electura_core::{Board, BoardSide, Project};
+use electura_core::solid::{body::Basis, model, parts, step, Material, Placed};
+use electura_core::{Board, BoardComponent, BoardSide, Footprint, FootprintModel, Project};
 use electura_fab::plot::{plot, Draw, LayerKind, Object, Plot, Side, Stamp};
 use electura_fab::{base64, preset, set::file_name};
-use serde_json::{json, Value};
+use electura_step::graft::Original;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, VecDeque};
 
 pub const AREA: Area = Area {
     commands: &[
         Command {
             name: "solid.parts",
-            about: "The bodies on the board: {project, config?, mesh?} -> {parts: [{ref, side, footprint, height, basis, x, y}], collisions: [{a, b, height, x, y, z, message}], notFitted, thickness}. basis says where a height comes from: given (the part's property `height`), name, usual or guess.",
+            about: "The bodies on the board: {project, config?, mesh?, sizes?: {file: [lowest corner, highest corner]}} -> {parts: [{ref, side, footprint, height, basis, x, y, models?: [{file, at}]}], collisions: [{a, b, height, x, y, z, message}], files, notFitted, thickness}. basis says where a height comes from: model, given (the part's property `height`), name, usual or guess. files are the detailed models the board asks for; those in sizes are shown instead of bodies, with their x, y and z axis and their zero in at.",
             run: bodies,
         },
         Command {
+            name: "footprint.models",
+            about: "{footprint, component?} -> [{file, offset?, rotate?, scale?}]: the detailed models a footprint has, or this component of the board: chosen in Electura, from its KiCad file, or the one KiCad names like the footprint.",
+            run: |a| out(model::models(&arg::<Footprint>(a, "footprint")?, opt::<BoardComponent>(a, "component")?.as_ref())),
+        },
+        Command {
             name: "export.step",
-            about: "The board with its components as a STEP file for mechanical programs: {project, config?, date?} -> {name, text, parts, notFitted, notes}.",
+            about: "The board with its components as a STEP file for mechanical programs: {project, config?, date?, models?: {file: text}} -> {name, text, parts, notFitted, notes}. models are the STEP files of detailed models, which are taken over as they are.",
             run: export,
         },
     ],
-    jobs: &[JobKind {
-        name: "solid.board",
-        about: "{project, config?} -> {thickness, box, layers: {laminate, copper, covered, inner, mask, silk}}: the board without components as meshes.",
-        start: |args| Ok(Box::new(Building::new(project(args)?)?)),
-    }],
+    jobs: &[
+        JobKind {
+            name: "solid.board",
+            about: "{project, config?} -> {thickness, box, layers: {laminate, copper, covered, inner, mask, silk}}: the board without components as meshes.",
+            start: |args| Ok(Box::new(Building::new(project(args)?)?)),
+        },
+        JobKind {
+            name: "solid.models",
+            about: "{files: {file: text}} -> {models: {file: {points, normals, colors, triangles, palette, size, skipped} or {error}}}: STEP files of components as meshes, at their own zero. skipped counts faces that could not be read.",
+            start: |args| Ok(Box::new(Reading { todo: arg::<BTreeMap<String, String>>(args, "files")?.into_iter().collect(), all: 0, done: Default::default() })),
+        },
+    ],
 };
 
 fn board(project: &Project) -> Result<&Board, String> {
@@ -54,7 +73,8 @@ fn mesh(m: &Mesh) -> Value {
 fn bodies(args: &Value) -> Result<Value, String> {
     let project = project(args)?;
     let board = board(&project)?;
-    let found = parts(&project, board, &netlist(&project));
+    let sizes: BTreeMap<String, [[f64; 3]; 2]> = opt(args, "sizes")?.unwrap_or_default();
+    let found = parts(&project, board, &netlist(&project), &|file| sizes.get(file).copied());
     let wanted = opt::<bool>(args, "mesh")?.unwrap_or(false);
     let mut all = Mesh::default();
     let mut list = Vec::new();
@@ -63,7 +83,9 @@ fn bodies(args: &Value) -> Result<Value, String> {
             "ref": p.comp.reference, "side": p.comp.side, "footprint": p.comp.footprint, "x": p.comp.x, "y": p.comp.y,
             "height": p.body.height, "basis": p.body.basis,
         });
-        if wanted {
+        if !p.models.is_empty() {
+            part["models"] = p.models.iter().map(|m| json!({ "file": m.file, "at": matrix(p, m) })).collect();
+        } else if wanted {
             let first = (all.points.len(), all.triangles.len());
             p.body.solids.iter().for_each(|s| all.solid(&p.place.solid(s)));
             part["points"] = json!([first.0, all.points.len()]);
@@ -71,12 +93,64 @@ fn bodies(args: &Value) -> Result<Value, String> {
         }
         list.push(part);
     }
-    let mut reply = json!({ "parts": list, "collisions": collisions(&found.placed), "notFitted": found.not_fitted, "thickness": board.stackup.thickness });
+    let mut reply = json!({ "parts": list, "collisions": collisions(&found.placed), "files": found.files, "notFitted": found.not_fitted, "thickness": board.stackup.thickness });
     if wanted {
         reply["mesh"] = mesh(&all);
         reply["materials"] = Material::ALL.iter().map(|m| json!({ "color": m.color(), "metal": m.metal() })).collect();
     }
     Ok(reply)
+}
+
+/// The axes of a model as it lies on the board, as long as it is scaled, and its zero.
+fn matrix(p: &Placed, m: &FootprintModel) -> [f64; 12] {
+    let at = model::placement(m).within(&p.place);
+    let axes = [at.x, at.y, at.z()];
+    std::array::from_fn(|i| if i < 9 { axes[i / 3][i % 3] * m.scale[i / 3] } else { at.o[i - 9] })
+}
+
+/// Reads one model in each step.
+struct Reading {
+    todo: VecDeque<(String, String)>,
+    all: usize,
+    done: Map<String, Value>,
+}
+
+impl Job for Reading {
+    fn step(&mut self, budget: &Budget) -> Progress {
+        self.all = self.all.max(self.todo.len());
+        while let Some((file, text)) = self.todo.pop_front() {
+            let model = match electura_step::read(&text) {
+                Ok(m) => {
+                    let about = json!({ "palette": m.palette, "size": m.extent(), "skipped": m.skipped });
+                    let mut v = mesh(&Mesh { points: m.points, normals: m.normals, materials: m.colors, triangles: m.triangles });
+                    if let (Some(v), Value::Object(about)) = (v.as_object_mut(), about) {
+                        let colors = v.remove("materials").unwrap_or_default();
+                        v.insert("colors".into(), colors);
+                        v.extend(about);
+                    }
+                    v
+                }
+                Err(e) => json!({ "error": e }),
+            };
+            self.done.insert(file, model);
+            if budget.spent() {
+                break;
+            }
+        }
+        let left = self.todo.len();
+        let done = left == 0;
+        Progress {
+            done,
+            progress: 1.0 - left as f64 / self.all.max(1) as f64,
+            message: format!("{} of {} models", self.all - left, self.all),
+            result: done.then(|| json!({ "models": std::mem::take(&mut self.done) })),
+            preview: None,
+        }
+    }
+
+    fn cancel(&mut self, _: bool) -> Option<Value> {
+        None
+    }
 }
 
 // ---- what is plotted -----------------------------------------------------------------------------------
@@ -209,11 +283,31 @@ fn export(args: &Value) -> Result<Value, String> {
     }
     let date: Option<String> = opt(args, "date")?;
     let list = netlist(&project);
-    let found = parts(&project, board, &list);
+    let files: BTreeMap<String, String> = opt(args, "models")?.unwrap_or_default();
+    // A file that is no solid, or not a whole STEP file, is as good as none.
+    let models: BTreeMap<&str, ([[f64; 3]; 2], Original)> = files.iter().filter_map(|(f, t)| Some((f.as_str(), (electura_step::read(t).ok()?.extent()?, Original::read(t).ok()?)))).collect();
+    let found = parts(&project, board, &list, &|file| models.get(file).map(|m| m.0));
     // The holes do not depend on the copper of the zones.
     let holes = holes(&plotted(&project, &list, &[])?, false);
-    let text = step::assembly(&project.name, board, &holes, &found.placed, date.as_deref());
+    let names: Vec<&str> = models.keys().copied().collect();
+    let sources: Vec<(String, &dyn step::Source)> = models.iter().map(|(file, m)| (title(file), &m.1 as &dyn step::Source)).collect();
+    // An assembly can shift and turn a part, but not stretch it.
+    let scaled = |p: &Placed| p.models.iter().any(|m| m.scale != [1.0; 3]);
+    let chosen = |p: &Placed| -> step::Models {
+        let of = |m: &FootprintModel| Some((names.binary_search(&m.file.as_str()).ok()?, model::placement(m)));
+        if scaled(p) { Vec::new() } else { p.models.iter().filter_map(of).collect() }
+    };
+    let text = step::assembly(&project.name, board, &holes, &found.placed, &sources, &chosen, date.as_deref());
     let mut notes = Vec::new();
+    let of = |which: &dyn Fn(&Placed) -> bool| found.placed.iter().filter(|p| which(p)).map(|p| p.comp.reference.as_str()).collect::<Vec<_>>().join(", ");
+    let stretched = of(&scaled);
+    if !stretched.is_empty() {
+        notes.push(format!("These have a simple body, because their model is not used at its own size: {stretched}."));
+    }
+    let without = of(&|p| p.models.is_empty());
+    if !files.is_empty() && !without.is_empty() {
+        notes.push(format!("These have a simple body, because there is no model for them: {without}."));
+    }
     let guessed: Vec<&str> = found.placed.iter().filter(|p| p.body.basis == Basis::Guess).map(|p| p.comp.reference.as_str()).collect();
     if !guessed.is_empty() {
         notes.push(format!("The height of these is a guess; enter it as the property 'height' of the part: {}.", guessed.join(", ")));
@@ -226,4 +320,10 @@ fn export(args: &Value) -> Result<Value, String> {
         "notFitted": out(&found.not_fitted)?,
         "notes": notes,
     }))
+}
+
+/// How a model is called in the file: by its name without the ending.
+fn title(file: &str) -> String {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    name.rsplit_once('.').map_or(name, |n| n.0).to_string()
 }

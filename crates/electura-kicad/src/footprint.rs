@@ -22,7 +22,7 @@ use electura_core::board::footprint_box;
 use electura_core::geom::{margin_inside, signed_area2};
 use electura_core::board::Shape;
 use electura_core::sexpr::{self, Sexpr};
-use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Paste};
+use electura_core::{BoardSide, Fill, Footprint, FootprintGraphic, FootprintModel, Graphic, Pad, PadKind, PadShape, Paste};
 
 /// How a footprint node is to be read: as a library footprint, or as one placed on a board.
 ///
@@ -248,7 +248,12 @@ pub(crate) fn contents<'a>(
             items.extend(pad_nodes(p, place, on, |part: usize| uuid(&if part == 0 { format!("pad{i}") } else { format!("pad{i}|{part}") })));
         }
     }
-    let kept = different.unwrap_or_else(|| kept::read(&fp.foreign, kept::KICAD));
+    let mut kept = different.unwrap_or_else(|| kept::read(&fp.foreign, kept::KICAD));
+    if let Some(chosen) = &fp.models {
+        // In Electura someone chose others, or none.
+        kept.retain(|i| i.tag() != Some("model"));
+        kept.extend(chosen.iter().map(model_node));
+    }
     for (i, item) in kept.iter().filter(|i| i.tag() != Some("attr")).enumerate() {
         let mut own = place.to_board(item).items().to_vec();
         if own.iter().any(|i| i.tag() == Some("layer") || i.tag() == Some("layers")) {
@@ -257,6 +262,14 @@ pub(crate) fn contents<'a>(
         items.push(Sexpr::List(own));
     }
     items
+}
+
+/// A 3D model with the name KiCad finds it by. One that is not from a library of KiCad's is named as
+/// it is: KiCad looks for it in the folder of the project.
+fn model_node(m: &FootprintModel) -> Sexpr {
+    let file = if m.file.contains(".3dshapes/") { format!("${{KICAD8_3DMODEL_DIR}}/{}", m.file) } else { format!("${{KIPRJMOD}}/{}", m.file) };
+    let triple = |tag: &str, v: [f64; 3]| node(tag, vec![nums("xyz", &v)]);
+    node("model", vec![string(&file), triple("offset", m.offset), triple("scale", m.scale), triple("rotate", m.rotate)])
 }
 
 /// The width of a drawing's line when it is not the usual one of its layer.

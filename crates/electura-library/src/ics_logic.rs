@@ -3,7 +3,7 @@
 
 use crate::builder::*;
 use crate::ics_analog::{supply_unit, supply_unit_named};
-use electura_core::{Fill, Symbol};
+use electura_core::{Fill, PinType, Symbol};
 
 const CAT: &str = "Logic";
 
@@ -124,11 +124,11 @@ fn quad_gate(name: &str, gate: Gate, family: &str, gates: [[&str; 3]; 4], vcc: (
 }
 
 /// Triangle of a buffer/inverter in the current unit with input and output pins.
-fn buffer_unit(s: Sym, input: &str, output: &str, inverted: bool, schmitt: bool, tri_state: bool) -> Sym {
+fn buffer_unit(s: Sym, input: &str, output: &str, inverted: bool, schmitt: bool, out: PinType) -> Sym {
     let s = s
         .poly(&[(-20.0, -20.0), (-20.0, 20.0), (20.0, 0.0)], Fill::Body)
         .pin(input, "A", -30.0, 0.0, Right, IN)
-        .pin(output, "Y", 30.0, 0.0, Left, if tri_state { TRI } else { OUT });
+        .pin(output, "Y", 30.0, 0.0, Left, out);
     let s = if inverted { s.inv() } else { s };
     if schmitt {
         hysteresis(s, -9.0, 0.0)
@@ -154,7 +154,7 @@ fn hex_inverter(name: &str, schmitt: bool, family: &str, vcc: (&str, &str), gnd:
     .hide_names()
     .units(7);
     for (i, [a, y]) in pins.iter().enumerate() {
-        s = buffer_unit(s.unit(i as u32 + 1), a, y, true, schmitt, false);
+        s = buffer_unit(s.unit(i as u32 + 1), a, y, true, schmitt, OUT);
     }
     supply_unit(s.unit(7), vcc, gnd).done()
 }
@@ -177,7 +177,7 @@ fn quad_tristate(name: &str, enable_low: bool) -> Symbol {
     .hide_names()
     .units(5);
     for (i, [oe, a, y]) in pins.iter().enumerate() {
-        s = buffer_unit(s.unit(i as u32 + 1), a, y, false, false, true).pin(oe, "OE", 0.0, -20.0, Down, IN);
+        s = buffer_unit(s.unit(i as u32 + 1), a, y, false, false, TRI).pin(oe, "OE", 0.0, -20.0, Down, IN);
         if enable_low {
             s = s.inv();
         }
@@ -244,14 +244,12 @@ fn single_gate(name: &str, description: &str, keywords: &str, kind: SingleGate) 
                 .pin_l("5", "VCC", 0.0, -30.0, Down, top + 30.0, PWR)
                 .pin_l("3", "GND", 0.0, 30.0, Up, top + 30.0, PWR)
         }
-        SingleGate::Inverter { schmitt } => buffer_unit(s, "2", "4", true, schmitt, false)
+        SingleGate::Buffer { inverted, schmitt, out } => buffer_unit(s, "2", "4", inverted, schmitt, out)
             .pin("5", "VCC", 0.0, -20.0, Down, PWR)
             .pin("3", "GND", 0.0, 20.0, Up, PWR)
             .pin("1", "NC", -10.0, 20.0, Up, NC)
             .hidden(),
-        SingleGate::TriState => buffer_unit(s, "2", "4", false, false, true)
-            .pin("1", "OE", 0.0, -20.0, Down, IN)
-            .inv()
+        SingleGate::TriState { enable_low } => single_enable(buffer_unit(s, "2", "4", false, false, TRI).pin("1", "OE", 0.0, -20.0, Down, IN), enable_low)
             .pin_l("5", "VCC", 10.0, -20.0, Down, 15.0, PWR)
             .pin("3", "GND", 0.0, 20.0, Up, PWR),
     };
@@ -260,8 +258,75 @@ fn single_gate(name: &str, description: &str, keywords: &str, kind: SingleGate) 
 
 enum SingleGate {
     Two(Gate),
-    Inverter { schmitt: bool },
-    TriState,
+    Buffer { inverted: bool, schmitt: bool, out: PinType },
+    TriState { enable_low: bool },
+}
+
+fn single_enable(s: Sym, enable_low: bool) -> Sym {
+    if enable_low {
+        s.inv()
+    } else {
+        s
+    }
+}
+
+/// Six buffers or inverters that do not fit [`hex_inverter`]: open-collector outputs, or other pads.
+fn hex_buffer(name: &str, description: &str, family: &str, pins: [[&str; 2]; 6], inverted: bool, out: PinType, supply: [(&str, &str); 2]) -> Symbol {
+    let mut s = Sym::new(
+        name,
+        "U",
+        CAT,
+        description,
+        &format!("logic gate {} hex {family} {}", if inverted { "inverter not" } else { "buffer" }, name.to_lowercase()),
+    )
+    .value(name)
+    .hide_names()
+    .units(7);
+    for (i, [a, y]) in pins.into_iter().enumerate() {
+        s = buffer_unit(s.unit(i as u32 + 1), a, y, inverted, false, out);
+    }
+    supply_unit(s.unit(7), supply[0], supply[1]).done()
+}
+
+/// Three gates with three inputs; `gates` are (A, B, C, Y) pad numbers.
+fn triple_gate(name: &str, gate: Gate, family: &str, gates: [[&str; 4]; 3]) -> Symbol {
+    let mut s = Sym::new(
+        name,
+        "U",
+        CAT,
+        &format!("Triple 3-input {} gate", gate.label()),
+        &format!("logic gate {} triple 3-input {family} {}", gate.words(), name.to_lowercase()),
+    )
+    .value(name)
+    .hide_names()
+    .units(4);
+    for (i, [a, b, c, y]) in gates.into_iter().enumerate() {
+        // The middle input meets the curved back of an OR deeper than the outer two do.
+        let middle = if gate.or_shaped() { or_back_x(0.0) } else { -20.0 };
+        let (body, x_in) = gate_body(s.unit(i as u32 + 1), gate);
+        s = body
+            .pin_l(a, "A", -30.0, -10.0, Right, x_in + 30.0, IN)
+            .pin_l(b, "B", -30.0, 0.0, Right, middle + 30.0, IN)
+            .pin_l(c, "C", -30.0, 10.0, Right, x_in + 30.0, IN)
+            .pin(y, "Y", 30.0, 0.0, Left, OUT);
+        if gate.inverted() {
+            s = s.inv();
+        }
+    }
+    supply_unit(s.unit(4), ("14", "VCC"), ("7", "GND")).done()
+}
+
+/// Two buffers or inverters in a SOT-23-6 (74x2Gxx).
+fn dual_buffer(name: &str, description: &str, keywords: &str, inverted: bool, schmitt: bool, out: PinType) -> Symbol {
+    let mut s = Sym::new(name, "U", CAT, &format!("{description}, SOT-23-6"), &format!("logic gate dual little 74lvc 74ahc 74hc sot-23-6 {keywords}"))
+        .value(name)
+        .hide_names()
+        .fp("Package_TO_SOT_SMD:SOT-23-6")
+        .units(3);
+    for (i, [a, y]) in [["1", "6"], ["3", "4"]].into_iter().enumerate() {
+        s = buffer_unit(s.unit(i as u32 + 1), a, y, inverted, schmitt, out);
+    }
+    supply_unit(s.unit(3), ("5", "VCC"), ("2", "GND")).done()
 }
 
 pub(crate) fn symbols() -> Vec<Symbol> {
@@ -326,19 +391,56 @@ pub(crate) fn symbols() -> Vec<Symbol> {
     v.push(single_gate("74LVC1G08", "Single 2-input AND gate, SOT-23-5", &format!("{lvc} and 1g08"), SingleGate::Two(Gate::And)));
     v.push(single_gate("74LVC1G32", "Single 2-input OR gate, SOT-23-5", &format!("{lvc} or 1g32"), SingleGate::Two(Gate::Or)));
     v.push(single_gate("74LVC1G86", "Single 2-input XOR gate, SOT-23-5", &format!("{lvc} xor 1g86"), SingleGate::Two(Gate::Xor)));
-    v.push(single_gate("74LVC1G04", "Single inverter, SOT-23-5", &format!("{lvc} inverter not 1g04"), SingleGate::Inverter { schmitt: false }));
+    v.push(single_gate("74LVC1G04", "Single inverter, SOT-23-5", &format!("{lvc} inverter not 1g04"), SingleGate::Buffer { inverted: true, schmitt: false, out: OUT }));
     v.push(single_gate(
         "74LVC1G14",
         "Single Schmitt-trigger inverter, SOT-23-5",
         &format!("{lvc} inverter not schmitt trigger 1g14"),
-        SingleGate::Inverter { schmitt: true },
+        SingleGate::Buffer { inverted: true, schmitt: true, out: OUT },
     ));
     v.push(single_gate(
         "74LVC1G125",
         "Single buffer with tri-state output and active-low enable, SOT-23-5",
         &format!("{lvc} buffer tri-state 1g125"),
-        SingleGate::TriState,
+        SingleGate::TriState { enable_low: true },
     ));
+
+    v.push(single_gate("74LVC1G02", "Single 2-input NOR gate, SOT-23-5", &format!("{lvc} nor 1g02"), SingleGate::Two(Gate::Nor)));
+    v.push(single_gate(
+        "74LVC1G126",
+        "Single buffer with tri-state output and active-high enable, SOT-23-5",
+        &format!("{lvc} buffer tri-state 1g126"),
+        SingleGate::TriState { enable_low: false },
+    ));
+    for (name, description, keywords, inverted, schmitt, out) in [
+        ("74LVC1G06", "Single inverter with open-drain output, SOT-23-5", "inverter not open-drain level 1g06", true, false, OC),
+        ("74LVC1G07", "Single buffer with open-drain output, SOT-23-5", "buffer open-drain level 1g07", false, false, OC),
+        ("74LVC1G17", "Single buffer with Schmitt-trigger input, SOT-23-5", "buffer schmitt trigger 1g17", false, true, OUT),
+        ("74LVC1G34", "Single buffer, SOT-23-5", "buffer 1g34", false, false, OUT),
+    ] {
+        v.push(single_gate(name, description, &format!("{lvc} {keywords}"), SingleGate::Buffer { inverted, schmitt, out }));
+    }
+    v.push(dual_buffer("74LVC2G04", "Dual inverter", "inverter not 2g04", true, false, OUT));
+    v.push(dual_buffer("74LVC2G07", "Dual buffer with open-drain outputs", "buffer open-drain level 2g07", false, false, OC));
+    v.push(dual_buffer("74LVC2G14", "Dual Schmitt-trigger inverter", "inverter not schmitt trigger 2g14", true, true, OUT));
+    v.push(dual_buffer("74LVC2G17", "Dual buffer with Schmitt-trigger inputs", "buffer schmitt trigger 2g17", false, true, OUT));
+    v.push(dual_buffer("74LVC2G34", "Dual buffer", "buffer 2g34", false, false, OUT));
+
+    // ---- more gates in 14 and 16 pads ---------------------------------------------------------
+    let three = [["1", "2", "13", "12"], ["3", "4", "5", "6"], ["9", "10", "11", "8"]];
+    v.push(triple_gate("74HC10", Gate::Nand, "74hc 74xx 7410", three));
+    v.push(triple_gate("74HC11", Gate::And, "74hc 74xx 7411", three));
+    v.push(triple_gate("74HC27", Gate::Nor, "74hc 74xx 7427", three));
+    v.push(quad_gate("74HC132", Gate::NandSchmitt, "74hc 74xx 74132", std74, hc, hc_gnd));
+    v.push(hex_inverter("CD40106", true, "cmos 4000 40106 4584", cd, cd_gnd));
+    let hex74 = [["1", "2"], ["3", "4"], ["5", "6"], ["9", "8"], ["11", "10"], ["13", "12"]];
+    v.push(hex_buffer("74LS06", "Hex inverter with open-collector outputs 30 V", "74ls 74xx 7406 open-collector", hex74, true, OC, [hc, hc_gnd]));
+    v.push(hex_buffer("74LS07", "Hex buffer with open-collector outputs 30 V", "74ls 74xx 7407 open-collector", hex74, false, OC, [hc, hc_gnd]));
+    // The supply is on pin 1, so that the part may run from less than its inputs get.
+    let hex40 = [["3", "2"], ["5", "4"], ["7", "6"], ["9", "10"], ["11", "12"], ["14", "15"]];
+    let low = [("1", "VCC"), ("8", "GND")];
+    v.push(hex_buffer("CD4049", "Hex inverting buffer and level shifter down", "cmos 4000 4049 level shifter", hex40, true, OUT, low));
+    v.push(hex_buffer("CD4050", "Hex buffer and level shifter down", "cmos 4000 4050 74hc4050 level shifter", hex40, false, OUT, low));
 
     // ---- larger functions ---------------------------------------------------------------------
     v.extend(build(

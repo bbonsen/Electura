@@ -105,6 +105,10 @@ pub fn fmt_num(v: f64) -> String {
     }
 }
 
+/// Lists inside lists. KiCad's files stay below twenty; what reads them goes down by calling itself,
+/// so a file made to be deeper would end the program.
+const MOST_NESTED: usize = 200;
+
 /// Parse one S-expression (the whole file is a single list).
 pub fn parse(src: &str) -> Result<Sexpr, String> {
     let bytes = src.as_bytes();
@@ -116,6 +120,9 @@ pub fn parse(src: &str) -> Result<Sexpr, String> {
         match c {
             b' ' | b'\t' | b'\r' | b'\n' => pos += 1,
             b'(' => {
+                if stack.len() >= MOST_NESTED {
+                    return Err(format!("lists are nested too deep at byte {pos}"));
+                }
                 stack.push(Vec::new());
                 pos += 1;
             }

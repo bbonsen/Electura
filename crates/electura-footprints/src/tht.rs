@@ -185,7 +185,59 @@ const ROWS: &[Row] = &[
     ("TO-126-3_Vertical", "TO-126 (SOT-32), 3 pins, standing, pitch 2.28 mm", 3, 2.28, 1.71, 1.8, 1.0, (-1.72, -2.0, 6.28, 1.25)),
     ("TO-247-3_Vertical", "TO-247, 3 pins, standing, pitch 5.45 mm", 3, 5.45, 2.5, 4.5, 1.5, (-2.5, -2.33, 13.4, 2.7)),
     ("TO-220-3_Horizontal_TabDown", "TO-220, 3 pins, lying on its tab, mounting hole 3.5 mm", 3, 2.54, 1.905, 2.0, 1.1, (-2.46, -19.46, 7.54, -3.81)),
+    ("TO-220-2_Horizontal_TabDown", "TO-220, 2 pins, lying on its tab, mounting hole 3.5 mm", 2, 5.08, 2.0, 2.0, 1.1, (-2.46, -19.46, 7.54, -3.81)),
+    ("TO-220-4_Vertical", "TO-220-4, 4 pins in line, standing, pitch 2.54 mm", 4, 2.54, 1.905, 2.0, 1.1, (-1.19, -3.15, 8.81, 1.25)),
+    ("TO-220F-2_Vertical", "TO-220F (insulated), 2 pins, standing, pitch 5.08 mm", 2, 5.08, 2.0, 2.0, 1.2, (-2.59, -3.047, 7.67, 1.653)),
+    ("TO-247-2_Vertical", "TO-247, 2 pins, standing, pitch 10.9 mm", 2, 10.9, 2.5, 4.5, 1.5, (-2.5, -2.33, 13.4, 2.7)),
+    ("TO-3P-3_Vertical", "TO-3P, 3 pins, standing, pitch 5.45 mm", 3, 5.45, 2.5, 4.5, 1.5, (-2.35, -2.8, 13.25, 2.0)),
+    ("TO-251-3_Vertical", "TO-251 (IPAK), 3 pins, standing, pitch 2.29 mm", 3, 2.29, 1.7175, 1.8, 1.1, (-1.05, -1.27, 5.63, 1.03)),
+    ("TO-262-3_Vertical", "TO-262 (I2PAK), 3 pins, standing, pitch 2.54 mm", 3, 2.54, 1.905, 2.0, 1.1, (-2.46, -3.15, 7.54, 1.25)),
 ];
+
+/// `C_Rect_L7.2mm_W2.5mm_P5.00mm`: film capacitor in a box, also with the names of the series
+/// that come in it (`_FKS2_FKP2_MKS2_MKP2`).
+pub(crate) fn film_capacitor(name: &str) -> Option<B> {
+    let t: Vec<&str> = name.split('_').collect();
+    let ["C", "Rect", l, w, p, series @ ..] = t.as_slice() else { return None };
+    let (len, wid, pitch) = (mm(l, "L")?, mm(w, "W")?, mm(p, "P")?);
+    // The leads are as far apart as the box allows; they get thicker with it.
+    let (longest, pad, drill, types): (f64, f64, f64, &[&str]) = if same(pitch, 2.5) {
+        (4.6, 1.6, 0.8, &["MKS02", "FKP02"])
+    } else if same(pitch, 5.0) {
+        (7.2, 1.6, 0.8, &["FKS2", "FKP2", "MKS2", "MKP2"])
+    } else if same(pitch, 10.0) {
+        (13.0, 2.0, 1.0, &["FKS3", "FKP3", "MKS4"])
+    } else if same(pitch, 15.0) {
+        (18.0, 2.4, 1.2, &["FKS3", "FKP3"])
+    } else if same(pitch, 22.5) {
+        (26.5, 2.4, 1.2, &["MKS4"])
+    } else {
+        return None;
+    };
+    // The small MKS02 has thin leads.
+    let (pad, drill) = if series == ["MKS02", "FKP02"] { (1.4, 0.7) } else { (pad, drill) };
+    if len > longest + 1e-6 || len < pitch + 1.5 || !(2.0..=12.0).contains(&wid) || !(series == types || (series.is_empty() && len <= 7.0 && wid <= 6.0)) {
+        return None;
+    }
+    let mut b = B::new(format!("Capacitor, film, box {} x {} mm, lead spacing {} mm", num(len), num(wid), num(pitch)));
+    b.tht(1, 0.0, 0.0, pad, pad, drill, false);
+    b.tht(2, pitch, 0.0, pad, pad, drill, false);
+    b.body((pitch - len) / 2.0, -wid / 2.0, (pitch + len) / 2.0, wid / 2.0);
+    b.courtyard(0.25);
+    Some(b)
+}
+
+/// `R_Array_SIP9`: resistor network with one row of pins, pin 1 common.
+pub(crate) fn resistor_sip(name: &str) -> Option<B> {
+    let n: usize = name.strip_prefix("R_Array_SIP")?.parse().ok()?;
+    if !(4..=14).contains(&n) || name != format!("R_Array_SIP{n}") {
+        return None;
+    }
+    let mut b = B::new(format!("Resistor network, SIP-{n}, pitch 2.54 mm"));
+    b.tht_row(1, n, 0.0, 0.0, 2.54, 0.0, 1.6, 1.6, 0.8);
+    b.body(-1.29, -1.25, (n as f64 - 1.0) * 2.54 + 1.29, 1.25);
+    Some(b.done(0.25))
+}
 
 /// TO packages with one row of pins, and the TO-92 with its centre pin set back.
 pub(crate) fn to_package(name: &str) -> Option<B> {
@@ -210,7 +262,7 @@ pub(crate) fn to_package(name: &str) -> Option<B> {
         b.body(body.0, body.1, body.2, body.3);
     }
     if name.contains("Horizontal") {
-        b.npth(pitch, -16.66, 3.5);
+        b.npth((body.0 + body.2) / 2.0, -16.66, 3.5);
     } else if name.starts_with("TO-2") || name.starts_with("TO-126") {
         // The metal tab is at the back (negative y).
         let t = body.1 + (body.3 - body.1) * 0.29;

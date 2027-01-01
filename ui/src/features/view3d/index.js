@@ -3,16 +3,18 @@
 // (`solid.*`); camera.js, scene.js and render.js turn them into a picture.
 
 import { register, style, refresh, showPanel, helpButton } from '../../shell.js';
-import { state, on, setMode, setBoardTool, selectBoard, findBoard, replaceProject, layoutInView } from '../../store.js';
+import { state, on, setMode, setBoardTool, selectBoard, findBoard, replaceProject, layoutInView, mutate, currentTab } from '../../store.js';
 import { h, icon, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
 import { startJob } from '../../jobs.js';
 import { nextFrame } from '../../frame.js';
-import { saveTextFile } from '../../platform.js';
+import { saveTextFile, openTextFile, confirm } from '../../platform.js';
 import { outlineOf, cutoutsOf } from '../../board/shape.js';
+import { addModel, hasOwnModel, modelText, onLibraries } from '../../kicad/index.js';
 import { Camera, FROM } from './camera.js';
 import { around, boxOf, decode, pick } from './scene.js';
 import { Renderer } from './render.js';
+import * as models from './models.js';
 
 style(new URL('./view3d.css', import.meta.url));
 
@@ -32,7 +34,7 @@ const camera = new Camera();
 let ui = null;
 let renderer = null;
 /** The parts as the core has them, for one revision and configuration of the project. */
-let known = { rev: -1, seen: null, data: null };
+let known = { rev: -1, seen: null, models: -1, data: null };
 let shape = null; // { thickness, box, mesh } of what is drawn
 let opened = 0;
 let asked = null;
@@ -52,18 +54,33 @@ const board = () => state.project.board;
 
 /** Bodies and collisions: { parts, collisions, notFitted, thickness, mesh, materials } or { error }. */
 export function bodies() {
-  if (known.rev !== state.rev || known.seen !== seen()) {
+  if (known.rev !== state.rev || known.seen !== seen() || known.models !== models.version) {
     let data;
     try {
-      data = call('solid.parts', { ...request(), mesh: true });
-      data.mesh = decode(data.mesh);
+      data = withModels();
+      data.mesh = models.compose(decode(data.mesh), data.parts, data.materials);
       for (const p of data.parts) p.box = boxOf(data.mesh.points, ...p.points);
     } catch (err) {
-      data = { error: String(err?.message || err), parts: [], collisions: [], notFitted: [], thickness: 1.6, mesh: null, materials: known.data?.materials || [] };
+      data = { error: String(err?.message || err), parts: [], collisions: [], files: [], tooMuch: [], notFitted: [], thickness: 1.6, mesh: null, materials: known.data?.materials || [] };
     }
-    known = { rev: state.rev, seen: seen(), data };
+    known = { rev: state.rev, seen: seen(), models: models.version, data };
   }
   return known.data;
+}
+
+/** What the core says, with the models that have been read in the place of simple bodies. */
+function withModels() {
+  const ask = ({ sizes, left }) => ({ ...call('solid.parts', { ...request(), mesh: true, sizes }), tooMuch: left });
+  const data = ask(models.sizes());
+  const used = new Map();
+  for (const m of data.parts.flatMap((p) => p.models || [])) used.set(m.file, (used.get(m.file) || 0) + 1);
+  const fits = models.sizes(used);
+  return fits.left.length ? ask(fits) : data;
+}
+
+/** Read the models the board asks for; the picture follows as they come in. */
+function fetchModels() {
+  void models.load(bodies().files, () => { if (now.open) { showBodies(); say(); drawPanel(); } }).catch((err) => { if (now.open) fail(err); });
 }
 
 const collided = () => new Set(bodies().collisions.flatMap((c) => [c.a, c.b]));
@@ -98,6 +115,7 @@ function update() {
   tell('');
   showBodies();
   if (now.fit) { now.fit = false; look('angle'); }
+  fetchModels();
   void build();
 }
 
@@ -237,7 +255,7 @@ function say() {
   const empty = (board()?.outline?.length || 0) < 3;
   ui.message.textContent = ui.broken || (empty ? 'The board has no outline yet. Draw one, or update the board from the schematic.' : error || now.error || (now.building && !shape ? 'Building the board…' : ''));
   ui.message.hidden = !ui.message.textContent;
-  ui.about.textContent = now.building && shape ? 'Updating…' : parts.length ? 'Drag to turn · right button to move · wheel to zoom' : 'No component has been placed on the board yet';
+  ui.about.textContent = now.building && shape ? 'Updating…' : models.isLoading() ? 'Reading the 3D models…' : parts.length ? 'Drag to turn · right button to move · wheel to zoom' : 'No component has been placed on the board yet';
 }
 
 // ---- moving about -------------------------------------------------------------------------------------
@@ -290,7 +308,7 @@ function under(e) {
   return pick(camera.ray(e.clientX - r.left, e.clientY - r.top), now.hidden.has('parts') ? [] : parts, mesh, solid);
 }
 
-const HOW = { given: 'as entered', name: 'from the name of the footprint', usual: 'usual for this package', guess: 'a guess from its size' };
+const HOW = { model: 'as in its 3D model', given: 'as entered', name: 'from the name of the footprint', usual: 'usual for this package', guess: 'a guess from its size' };
 
 function watchPointer(canvas) {
   const down = new Map();
@@ -439,7 +457,8 @@ export function close() {
   // Nothing of it stays in the graphics card.
   for (const name of [...(renderer?.meshes.keys() || [])]) renderer.drop(name);
   shape = null;
-  known = { rev: -1, seen: null, data: null };
+  models.forget();
+  known = { rev: -1, seen: null, models: -1, data: null };
   refresh();
 }
 
@@ -448,7 +467,15 @@ const toggle = () => (now.open ? close() : open());
 // ---- the panel -----------------------------------------------------------------------------------------
 
 async function exportStep() {
-  const file = call('export.step', { ...request(), date: new Date().toISOString().slice(0, 19) });
+  const tab = currentTab();
+  const texts = {};
+  for (const file of call('solid.parts', request()).files) {
+    const text = await modelText(file).catch(() => null);
+    if (text !== null) texts[file] = text;
+  }
+  // Another design may have come to the front meanwhile.
+  if (currentTab() !== tab) return;
+  const file = call('export.step', { ...request(), date: new Date().toISOString().slice(0, 19), models: texts });
   const path = await saveTextFile(file.name, file.text, { description: 'STEP file', ext: ['step', 'stp'] });
   if (path) toast(file.notes.length ? `Saved ${file.name}. ${file.notes[0]}` : `Saved ${file.name}.`);
 }
@@ -463,12 +490,94 @@ export function setHeight(ref, text) {
   replaceProject(call('design.edit', { project: state.project, edits: [{ op: 'set', ref, props: { height: value } }] }).project);
 }
 
+/** The components on the board with this footprint. */
+const alike = (footprint) => state.project.board.components.filter((c) => c.footprint === footprint);
+
+/** Give a footprint other models, [] for the simple body, or null for those it came with. One undo step. */
+export function setModels(footprint, list) {
+  mutate((p) => {
+    const fp = p.footprints[footprint];
+    if (!fp) throw new Error(`The footprint ${footprint} is not in this project.`);
+    if (list) fp.models = list; else delete fp.models;
+  });
+}
+
+/** Let the user pick a STEP file for a footprint. The file stays on this computer, the project has its name. */
+async function chooseModel(footprint) {
+  const tab = currentTab();
+  const file = await openTextFile('STEP model of a component', ['step', 'stp']);
+  if (!file) return;
+  // What the core would make of this name, should the project go by way of another program.
+  const name = file.name.replace(/[/\\:*?"<>|]|^\.+/g, '_').replace(/\.(step|stp)$/i, (e) => e.toLowerCase());
+  const { result } = await startJob('solid.models', { files: { [name]: file.text } }).done;
+  const read = result?.models?.[name];
+  if (!read || read.error || !read.size) throw new Error(`${file.name} cannot be used: ${read?.error || 'there is no shape in it.'}`);
+  if (await hasOwnModel(name) && await modelText(name) !== file.text
+    && !await confirm(`You added another model called ${name} before. Replace it? Every design that uses it will show the new one.`)) return;
+  await addModel(name, file.text);
+  if (currentTab() !== tab || !now.open) return;
+  models.retry(name);
+  setModels(footprint, [{ file: name }]);
+}
+
+const AXES = ['x', 'y', 'z'];
+/** Where a model stands on its footprint, and how it is turned. */
+function placing(footprint, list) {
+  const [m] = list;
+  const change = (what, k, e) => {
+    const v = Number(e.target.value.trim().replace(',', '.') || 0);
+    if (!Number.isFinite(v) || Math.abs(v) > 1000) { toast('That is not a number this can be.', 'error'); return drawPanel(); }
+    const next = [...(m[what] || [0, 0, 0])];
+    if (next[k] === v) return;
+    next[k] = v;
+    setModels(footprint, [{ ...m, [what]: next }, ...list.slice(1)]);
+  };
+  const row = (what, title, unit) => h('div', { class: 'view3d-place' }, h('span', {}, title), AXES.map((axis, k) => h('input', {
+    value: String(Number((m[what]?.[k] || 0).toFixed(4))), inputMode: 'decimal', title: `${axis}, ${unit}`, 'aria-label': `${title} ${axis} in ${unit}`, dataset: { place: what + k },
+    onchange: (e) => { try { change(what, k, e); } catch (err) { fail(err); } },
+    onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); e.stopPropagation(); },
+  })), h('span', {}, unit === 'degrees' ? '°' : 'mm'));
+  return [row('offset', 'Shift', 'millimetres'), row('rotate', 'Turn', 'degrees')];
+}
+
+/** The detailed model of a component: which it is, whether it is there, and another one. */
+function modelFields(part) {
+  const fp = state.project.footprints?.[part.footprint];
+  if (!fp) return [];
+  const list = call('footprint.models', { footprint: fp, component: state.project.board.components.find((c) => c.ref === part.ref) });
+  const many = alike(part.footprint).length;
+  const short = (file) => file.split('/').pop();
+  const how = (file) => {
+    const m = models.modelOf(file);
+    if (!m) return 'is being read.';
+    if (m.problem === 'missing') return 'is not on this computer, so a simple body stands in.';
+    if (m.problem) return `cannot be read: ${m.problem}`;
+    if (bodies().tooMuch.includes(file)) return 'is too detailed to be shown this often, so a simple body stands in.';
+    return m.skipped ? `is shown. ${plural(m.skipped, 'face')} of it could not be read.` : 'is shown.';
+  };
+  const act = (fn) => async () => { try { await fn(); } catch (err) { fail(err); } };
+  return [
+    h('h4', {}, '3D model'),
+    ...(list.length ? list.map((m) => h('p', {}, `${short(m.file)} ${how(m.file)}`)) : [h('p', {}, 'None: a simple body of the size of the package.')]),
+    ...(list.length ? placing(part.footprint, list) : []),
+    h('div', { class: 'view3d-actions' },
+      h('button', { class: 'outline', title: 'Take the shape from a STEP file, such as the maker of the part offers', onclick: act(() => chooseModel(part.footprint)) }, 'STEP file…'),
+      list.length ? h('button', { class: 'outline', onclick: act(() => setModels(part.footprint, [])) }, 'Simple body') : null,
+      fp.models ? h('button', { class: 'outline', title: 'Back to the model the footprint came with', onclick: act(() => setModels(part.footprint, null)) }, 'Reset') : null),
+    many > 1 ? h('p', {}, `This goes for all ${many} components with this footprint.`) : null,
+  ];
+}
+
 function selection() {
   const { parts, notFitted } = bodies();
   const refs = [...chosen()];
   if (refs.length !== 1) return null;
   const part = parts.find((p) => p.ref === refs[0]);
-  if (!part) return h('section', {}, h('h3', {}, refs[0]), h('p', {}, notFitted.includes(refs[0]) ? 'Not fitted, so it has no body.' : 'It has no body: only copper, a hole or print, or it lies beside the board.'));
+  if (!part) {
+    const comp = board().components.find((c) => c.ref === refs[0]);
+    return h('section', {}, h('h3', {}, refs[0]), h('p', {}, notFitted.includes(refs[0]) ? 'Not fitted, so it has no body.' : 'It has no body: only copper, a hole or print, or it lies beside the board.'),
+      comp && !notFitted.includes(comp.ref) ? modelFields(comp) : null);
+  }
   // A footprint without a part in the schematic has nowhere to keep a height.
   const own = !state.project.board.components.find((c) => c.ref === part.ref)?.free;
   return h('section', {}, h('h3', {}, part.ref),
@@ -479,7 +588,15 @@ function selection() {
         onchange: (e) => { try { setHeight(part.ref, e.target.value); } catch (err) { fail(err); } },
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); e.stopPropagation(); },
       }) : h('b', {}, String(part.height)), h('span', {}, 'mm')),
-    h('p', {}, part.basis === 'given' ? 'As entered. Empty the field to go back to the usual height.' : `${mm(part.height)} is ${HOW[part.basis]}. The data sheet knows better.`));
+    h('p', {}, part.basis === 'given' ? 'As entered. Empty the field to go back to the usual height.' : `${mm(part.height)} is ${HOW[part.basis]}.${part.basis === 'model' ? '' : ' The data sheet knows better.'}`),
+    modelFields(part));
+}
+
+/** How many components have a detailed model, and what the others have. */
+function modelled() {
+  const { parts } = bodies(), n = parts.filter((p) => p.models).length;
+  if (!n) return 'Bodies are simple shapes of the size of each package, not models of one maker’s part.';
+  return n === parts.length ? 'Every component has a detailed 3D model.' : `${n} of ${parts.length} components have a detailed 3D model. The others are simple shapes of the size of their package.`;
 }
 
 function drawPanel(el = document.getElementById('view3d-panel')) {
@@ -502,7 +619,7 @@ function drawPanel(el = document.getElementById('view3d-panel')) {
       facts.map(([text, p]) => h('p', {}, `${text}: `, link(p.ref), ` ${mm(p.height)}`)),
       guesses.length ? h('p', {}, `${plural(guesses.length, 'height is a guess', 'heights are guesses')}: `, guesses.slice(0, 12).flatMap((r, i) => [i ? ', ' : '', link(r)]), guesses.length > 12 ? ` and ${guesses.length - 12} more` : '', '. Select one to enter its height.') : null,
       notFitted.length ? h('p', {}, `${plural(notFitted.length, 'component')} not fitted and left out.`) : null,
-      h('p', {}, 'Bodies are simple shapes of the size of each package, not models of one maker’s part.')) : null,
+      h('p', {}, modelled())) : null,
     h('section', {}, h('button', { class: 'primary', disabled: !!bodies().error, onclick: async () => { try { await exportStep(); } catch (err) { fail(err); } } }, 'Export STEP…'),
       h('p', {}, 'The board with its components as solids, for the design of an enclosure.')),
   ].filter(Boolean));
@@ -522,6 +639,7 @@ register({
   ].map(([key, title]) => ({ key, title, group: 'In the 3D view', mode: 'board' })),
 });
 
+onLibraries(() => { if (now.open) { models.retry(); update(); drawPanel(); } });
 on('change', () => { update(); say(); });
 on('selection', () => { if (now.open) tint(); });
 on('mode', () => { if (state.mode !== 'board') close(); });

@@ -262,7 +262,7 @@ fn module() -> Footprint {
 }
 
 fn found(p: &Project) -> Vec<electura_core::solid::collide::Collision> {
-    collisions(&parts(p, p.board.as_ref().unwrap(), &netlist(p)).placed)
+    collisions(&parts(p, p.board.as_ref().unwrap(), &netlist(p), &|_| None).placed)
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn neighbours_and_the_other_side() {
 fn what_is_not_fitted_or_not_on_the_board_has_no_body() {
     let mut p = project(&[("C1", chip(), 10.0, 10.0, BoardSide::Top, None), ("C2", chip(), 11.0, 10.0, BoardSide::Top, None), ("C3", chip(), 10.0, 60.0, BoardSide::Top, None)]);
     p.sheets[0].parts[1].dnp = true;
-    let found = parts(&p, p.board.as_ref().unwrap(), &netlist(&p));
+    let found = parts(&p, p.board.as_ref().unwrap(), &netlist(&p), &|_| None);
     assert_eq!(found.placed.iter().map(|x| x.comp.reference.as_str()).collect::<Vec<_>>(), ["C1"]);
     assert_eq!(found.not_fitted, ["C2"]);
     assert_eq!(collisions(&found.placed), []);

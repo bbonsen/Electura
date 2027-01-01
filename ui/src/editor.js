@@ -474,7 +474,7 @@ function placeClick() {
     sheet.parts.push({ id, symbol: sym.id, x: g.x, y: g.y, rot: g.rot, mirror: g.mirror, unit, ref, value: g.value, props });
     // Bring the part's footprint along so the project stays self-contained.
     const fp = props.footprint && hooks.footprint?.(props.footprint);
-    if (fp && !project.footprints[fp.id]) project.footprints[fp.id] = fp;
+    if (fp && !project.footprints[fp.id]) project.footprints[fp.id] = JSON.parse(JSON.stringify(fp));
   });
   hooks.placed?.(id);
 }

@@ -161,17 +161,62 @@ fn a_step_file_holds_together() {
     assert!(text.contains("CYLINDRICAL_SURFACE"));
 }
 
-/// KiCad's geometry kernel reads the file as solids of the size and volume they should have.
+/// A block of 2 × 4 × 3 mm with its zero at the middle of its underside, as the STEP file of a model.
+fn model() -> String {
+    use electura_core::solid::{step, Frame, Loop, Material, Placement, Profile, Solid};
+    let outline = Loop::Points(vec![[-1.0, -2.0], [1.0, -2.0], [1.0, 2.0], [-1.0, 2.0]]);
+    let solid = Solid { frame: Frame::level(0.0), profile: Profile { outline, holes: vec![] }, length: 3.0, material: Material::Lens };
+    step::write("model", &[step::Part { name: "model".into(), about: String::new(), solids: &[solid], model: None, uses: vec![("a".into(), Placement::HERE)] }], None)
+}
+
 #[test]
-#[ignore = "needs KiCad"]
-fn kicad_reads_the_step_file() {
-    let p = example();
-    let folder = std::env::temp_dir().join(format!("electura-step-{}", std::process::id()));
+fn models_take_the_place_of_bodies() {
+    let mut p = example();
+    let first = call("solid.parts", &json!({ "project": p, "mesh": true })).unwrap();
+    let all: Vec<&str> = first["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    assert!(all.contains(&"Resistor_SMD.3dshapes/R_0603_1608Metric.step"), "named like the footprints: {all:?}");
+
+    // U1 stands on the bottom, turned by 30°; its model is chosen and turned by 90°.
+    let id = p["board"]["components"].as_array().unwrap().iter().find(|c| c["ref"] == "U1").unwrap()["footprint"].as_str().unwrap().to_string();
+    p["footprints"][&id]["models"] = json!([{ "file": "own.step", "offset": [1, 0, 0], "rotate": [0, 0, 90] }]);
+    let read = run_job("solid.models", &json!({ "files": { "own.step": model(), "bad.step": "x" } }), |_| {}).unwrap();
+    let own = &read["models"]["own.step"];
+    assert_eq!((&own["size"], &own["palette"]), (&json!([[-1.0, -2.0, 0.0], [1.0, 2.0, 3.0]]), &json!([[206, 70, 58]])));
+    assert!(read["models"]["bad.step"]["error"].is_string());
+    let args = json!({ "project": p, "mesh": true, "sizes": { "own.step": own["size"] } });
+    let r = call("solid.parts", &args).unwrap();
+    let u1 = r["parts"].as_array().unwrap().iter().find(|c| c["ref"] == "U1").unwrap();
+    assert_eq!((&u1["height"], &u1["basis"], &u1["points"]), (&json!(3.0), &json!("model"), &Value::Null));
+    let at: Vec<f64> = u1["models"][0]["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    // z points down; the zero is a millimetre from that of the footprint, in its direction of x.
+    let (s, c) = 30f64.to_radians().sin_cos();
+    for (got, want) in at[6..].iter().zip([0.0, 0.0, -1.0, 30.0 - c, -50.0 + s, 0.0]) {
+        assert!((got - want).abs() < 1e-9, "{at:?}");
+    }
+    assert!(r["mesh"]["points"].as_str().unwrap().len() < first["mesh"]["points"].as_str().unwrap().len(), "no simple body for U1");
+
+    // In the file it stands as it is.
+    let step = call("export.step", &json!({ "project": p, "models": { "own.step": model(), "bad.step": "x" } })).unwrap();
+    assert_eq!(step["text"].as_str().unwrap().matches("PRODUCT('model'").count(), 2, "the assembly of the model and its part");
+    assert!(step["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("no model for them")));
+    let whole = electura_step::read(step["text"].as_str().unwrap()).unwrap();
+    let plain = electura_step::read(call("export.step", &json!({ "project": p })).unwrap()["text"].as_str().unwrap()).unwrap();
+    assert!(whole.skipped == 0 && plain.skipped == 0 && whole.open() < 1e-6);
+    assert!((whole.extent().unwrap()[0][2] + 3.0).abs() < 0.3, "the model hangs below the board: {:?}", whole.extent());
+
+    p["footprints"][&id]["models"][0]["scale"] = json!([1, 1, 2]);
+    let step = call("export.step", &json!({ "project": p, "models": { "own.step": model() } })).unwrap();
+    assert!(step["notes"][0].as_str().unwrap().ends_with("not used at its own size: U1."), "{}", step["notes"]);
+}
+
+/// What KiCad makes of a STEP file: the triangles of its solids, and the file written by KiCad again.
+/// The file is the model of a footprint on an empty board.
+fn judged(step: &str) -> (Triangles, String) {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("electura-step-{}-{}", std::process::id(), RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(&folder).unwrap();
-    let step = call("export.step", &json!({ "project": p })).unwrap();
     let file = folder.join("ours.step");
-    std::fs::write(&file, step["text"].as_str().unwrap()).unwrap();
-    // As the model of a footprint on an empty board.
+    std::fs::write(&file, step).unwrap();
     let board = folder.join("holder.kicad_pcb");
     let model = format!("(model \"{}\" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))", file.display());
     let text = format!(
@@ -181,12 +226,22 @@ fn kicad_reads_the_step_file() {
     let cli = std::env::var("KICAD_CLI").unwrap_or("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli".into());
     let convert = |kind: &str| -> String {
         let to = folder.join(format!("theirs.{kind}"));
-        let out = std::process::Command::new(&cli).args(["pcb", "export", kind, "--no-board-body", "-f", "-o"]).arg(&to).arg(&board).output().expect("run kicad-cli");
+        let out = std::process::Command::new(&cli).env("KICAD_CONFIG_HOME", folder.join("settings")).args(["pcb", "export", kind, "--no-board-body", "-f", "-o"]).arg(&to).arg(&board).output().expect("run kicad-cli");
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         std::fs::read_to_string(&to).unwrap_or_else(|_| panic!("{said}"))
     };
-    let theirs = Triangles::read(&convert("stl"));
-    let again = convert("step");
+    let out = (Triangles::read(&convert("stl")), convert("step"));
+    std::fs::remove_dir_all(&folder).unwrap();
+    out
+}
+
+/// KiCad's geometry kernel reads the file as solids of the size and volume they should have.
+#[test]
+#[ignore = "needs KiCad"]
+fn kicad_reads_the_step_file() {
+    let p = example();
+    let step = call("export.step", &json!({ "project": p })).unwrap();
+    let (theirs, again) = judged(step["text"].as_str().unwrap());
     let solids = |t: &str| t.matches("MANIFOLD_SOLID_BREP").count();
     assert_eq!(solids(&again), solids(step["text"].as_str().unwrap()), "every solid arrives as a solid");
 
@@ -204,13 +259,34 @@ fn kicad_reads_the_step_file() {
     }
     // Zero is the lower left corner of the board.
     assert!((a[0] - (c[0] - 10.0)).abs() < 0.02 && (a[1] - (c[1] + 70.0)).abs() < 0.02, "{a:?} {c:?}");
-    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The models of KiCad's library, in the file of the example.
+#[test]
+#[ignore = "needs KiCad"]
+fn kicad_reads_the_step_file_with_its_own_models() {
+    let p = example();
+    let share = std::env::var("KICAD_SHARE").unwrap_or("/Applications/KiCad/KiCad.app/Contents/SharedSupport".into());
+    let wanted = call("solid.parts", &json!({ "project": p })).unwrap();
+    let files: serde_json::Map<String, Value> =
+        wanted["files"].as_array().unwrap().iter().filter_map(|f| Some((f.as_str()?.to_string(), std::fs::read_to_string(format!("{share}/3dmodels/{}", f.as_str()?)).ok()?.into()))).collect();
+    assert!(files.len() > 4, "{:?}", wanted["files"]);
+    let step = call("export.step", &json!({ "project": p, "models": files })).unwrap();
+    println!("{} models, {}", files.len(), step["notes"]);
+    let ours = electura_step::read(step["text"].as_str().unwrap()).unwrap();
+    let (theirs, _) = judged(step["text"].as_str().unwrap());
+    println!("volume {:.2} mm³ in KiCad, {:.2} here", theirs.volume(), ours.volume());
+    assert!((theirs.volume() - ours.volume()).abs() < ours.volume() * 0.005);
+    let ([a, b], [c, d]) = (theirs.extent(), ours.extent().unwrap());
+    for i in 0..3 {
+        assert!(((b[i] - a[i]) - (d[i] - c[i])).abs() < 0.05, "{a:?} {b:?} and {c:?} {d:?}");
+    }
 }
 
 /// Every footprint the program makes itself has a body of a known height, or is one that has none.
 #[test]
 fn every_package_of_the_catalogue_has_a_body() {
-    use electura_core::solid::body::{body, Basis};
+    use electura_core::solid::body::{body, rough, Basis};
     let mut guesses = Vec::new();
     let mut none = Vec::new();
     for entry in electura_footprints::catalog() {
@@ -223,12 +299,12 @@ fn every_package_of_the_catalogue_has_a_body() {
             None => none.push(entry.name),
             Some(b) => {
                 assert!(b.height > 0.1 && b.height < 40.0 && !b.solids.is_empty(), "{}: {} mm", entry.name, b.height);
-                if b.basis == Basis::Guess {
+                if b.basis == Basis::Guess && rough(&entry.name).is_none() {
                     guesses.push(entry.name);
                 }
             }
         }
     }
     assert_eq!(guesses, ["SW_SPST_SKQG_WithStem"], "without a usual height");
-    assert!(none.iter().all(|n| ["MountingHole", "TestPoint", "Fiducial", "SolderJumper"].iter().any(|k| n.starts_with(k))), "without a body: {none:?}");
+    assert!(none.iter().all(|n| ["MountingHole", "TestPoint", "Fiducial", "SolderJumper", "Tag-Connect"].iter().any(|k| n.starts_with(k))), "without a body: {none:?}");
 }

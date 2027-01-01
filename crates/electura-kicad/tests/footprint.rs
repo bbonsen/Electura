@@ -2,7 +2,7 @@
 
 mod common;
 
-use electura_core::{BoardSide, Fill, Graphic, PadKind, PadShape, Paste};
+use electura_core::{BoardSide, Fill, FootprintModel, Graphic, PadKind, PadShape, Paste};
 use electura_kicad::{export_footprint, import_footprint};
 
 #[test]
@@ -121,4 +121,17 @@ fn a_folder_gives_its_footprints() {
     assert_eq!(libraries, ["Parts", "More", "Mine"]);
     assert!(footprints[1].name.starts_with('X') && footprints[1].pads == footprints[0].pads);
     assert!(notes.len() == 1 && notes[0].starts_with("Parts.pretty/bad.kicad_mod: "), "{notes:?}");
+}
+
+/// The model of the file is found by its name, and one chosen in Electura goes into KiCad's file.
+#[test]
+fn models_go_both_ways() {
+    use electura_core::solid::model::models;
+    let mut fp = import_footprint(include_str!("fixtures/demo_tht.kicad_mod"), "Demo").unwrap();
+    assert_eq!(models(&fp, None)[0].file, "Demo.3dshapes/Demo.step");
+    fp.models = Some(vec![FootprintModel { offset: [0.0, 1.5, 0.0], ..FootprintModel::new("Own.3dshapes/Own.step") }, FootprintModel::new("mine.step")]);
+    let text = export_footprint(&fp);
+    assert!(!text.contains("Demo.wrl") && text.contains("${KICAD8_3DMODEL_DIR}/Own.3dshapes/Own.step") && text.contains("${KIPRJMOD}/mine.step"), "{text}");
+    let again = import_footprint(&text, "Demo").unwrap();
+    assert_eq!(Some(models(&again, None)), fp.models);
 }
