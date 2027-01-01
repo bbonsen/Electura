@@ -9,6 +9,7 @@ use std::fmt::Write;
 
 use electura_core::geom::{convex_hull, signed_area2};
 use electura_core::pour::Area;
+use electura_core::shape::Piece;
 
 use crate::plot::{Blob, Draw, Layer, LayerKind, Object, Side, Stamp, Use};
 use crate::preset::Attributes;
@@ -232,6 +233,38 @@ impl Writer {
                 }
                 for p in &pts[1..] {
                     self.go(*p, "D01");
+                }
+            }
+            Draw::Path { path, width } => {
+                self.select(object.used, format!("C,{}", num(*width)));
+                let Some(first) = path.first() else { return };
+                let mut at = header.place(first.from());
+                self.go(at, "D02");
+                let mut mode = "G01";
+                for piece in path {
+                    let to = header.place(piece.to());
+                    // What is shorter than the unit of the file would become a full circle.
+                    if to == at {
+                        continue;
+                    }
+                    let (wanted, by) = match piece {
+                        Piece::Line(_) => ("G01", String::new()),
+                        Piece::Arc(a) => {
+                            let c = header.place(a.centre);
+                            (if a.angle > 0.0 { "G02" } else { "G03" }, format!("I{}J{}", c[0] - at[0], c[1] - at[1]))
+                        }
+                    };
+                    if wanted != mode {
+                        // Arcs of any angle.
+                        self.body += if wanted != "G01" && mode == "G01" { "G75*\n" } else { "" };
+                        writeln!(self.body, "{wanted}*").unwrap();
+                        mode = wanted;
+                    }
+                    self.go(to, &format!("{by}D01"));
+                    at = to;
+                }
+                if mode != "G01" {
+                    self.body += "G01*\n";
                 }
             }
             Draw::Area(area) => {

@@ -80,6 +80,8 @@ pub struct Text {
 #[derive(Clone, Debug, Default)]
 pub struct Region {
     pub outline: Vec<[f64; 2]>,
+    /// The same with its arcs, of a cut-out of the board.
+    pub drawn: Option<electura_core::shape::Drawn>,
     pub holes: Vec<Vec<[f64; 2]>>,
     /// 0 copper, 1 a hole in polygons, 2 dashed, 4 a cavity.
     pub kind: i64,
@@ -247,7 +249,8 @@ fn region(x: &[u8], round: bool) -> Option<Item> {
     let size = f.u32(18)? as usize;
     let props = Props::parse(x.get(22..22usize.checked_add(size)?)?);
     let mut at = 22 + size;
-    let outline = if round {
+    let board_cutout = props.yes("ISBOARDCUTOUT");
+    let (outline, drawn) = if round {
         let n = f.u32(at)? as usize;
         at += 4;
         if n > MAX_CORNERS {
@@ -261,9 +264,10 @@ fn region(x: &[u8], round: bool) -> Option<Item> {
             })
             .collect::<Option<Vec<_>>>()?;
         at += 37 * (n + 1);
-        super::path::outline(&corners)
+        // The last one is the first again.
+        (super::path::outline(&corners), board_cutout.then(|| super::path::drawn(&corners[..n])))
     } else {
-        corners(f, &mut at)?
+        (corners(f, &mut at)?, None)
     };
     let holes = (0..holes).map_while(|_| corners(f, &mut at)).filter(|h| h.len() >= 3).collect();
     if let Some(l) = props.get("V7_LAYER").and_then(layer_by_name) {
@@ -271,7 +275,7 @@ fn region(x: &[u8], round: bool) -> Option<Item> {
     }
     item.keepout |= props.yes("KEEPOUT") || props.has("KEEPOUTRESTRICTIONS") && item.layer == layer::KEEPOUT;
     item.keeps = u8::try_from(props.int("KEEPOUTRESTRICTIONS")).ok().filter(|k| (1..=KEEPS_ALL).contains(k)).unwrap_or(KEEPS_ALL);
-    item.what = What::Region(Region { outline, holes, kind: props.int("KIND"), board_cutout: props.yes("ISBOARDCUTOUT") });
+    item.what = What::Region(Region { outline, drawn, holes, kind: props.int("KIND"), board_cutout });
     Some(item)
 }
 

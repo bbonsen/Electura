@@ -15,6 +15,7 @@
 //! | `annular-ring` | error | copper ring around a drill too narrow |
 //! | `edge-clearance` | error | copper too close to the board edge or a cut-out, or outside the board |
 //! | `cutout` | error | cut-out that crosses the board edge or another cut-out, or lies outside |
+//! | `cutout-corner` | warning | inner corner of a cut-out that is sharper than the milling tool leaves it, or a cut-out narrower than the tool |
 //! | `hole-clearance` | error | two holes too close to each other (warning inside one footprint) |
 //! | `hole-copper` | error | copper too close to a hole it does not belong to (warning inside one footprint) |
 //! | `keepout` | error | track, via or component in an area that is kept free of it |
@@ -51,6 +52,7 @@ use crate::lengths;
 use crate::model::*;
 use crate::netlist::{natural_cmp, Netlist, Severity};
 use crate::pour::{self, pour_with, Hole, Near, Poured, PouredZone};
+use crate::shape;
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -684,7 +686,7 @@ fn unequal_lengths(board: &Board, pads: &[PlacedPad], ratsnest: &Ratsnest, out: 
 // The board edge
 
 fn board_edge(project: &Project, board: &Board, items: &[CopperItem], entities: &[usize], out: &mut Vec<BoardIssue>) {
-    let outline = &board.outline;
+    let outline = &*shape::outline(board);
     cutouts(board, items, entities, out);
     if outline.len() < 3 {
         if !items.is_empty() {
@@ -784,11 +786,13 @@ fn board_edge(project: &Project, board: &Board, items: &[CopperItem], entities: 
 /// Cut-outs are part of the board edge: copper keeps the same distance from them.
 fn cutouts(board: &Board, items: &[CopperItem], entities: &[usize], out: &mut Vec<BoardIssue>) {
     let rule = board.rules.edge_clearance.max(0.0);
-    let cuts: Vec<Shape> = board.cutouts.iter().filter(|c| c.len() >= 3).map(|c| Shape { pts: c.clone(), r: 0.0 }).collect();
+    out.extend(cutout_corners(board, board.rules.cutter.unwrap_or(shape::CUTTER)));
+    let outline = shape::outline(board);
+    let cuts: Vec<Shape> = shape::cutouts(board).into_iter().filter(|c| c.len() >= 3).map(|c| Shape { pts: c.into_owned(), r: 0.0 }).collect();
     for (k, cut) in cuts.iter().enumerate() {
         let mut bad = |message: &str| out.push(issue(Severity::Error, "cutout", message.into(), Some(centroid(&cut.pts)), None, Vec::new()));
-        if board.outline.len() >= 3 && margin_inside(cut, &board.outline) < TOUCH {
-            bad(if overlaps_polygon(cut, &board.outline) {
+        if outline.len() >= 3 && margin_inside(cut, &outline) < TOUCH {
+            bad(if overlaps_polygon(cut, &outline) {
                 "A cut-out reaches the board edge. Make it part of the outline, or move it inside."
             } else {
                 "A cut-out lies outside the board outline. Move it onto the board or delete it."
@@ -820,6 +824,29 @@ fn cutouts(board: &Board, items: &[CopperItem], entities: &[usize], out: &mut Ve
             out.push(issue(Severity::Error, "edge-clearance", message, Some(at), Some(item.first_layer), vec![item.owner.item().to_string()]));
         }
     }
+}
+
+/// Where a round tool of this diameter does not get into the corners of the cut-outs, one finding for
+/// each cut-out.
+pub fn cutout_corners(board: &Board, cutter: f64) -> Vec<BoardIssue> {
+    let mut out = Vec::new();
+    for ring in shape::cutout_rings(board).filter(|r| r.pts.len() >= 3) {
+        let found = shape::unreached(&ring, cutter);
+        let Some(first) = found.first() else { continue };
+        let (message, at) = match found.iter().find(|u| u.narrow) {
+            Some(u) => {
+                let (w, t) = mm_pair(2.0 * u.radius, cutter);
+                (format!("A cut-out is {w} mm wide, narrower than the milling tool of {t} mm. Make it at least as wide as the tool."), u.at)
+            }
+            None => {
+                let what = if found.len() == 1 { "A corner of a cut-out is sharper".into() } else { format!("{} corners of a cut-out are sharper", found.len()) };
+                let it = if found.len() == 1 { "it" } else { "them" };
+                (format!("{what} than the milling tool of {cutter:.2} mm leaves {it}. Give {it} a radius of at least {:.2} mm.", (cutter * 50.0 - 1e-6).ceil() / 100.0), first.at)
+            }
+        };
+        out.push(issue(Severity::Warning, "cutout-corner", message, Some(at), None, Vec::new()));
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -7,7 +7,7 @@
 use super::{mm, Loop, Placed, Solid};
 use crate::board::Shape;
 use crate::geom::{box_gap, clearance, closest_points, convex_hull, convex_pieces, Grid};
-use crate::BoardSide;
+use crate::{shape, BoardSide};
 use serde::Serialize;
 
 /// Bodies that touch by less than this do not collide: their sizes are not known any better.
@@ -44,11 +44,13 @@ fn block(s: &Solid) -> Block {
     let shapes = match (&s.profile.outline, s.upright()) {
         (Loop::Circle { at: c, r }, true) => vec![Shape { pts: vec![at(*c, 0.0)], r: *r }],
         (Loop::Slot { a, b, r }, true) => vec![Shape { pts: vec![at(*a, 0.0), at(*b, 0.0)], r: *r }],
+        (Loop::Path(p), true) => convex_pieces(&shape::points_of(p).iter().map(|p| at(*p, 0.0)).collect::<Vec<_>>()).into_iter().map(|pts| Shape { pts, r: 0.0 }).collect(),
         (Loop::Points(p), true) => convex_pieces(&p.iter().map(|p| at(*p, 0.0)).collect::<Vec<_>>()).into_iter().map(|pts| Shape { pts, r: 0.0 }).collect(),
         // Lying down: the box its profile needs, drawn out.
         (l, false) => {
             let corners: Vec<[f64; 2]> = match l {
                 Loop::Points(p) => p.clone(),
+                Loop::Path(p) => shape::points_of(p),
                 Loop::Circle { at, r } => [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().map(|k| [at[0] + k[0] * r, at[1] + k[1] * r]).collect(),
                 Loop::Slot { a, b, r } => [a, b].iter().flat_map(|p| [[p[0] - r, p[1] - r], [p[0] + r, p[1] + r], [p[0] - r, p[1] + r], [p[0] + r, p[1] - r]]).collect(),
             };

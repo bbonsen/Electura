@@ -1,5 +1,5 @@
-//! Lines as other programs store them, put together: arcs from three points, polygons from loose
-//! pieces, tracks from segments. What the importers for the different file formats share.
+//! Lines as other programs store them, put together: arcs from three points, tracks from segments. What
+//! the importers for the different file formats share. Outlines are in [`crate::shape`].
 
 use std::collections::{HashMap, VecDeque};
 
@@ -79,83 +79,11 @@ pub fn arc_points(s: (f64, f64), m: (f64, f64), e: (f64, f64)) -> Vec<[f64; 2]> 
     pts
 }
 
-/// A piece of the board outline: an open run of points, or a shape that is closed by itself.
+/// A run of points, or a shape that is closed by itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Path {
     pub pts: Vec<[f64; 2]>,
     pub closed: bool,
-}
-
-/// Signed area of a polygon.
-pub fn area(pts: &[[f64; 2]]) -> f64 {
-    let n = pts.len();
-    (0..n).map(|i| pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1]).sum::<f64>() / 2.0
-}
-
-/// Chain open paths end to end into closed polygons. Ends meet when they are within 10 µm.
-/// Returns the polygons and the number of paths left over in chains that do not close.
-pub fn close_loops(paths: Vec<Path>) -> (Vec<Vec<[f64; 2]>>, usize) {
-    const GAP: f64 = 0.01;
-    let dist = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
-    let mut loops: Vec<Vec<[f64; 2]>> = Vec::new();
-    let mut open: Vec<Vec<[f64; 2]>> = Vec::new();
-    for p in paths {
-        if p.pts.len() < 2 {
-            continue;
-        }
-        if p.closed {
-            if p.pts.len() >= 3 {
-                loops.push(p.pts);
-            }
-        } else {
-            open.push(p.pts);
-        }
-    }
-    let mut left_over = 0;
-    while let Some(mut chain) = open.pop() {
-        let mut pieces = 1;
-        let mut turned = false;
-        let closed = loop {
-            let (first, last) = (chain[0], chain[chain.len() - 1]);
-            if chain.len() >= 3 && dist(first, last) <= GAP {
-                chain.pop();
-                break true;
-            }
-            // The nearest free end continues the chain.
-            let mut best: Option<(usize, bool, f64)> = None;
-            for (i, p) in open.iter().enumerate() {
-                for (reversed, end) in [(false, p[0]), (true, p[p.len() - 1])] {
-                    let d = dist(last, end);
-                    if d <= GAP && best.is_none_or(|b| d < b.2) {
-                        best = Some((i, reversed, d));
-                    }
-                }
-            }
-            match best {
-                Some((i, reversed, _)) => {
-                    let mut next = open.swap_remove(i);
-                    if reversed {
-                        next.reverse();
-                    }
-                    chain.extend(next.into_iter().skip(1));
-                    pieces += 1;
-                }
-                // Nothing continues this end: try the other end once.
-                None if !turned => {
-                    turned = true;
-                    chain.reverse();
-                }
-                None => break false,
-            }
-        };
-        chain.dedup_by(|a, b| dist(*a, *b) <= 1e-9);
-        if closed && chain.len() >= 3 {
-            loops.push(chain);
-        } else {
-            left_over += pieces;
-        }
-    }
-    (loops, left_over)
 }
 
 /// One straight piece of a track, as most file formats have it.
@@ -265,24 +193,6 @@ mod tests {
         let back = arc_points((0.0, 10.0), (h, h), (10.0, 0.0));
         assert_eq!(back.first(), Some(&[0.0, 10.0]));
         assert_eq!(back.len(), pts.len());
-    }
-
-    #[test]
-    fn chains_outline_pieces_in_any_order_and_direction() {
-        let line = |a: [f64; 2], b: [f64; 2]| Path { pts: vec![a, b], closed: false };
-        let (loops, open) = close_loops(vec![
-            line([0.0, 0.0], [10.0, 0.0]),
-            line([10.0, 5.0], [0.0, 5.0]),
-            line([10.0, 5.0], [10.0, 0.0]),
-            line([0.0, 5.0], [0.0, 0.0]),
-            // A stray line.
-            line([20.0, 0.0], [30.0, 0.0]),
-            Path { pts: vec![[1.0, 1.0], [2.0, 1.0], [2.0, 2.0]], closed: true },
-        ]);
-        assert_eq!(open, 1);
-        assert_eq!(loops.len(), 2);
-        let big = loops.iter().find(|l| l.len() == 4).expect("the rectangle");
-        assert!((area(big).abs() - 50.0).abs() < 1e-9);
     }
 
     #[test]

@@ -109,6 +109,8 @@ pub enum Loop {
     Circle { at: [f64; 2], r: f64 },
     /// What a round tool leaves on its way from `a` to `b`.
     Slot { a: [f64; 2], b: [f64; 2], r: f64 },
+    /// Lines and arcs, of which a positive angle is counter-clockwise here: y points up.
+    Path(Vec<crate::shape::Piece>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +182,7 @@ impl Solid {
             Loop::Points(pts) => pts.iter().for_each(|p| take(*p, 0.0)),
             Loop::Circle { at, r } => take(*at, *r),
             Loop::Slot { a, b, r } => [a, b].into_iter().for_each(|p| take(*p, *r)),
+            Loop::Path(p) => crate::shape::points_of(p).iter().for_each(|p| take(*p, 0.0)),
         }
         [lo, hi]
     }
@@ -246,7 +249,7 @@ pub struct Parts<'a> {
 /// without a part on them are left out, and so is what waits beside the board.
 pub fn parts<'a>(project: &'a Project, board: &'a Board, netlist: &Netlist) -> Parts<'a> {
     let mut out = Parts::default();
-    let edge = crate::geom::points_box(&board.outline);
+    let edge = crate::shape::bounds(board);
     for comp in &board.components {
         let Some(fp) = project.footprints.get(&comp.footprint) else { continue };
         let part: Option<&Component> = netlist.components.iter().find(|c| c.reference == comp.reference && !comp.free);

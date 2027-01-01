@@ -1,6 +1,8 @@
 //! The model fields agreed in ARCHITECTURE.md, section 4: they survive opening and saving, and a
 //! project that does not use them does not mention them.
 
+#![recursion_limit = "256"]
+
 use electura_core::{erc, Project};
 use serde_json::{json, Value};
 
@@ -42,6 +44,8 @@ fn full() -> Value {
             "name": "Large", "omitted": ["/|p1"],
             "outline": [[0.0, 0.0], [50.0, 0.0], [50.0, 40.0], [0.0, 40.0]],
             "cutouts": [[[10.0, 10.0], [20.0, 10.0], [20.0, 20.0]]],
+            "outlineShape": { "corners": [{ "at": 0, "fillet": 3.0 }, { "at": 2, "chamfer": 1.5 }], "arcs": [{ "at": 1, "angle": 90.0 }] },
+            "cutoutShapes": [{ "corners": [{ "at": 1, "fillet": 0.5 }] }],
             "keepouts": [{ "id": "k1", "layers": [0, 1], "outline": [[1.0, 1.0], [5.0, 1.0], [5.0, 5.0]], "tracks": true, "vias": true, "copper": true, "components": true }],
             "drawings": [
                 { "id": "d1", "layer": "silk-top", "width": 0.2, "t": "line", "pts": [[1.0, 1.0], [2.0, 2.0]] },
@@ -51,7 +55,7 @@ fn full() -> Value {
             "rules": {
                 "clearance": 0.2, "trackWidth": 0.25, "minTrackWidth": 0.15, "viaDiameter": 0.6, "viaDrill": 0.3, "minDrill": 0.3,
                 "minAnnularRing": 0.13, "edgeClearance": 0.3, "componentClearance": 0.25,
-                "holeClearance": 0.25, "silkClearance": 0.1,
+                "holeClearance": 0.25, "silkClearance": 0.1, "cutter": 0.8,
                 "pairs": [{ "name": "USB", "nets": ["D+", "D-"], "width": 0.2, "gap": 0.15 }],
                 "lengths": [{ "nets": ["CLK", "DATA"], "target": 42.0, "tolerance": 0.5 }, { "nets": ["A", "B"], "tolerance": 1.0 }]
             },
@@ -76,7 +80,7 @@ fn every_agreed_field_is_kept_when_a_file_is_opened_and_saved() {
 
 #[test]
 fn fields_that_are_not_used_stay_out_of_the_file() {
-    let agreed = ["cutouts", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted"];
+    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted"];
     // A file from before the fields existed.
     let mut old = full();
     fn strip(v: &mut Value, keys: &[&str]) {

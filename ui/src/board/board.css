@@ -87,3 +87,9 @@ body[data-mode="board"] .preview { background: var(--pcb-bg); }
 #component-list .row .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #tool-options .opts { display: flex; }
 #tool-options .opt input.wide { width: 180px; }
+.shape-note { font-size: 12px; line-height: 1.5; }
+.shape-title { margin: 8px 0 0; }
+.shape-corners { display: flex; flex-wrap: wrap; gap: 4px; }
+.shape-corners button { min-width: 28px; justify-content: center; border-color: var(--border); }
+.shape-corners button.on { border-color: var(--accent); color: var(--accent); }
+.shape-limited { font-size: 12px; line-height: 1.5; color: var(--warn); }

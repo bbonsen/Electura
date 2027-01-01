@@ -309,7 +309,7 @@ fn islands(project: &Project, netlist: &Netlist) -> BTreeMap<(String, String), u
 impl Problem {
     pub fn new(project: &Project, netlist: &Netlist, options: &Options) -> Result<Problem, String> {
         let board = project.board.as_ref().ok_or("There is no board yet. Create it from the schematic first.")?;
-        if board.outline.len() < 3 || electura_core::geom::signed_area2(&board.outline).abs() < 1e-6 {
+        if board.outline.len() < 3 || electura_core::geom::signed_area2(&electura_core::shape::outline(board)).abs() < 1e-6 {
             return Err("The board has no outline. Draw one first, so that there is something to place the components on.".into());
         }
         let wanted: Option<BTreeSet<&str>> = options.components.as_ref().map(|l| l.iter().map(String::as_str).collect());

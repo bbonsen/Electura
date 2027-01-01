@@ -8,7 +8,6 @@
 use crate::args::{opt, out, project};
 use crate::{Area, Command, JobKind};
 use electura_core::board::{bottom_layer, rotate};
-use electura_core::geom::points_box;
 use electura_core::job::{Budget, Job, Progress};
 use electura_core::netlist::{netlist, Netlist};
 use electura_core::pour::{pour, PouredZone};
@@ -91,6 +90,10 @@ fn draw(area: &mut layers::Area, objects: &[Object]) {
     for o in objects {
         match &o.draw {
             Draw::Line { pts, width } => area.lines(pts, *width),
+            Draw::Path { path, width } => {
+                let pts: Vec<[f64; 2]> = electura_core::shape::points_of(path).into_iter().chain(path.last().map(|p| p.to())).collect();
+                area.lines(&pts, *width);
+            }
             Draw::Area(a) => area.outline(&a.outline, &a.holes),
             Draw::Flash { at, stamp } => {
                 let placed = |pts: &[[f64; 2]], rot: f64| -> Vec<[f64; 2]> {
@@ -167,7 +170,7 @@ impl Building {
     fn meshes(&self, drawing: &Plotted) -> Option<Value> {
         let board = self.project.board.as_ref()?;
         let l = layers::layers(board, drawing);
-        let e = points_box(&board.outline);
+        let e = electura_core::shape::bounds(board);
         Some(json!({
             "thickness": board.stackup.thickness,
             "box": [e[0], -e[3], e[2], -e[1]],

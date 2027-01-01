@@ -176,6 +176,7 @@ fn zones_stop_at_edges_cut_outs_keep_outs_and_holes() {
     d.footprint("H", vec![Pad { kind: PadKind::Npth, drill: Some(3.0), ..through("", 0.0, 0.0, 3.0, 3.0) }]);
     d.place("H1", "H", 55.0, 35.0).free = true;
     d.board().cutouts.push(rect(42.0, 32.0, 4.0, 4.0));
+    d.board().cutout_shapes = vec![RingShape { corners: (0..4).map(|at| Corner { at, cut: CornerCut::Fillet(0.5) }).collect(), arcs: vec![] }];
     d.board().keepouts.push(Keepout { id: "k1".into(), outline: rect(42.0, 44.0, 4.0, 4.0), copper: true, ..Default::default() });
     d.board().outline = rect(41.0, 0.0, 59.0, 80.0);
     let z = &pour(&d.project)[0];
@@ -343,4 +344,32 @@ fn what_is_remembered_is_what_would_be_poured() {
         }
         seen.push(d.project.clone());
     }
+}
+
+/// Copper of a zone keeps its distance from the round corner, the bent side and the round hole.
+#[test]
+fn zones_follow_the_curves_of_the_board() {
+    let mut d = ground();
+    let b = d.board();
+    b.outline = rect(41.0, 0.0, 59.0, 80.0);
+    b.outline_shape.corners = vec![Corner { at: 2, cut: CornerCut::Fillet(20.0) }, Corner { at: 3, cut: CornerCut::Chamfer(10.0) }];
+    b.add_cutout(shape::Drawn::circle([60.0, 40.0], 10.0));
+    b.zones[0].outline = rect(30.0, 0.0, 80.0, 90.0);
+    let z = &pour(&d.project)[0];
+    for k in 0..60 {
+        let t = (k as f64 * 6.0).to_radians();
+        let on = |c: [f64; 2], r: f64| [c[0] + r * t.cos(), c[1] + r * t.sin()];
+        let (near, off) = (on([60.0, 40.0], 5.29), on([60.0, 40.0], 5.32));
+        assert!(!copper_at(z, near[0], near[1]) && copper_at(z, off[0], off[1]), "round the hole at {}°", k * 6);
+    }
+    for k in 1..15 {
+        let t = (k as f64 * 6.0).to_radians();
+        let at = |r: f64| [80.0 + r * t.cos(), 60.0 + r * t.sin()];
+        let (near, off) = (at(19.71), at(19.68));
+        assert!(!copper_at(z, near[0], near[1]) && copper_at(z, off[0], off[1]), "along the corner at {}°", k * 6);
+    }
+    // The cut corner: the line from (41, 70) to (51, 80).
+    let at = |away: f64| [46.0 + away / 2f64.sqrt(), 75.0 - away / 2f64.sqrt()];
+    let (near, off) = (at(0.29), at(0.32));
+    assert!(!copper_at(z, near[0], near[1]) && copper_at(z, off[0], off[1]));
 }

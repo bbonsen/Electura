@@ -152,6 +152,9 @@ fn facet_of(kind: Kind, field: &str) -> &str {
         (Kind::Via, "x" | "y" | "from" | "to" | "diameter" | "drill" | "auto") => "path",
         (Kind::Zone, "outline" | "layer") => "outline",
         (Kind::Keepout, "outline") => "outline",
+        // Corners and arcs say which points they are at.
+        (Kind::Board, "outlineShape") => "outline",
+        (Kind::Board, "cutoutShapes") => "cutouts",
         (Kind::Keepout, _) => "what",
         (Kind::Drawing, _) => "shape",
         // An entry is made for a certain part: what it says and what it was checked against are one.

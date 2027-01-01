@@ -10,6 +10,7 @@ use crate::schematic::{clean, Instance, Known};
 use electura_core::board::pad_nets;
 use electura_core::geom::{point_in_polygon, signed_area2};
 use electura_core::netlist::{netlist, Netlist};
+use electura_core::shape::Drawn;
 use electura_core::{Board, BoardComponent, BoardSide, CopperLayer, Drawing, Footprint, Keepout, Pad, PadKind, PadShape, Project, Stackup, Via, Zone};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -359,7 +360,8 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
 
     // --- everything that is drawn --------------------------------------------------------------
     let read = rules::read(pcb, notes, |n| nets.name(n));
-    let outline = path::from_props(&pcb.board);
+    let edge = path::drawn(&path::corners(&pcb.board));
+    let outline = edge.ring().points().into_owned();
     let mut pieces = Vec::new();
     let (mut curved, mut drawn) = (0, 0);
     for i in &loose {
@@ -367,7 +369,7 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
         let on_all = i.layer == layer::MULTI;
         if let What::Region(r) = &i.what {
             if r.board_cutout {
-                board.cutouts.push(r.outline.clone());
+                board.add_cutout(r.drawn.clone().unwrap_or_else(|| Drawn { pts: r.outline.clone(), ..Default::default() }));
                 continue;
             }
             if r.kind == 1 {
@@ -480,7 +482,7 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
         notes.say("The board has no outline.");
     } else {
         let b = electura_core::geom::points_box(&outline);
-        board.outline = outline;
+        board.set_outline(edge);
         shift(&mut board, -b[0], -b[1]);
     }
     nets.notes(notes);

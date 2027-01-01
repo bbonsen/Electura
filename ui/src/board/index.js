@@ -4,11 +4,11 @@
 import { register, style } from '../shell.js';
 import { call } from '../core.js';
 import { openTextFile } from '../platform.js';
-import { state, on, mutate, setMode, setBoardTool, learnIds } from '../store.js';
+import { state, on, mutate, setMode, setBoardTool, selectBoard, learnIds } from '../store.js';
 import { exportText, fileBase } from '../files.js';
 import { h, toast } from '../ui.js';
 import * as M from './model.js';
-import { initBoardEditor, setLayer, fitBoard, drawingLayer } from './editor.js';
+import { initBoardEditor, setLayer, fitBoard, drawingLayer, ROUND } from './editor.js';
 import { initBoard, updateFromSchematic, runBoardCheck, renumberByPlace } from './board.js';
 import { initRoute } from './route/index.js';
 import { trackTool, pairTool, tuneTool, modeOption } from './route/tools.js';
@@ -51,9 +51,14 @@ function netOption() {
 const drawingLayerOption = () => chooseOption('Layer', M.DRAWING_LAYERS, drawingLayer(), (v) => { state.pcb.toolOpts.layer = v; });
 const keepoutLayerOption = (b) => chooseOption('Layer', [['', 'All layers'], ...Array.from({ length: M.bottomLayer(b) + 1 }, (_, i) => [i, M.layerName(i, b)])], '',
   (v) => { if (v === '') delete state.pcb.toolOpts.layer; else state.pcb.toolOpts.layer = +v; });
+const CUTOUTS = [['free', 'Free, corner by corner'], ['round', 'Round'], ['slot', 'Slot'], ['rect', 'Rectangle']];
 const cutoutOptions = () => h('span', { class: 'opts' },
-  chooseOption('Shape', [['free', 'Free'], ['slot', 'Slot']], state.pcb.toolOpts.shape || 'free', (v) => setBoardTool('cutout', { shape: v })),
-  state.pcb.toolOpts.shape === 'slot' ? numberOption('Width', 'width', '1', 'Width of the slot: the diameter of the cutter') : null);
+  chooseOption('Shape', CUTOUTS, state.pcb.toolOpts.shape || 'free', (v) => setBoardTool('cutout', { shape: v })),
+  {
+    round: () => numberOption('Diameter', 'size', String(ROUND), 'Diameter of the hole'),
+    slot: () => numberOption('Width', 'width', String(M.rules().cutter || M.USUAL_RULES.cutter), 'Width of the slot; empty is the milling tool of the design rules'),
+    rect: () => numberOption('Corner radius', 'radius', '0', 'Radius of its corners'),
+  }[state.pcb.toolOpts.shape]?.() || null);
 const textOption = () => h('label', { class: 'opt' }, 'Text', h('input', {
   id: 'board-text', class: 'wide', value: state.pcb.toolOpts.text ?? 'Text', spellcheck: false, oninput: (e) => { state.pcb.toolOpts.text = e.target.value; },
   onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); e.stopPropagation(); },
@@ -92,15 +97,15 @@ const TOOLS = [
     hint: 'Click the corners of a copper zone on the active layer · Enter closes it',
   },
   {
-    id: 'cutout', group: 'shapes', icon: CUTOUT, tip: 'Cut-out or slot', key: 'C', options: withBoard(cutoutOptions),
-    hint: 'Free: click the corners of the hole, Enter closes it · Slot: click both ends',
+    id: 'cutout', group: 'shapes', icon: CUTOUT, tip: 'Hole or cut-out: round, slot, rectangle or free', key: 'C', options: withBoard(cutoutOptions),
+    hint: 'Free: click the corners, Enter closes it · Round: click the centre · Slot: click both ends · Rectangle: click two opposite corners',
   },
   {
     id: 'keepout', group: 'shapes', icon: KEEPOUT, tip: 'Area to keep free', key: 'K', options: withBoard(keepoutLayerOption),
     hint: 'Click the corners of the area · Enter closes it · what is not allowed in it is set on the right',
   },
   {
-    id: 'footprint', group: 'print', icon: 'hole', tip: 'Mounting hole or logo', key: 'H', choose: () => (M.board() ? openFreeChooser() : toast('There is no board yet.')),
+    id: 'footprint', group: 'print', icon: 'hole', tip: 'Mounting hole for a screw, or a logo', key: 'H', choose: () => (M.board() ? openFreeChooser() : toast('There is no board yet.')),
     active: () => state.mode === 'board' && state.pcb.tool === 'footprint', hint: 'Click to put it down, as often as you like · R turns it · X changes side · Esc ends',
   },
   {
@@ -171,7 +176,12 @@ export function initBoardView({ save, open }) {
       { menu: 'file', group: 'export', label: 'KiCad board (.kicad_pcb)', action: exportKicad },
       { menu: 'tools', group: 'Board', label: 'Number parts by their place…', action: renumberByPlace },
     ],
-    commands: [{ id: 'board-sync', title: 'Update the board from the schematic', mode: 'board', run: () => updateFromSchematic() }],
+    commands: [
+      ...[['round', 'Round hole in the board'], ['slot', 'Slot in the board'], ['rect', 'Rectangular cut-out in the board']]
+        .map(([shape, title]) => ({ id: 'cutout-' + shape, title, mode: 'board', run: () => (M.board() ? setBoardTool('cutout', { shape }) : toast('There is no board yet.')) })),
+      { id: 'board-corners', title: 'Round or cut the corners of the board (fillet, chamfer)', mode: 'board', run: () => (M.board()?.outline?.length > 2 ? selectBoard(['outline']) : toast('Draw the outline of the board first.')) },
+      { id: 'board-sync', title: 'Update the board from the schematic', mode: 'board', run: () => updateFromSchematic() },
+    ],
   });
   on('drc', drawSyncButton);
   $('btn-sync').addEventListener('click', () => updateFromSchematic());

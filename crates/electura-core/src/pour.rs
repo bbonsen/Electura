@@ -25,7 +25,9 @@ use crate::clip::{self, filled, grown, to_mm, to_nm, Inside, Piece, Scene, LIMIT
 use crate::geom::{box_gap, clearance, point_shape_distance, points_box, segment_distance, signed_area2, Grid};
 use crate::model::*;
 use crate::netlist::netlist;
+use crate::shape;
 use serde::Serialize;
+use std::borrow::Cow;
 
 /// The copper of one zone.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -379,6 +381,8 @@ struct Ground<'a> {
     plate: Vec<Piece>,
     /// Every line of the outline and the cut-outs.
     rim: Vec<[[f64; 2]; 2]>,
+    /// The cut-outs as points.
+    cuts: Vec<Cow<'a, [[f64; 2]]>>,
 }
 
 fn lines(ring: &[[f64; 2]]) -> impl Iterator<Item = [[f64; 2]; 2]> + '_ {
@@ -416,17 +420,18 @@ impl<'a> Ground<'a> {
             .collect();
         let mut plate = Vec::new();
         let mut rim: Vec<[[f64; 2]; 2]> = Vec::new();
-        if board.outline.len() >= 3 {
+        let (outline, cuts) = (shape::outline(board), shape::cutouts(board));
+        if outline.len() >= 3 {
             let mut scene = Scene::default();
-            filled(&board.outline).iter().for_each(|p| scene.add_piece(0, p));
-            for cut in board.cutouts.iter().filter(|c| c.len() >= 3) {
+            filled(&outline).iter().for_each(|p| scene.add_piece(0, p));
+            for cut in cuts.iter().filter(|c| c.len() >= 3) {
                 filled(cut).iter().for_each(|p| scene.add_piece(1, p));
             }
             plate = scene.combine(|w| w[0] > 0 && w[1] <= 0);
-            rim.extend(lines(&board.outline));
+            rim.extend(lines(&outline));
         }
-        rim.extend(board.cutouts.iter().filter(|c| c.len() >= 3).flat_map(|c| lines(c)));
-        Ground { board, items, asks, pad_of, holes: holes(board, pads), plate, rim }
+        rim.extend(cuts.iter().filter(|c| c.len() >= 3).flat_map(|c| lines(c)));
+        Ground { board, items, asks, pad_of, holes: holes(board, pads), plate, rim, cuts }
     }
 
     fn pour(&self, zone: &Zone, area: &[f64; 4], above: &[(&Zone, &[Piece])]) -> Fill {
@@ -475,7 +480,7 @@ impl<'a> Ground<'a> {
         key.numbers(&[own, width, thermal.gap, thermal.bridge]);
         obstacles.iter().for_each(|o| _ = key.shape(&o.shape).numbers(&[o.gap]));
         key.pieces(&self.plate);
-        self.board.cutouts.iter().for_each(|c| key.ring(c));
+        self.cuts.iter().for_each(|c| key.ring(c));
         key.count(keepouts.len());
         keepouts.iter().for_each(|k| key.ring(&k.outline));
         above.iter().for_each(|&(gap, pieces)| key.numbers(&[gap]).pieces(pieces));
@@ -518,7 +523,7 @@ impl<'a> Ground<'a> {
             }
         }
         if self.plate.is_empty() {
-            for cut in self.board.cutouts.iter().filter(|c| c.len() >= 3) {
+            for cut in self.cuts.iter().filter(|c| c.len() >= 3) {
                 filled(cut).iter().for_each(|p| scene.add_piece(1, p));
             }
         }

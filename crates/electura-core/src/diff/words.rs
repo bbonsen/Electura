@@ -247,6 +247,7 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
             }
         }
         (Kind::Board, "outline") => match size(new) {
+            Some(_) if v(old)["outline"] == v(new)["outline"] => "corners of the outline changed".into(),
             Some(s) => format!("outline {s}"),
             None => "outline removed".into(),
         },
@@ -297,7 +298,8 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
 
 fn size(outline: Option<&Value>) -> Option<String> {
     let pts: Vec<[f64; 2]> = serde_json::from_value(outline?["outline"].clone()).ok()?;
-    let b = crate::geom::points_box(&pts);
+    let shape = serde_json::from_value(outline?["outlineShape"].clone()).unwrap_or_default();
+    let b = crate::geom::points_box(&crate::shape::Ring::new(&pts, &shape).points());
     b[0].is_finite().then(|| format!("{} × {} mm", number(b[2] - b[0]), number(b[3] - b[1])))
 }
 

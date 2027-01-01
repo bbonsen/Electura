@@ -10,7 +10,7 @@ use crate::board::bottom_layer;
 use crate::clip::{area2, filled, grown, to_mm, to_nm, Piece, Point, Scene};
 use crate::board::Shape;
 use crate::geom::{clearance, point_in_polygon, point_segment_distance, points_box, Grid};
-use crate::Board;
+use crate::{shape, Board};
 
 /// The thickness of mask and print.
 const MASK: f64 = 0.02;
@@ -116,8 +116,8 @@ fn without(a: &[Piece], b: &[Piece]) -> Vec<Piece> {
 /// The board from above, less its cut-outs and the holes that `through` picks.
 fn sheet(board: &Board, holes: &[Hole], through: impl Fn(&Hole) -> bool) -> Vec<Piece> {
     let turned = |ring: &[[f64; 2]]| filled(&ring.iter().map(|p| up(*p)).collect::<Vec<_>>());
-    let mut s = scene(rings(&turned(&board.outline)), &[]);
-    board.cutouts.iter().flat_map(|c| turned(c)).for_each(|p| s.add_piece(1, &p));
+    let mut s = scene(rings(&turned(&shape::outline(board))), &[]);
+    shape::cutouts(board).iter().flat_map(|c| turned(c)).for_each(|p| s.add_piece(1, &p));
     holes.iter().filter(|h| through(h)).for_each(|h| s.add(1, &grown(&[up(h.a), up(h.b)], h.d / 2.0)));
     s.combine(|w| w[0] > 0 && w[1] <= 0)
 }
@@ -247,7 +247,7 @@ pub fn plate(board: &Board, holes: &[Hole]) -> Vec<Solid> {
             (alone[i], alone[j]) = (false, false);
         }
     }
-    for ring in std::iter::once(&board.outline).chain(&board.cutouts).filter(|r| r.len() > 2) {
+    for ring in std::iter::once(shape::outline(board)).chain(shape::cutouts(board)).filter(|r| r.len() > 2) {
         for (k, a) in ring.iter().enumerate() {
             let edge = Shape { pts: vec![*a, ring[(k + 1) % ring.len()]], r: 0.0 };
             shapes.iter().zip(&mut alone).filter(|(s, _)| clearance(s, &edge) < APART).for_each(|(_, a)| *a = false);
@@ -255,6 +255,18 @@ pub fn plate(board: &Board, holes: &[Hole]) -> Vec<Solid> {
     }
     let joined: Vec<Hole> = holes.iter().zip(&alone).filter(|x| !x.1).map(|x| x.0.clone()).collect();
     let ring = |r: &Vec<Point>| r.iter().map(|p| to_mm(*p)).collect::<Vec<_>>();
+    // Round corners and arcs become true cylinders again.
+    let over = |a: shape::Arc| shape::Arc { from: up(a.from), to: up(a.to), centre: up(a.centre), angle: -a.angle, ..a };
+    let arcs: Vec<shape::Arc> = std::iter::once(shape::outline_ring(board)).chain(shape::cutout_rings(board)).flat_map(|r| r.arcs()).map(over).collect();
+    let closed = |pts: Vec<[f64; 2]>| {
+        if arcs.is_empty() {
+            return Loop::Points(pts);
+        }
+        match shape::traced(&pts, &arcs) {
+            shape::Traced::Circle { centre, radius } => Loop::Circle { at: centre, r: radius },
+            shape::Traced::Path(path) => Loop::Path(path),
+        }
+    };
     sheet(board, &joined, |_| true)
         .iter()
         .map(|piece| {
@@ -267,8 +279,8 @@ pub fn plate(board: &Board, holes: &[Hole]) -> Vec<Solid> {
                 .filter(|(h, alone)| **alone && inside(up(h.a)))
                 .map(|(h, _)| if h.a == h.b { Loop::Circle { at: up(h.a), r: h.d / 2.0 } } else { Loop::Slot { a: up(h.a), b: up(h.b), r: h.d / 2.0 } })
                 .collect();
-            let holes = cut.drain(..).map(Loop::Points).chain(round).collect();
-            Solid { frame: Frame::level(0.0), profile: Profile { outline: Loop::Points(outline), holes }, length: board.stackup.thickness, material: Material::Mask }
+            let holes = cut.drain(..).map(closed).chain(round).collect();
+            Solid { frame: Frame::level(0.0), profile: Profile { outline: closed(outline), holes }, length: board.stackup.thickness, material: Material::Mask }
         })
         .collect()
 }

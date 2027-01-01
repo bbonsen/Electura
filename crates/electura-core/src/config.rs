@@ -218,10 +218,10 @@ pub fn overview(project: &Project, footprints: Footprints) -> Overview {
     let layouts = layouts(project).into_iter().filter_map(|id| {
         let behind = with_layout(&mut trial, &id, |p| sync(p, footprints)).ok()?;
         let board = layout(project, &id)?;
-        let span = |k: usize| board.outline.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max) - board.outline.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
+        let b = crate::shape::bounds(board);
         Some(LayoutInfo {
             name: layout_name(project, &id),
-            size: (board.outline.len() > 2).then(|| [span(0), span(1)]),
+            size: (board.outline.len() > 2).then(|| [b[2] - b[0], b[3] - b[1]]),
             layers: board.stackup.copper.len(),
             components: board.components.len(),
             used_by: project.configurations.iter().filter(|c| c.layout.as_deref().unwrap_or(FIRST) == id).map(|c| c.id.clone()).collect(),

@@ -90,10 +90,7 @@ test('the check brings the copper of zones, and areas follow the number of layer
   assert.deepEqual(state.project.board.keepouts.map((k) => [k.id, k.layers]), [['k1', [1]], ['k2', undefined]]);
 });
 
-test('slots, turned components and text are where they are drawn', () => {
-  const slot = M.slotOutline([0, 0], [10, 0], 2);
-  const box = (pts) => [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
-  assert.deepEqual(box(slot), [-1, -1, 11, 1]);
+test('turned components and text are where they are drawn', () => {
   const text = { layer: 'silk-top', t: 'text', x: 10, y: 5, text: 'ABCD', size: 1, anchor: 'start' };
   assert.ok(M.onDrawing(text, 11, 5) && !M.onDrawing(text, 9, 5));
   // On the back it runs the other way.

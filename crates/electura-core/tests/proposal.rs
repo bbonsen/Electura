@@ -148,3 +148,21 @@ fn unknown_items_are_refused() {
     p.changes[0].items = vec!["q:1".into()];
     assert!(apply(&before, &p, None, None).unwrap_err().contains("unknown item 'q:1'"));
 }
+
+/// A round corner is a change of the outline like another, also when no corner moved.
+#[test]
+fn a_round_corner_is_a_change_of_the_outline() {
+    let before = start();
+    let mut after = before.clone();
+    let b = after.board.as_mut().unwrap();
+    b.outline = vec![[0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [0.0, 40.0]];
+    b.add_cutout(shape::Drawn::circle([20.0, 20.0], 5.0));
+    let plain = after.clone();
+    after.board.as_mut().unwrap().outline_shape.corners = vec![Corner { at: 1, cut: CornerCut::Fillet(2.0) }];
+    let p = between("Round", "", &plain, after.clone());
+    assert_eq!(ids(&p), ["outline"]);
+    assert_eq!(apply(&plain, &p, None, None).unwrap().project, after);
+    // Another outline takes its round corners along, and a cut-out its curve.
+    let p = between("All", "", &before, after.clone());
+    assert_eq!(apply(&before, &p, None, None).unwrap().project.board.unwrap(), after.board.unwrap());
+}

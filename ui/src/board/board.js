@@ -8,6 +8,8 @@ import * as lib from '../library.js';
 import { toast, fail } from '../ui.js';
 import { showProposal } from '../proposal/index.js';
 import * as M from './model.js';
+import { putRing } from './shape.js';
+import { rectOf, resized } from './shape-panel.js';
 import { fitBoard } from './editor.js';
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -232,14 +234,15 @@ export function renumberByPlace() {
 
 // ---- board set-up ------------------------------------------------------------------------------------
 
-/** Replace the outline by a rectangle of this size, keeping its top-left corner. */
+/** Make the outline a rectangle of this size, keeping its top-left corner; one that is there keeps its round corners. */
 export function setRectOutline(w, h) {
   if (!(w > 0 && h > 0)) return;
   mutate((p) => {
-    const o = p.board.outline || [];
+    const o = p.board.outline || [], was = rectOf(o);
+    if (was) { p.board.outline = resized(o, was, { ...was, w, h }); return; }
     const x = o.length ? Math.min(...o.map((q) => q[0])) : 0;
     const y = o.length ? Math.min(...o.map((q) => q[1])) : 0;
-    p.board.outline = [[x, y], [M.tidy(x + w), y], [M.tidy(x + w), M.tidy(y + h)], [x, M.tidy(y + h)]];
+    putRing(p.board, 'outline', { pts: [[x, y], [M.tidy(x + w), y], [M.tidy(x + w), M.tidy(y + h)], [x, M.tidy(y + h)]] });
   });
 }
 

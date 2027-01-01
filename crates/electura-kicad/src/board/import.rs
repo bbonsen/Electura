@@ -23,10 +23,10 @@ use crate::net_names::local_name;
 use crate::util::{atom, is_hidden, node, norm_deg, string};
 use crate::variants::{configuration, has_configuration, names_in, note, said};
 use electura_core::board::pad_nets;
-use electura_core::geom::point_in_polygon;
 use electura_core::netlist::netlist;
 use electura_core::pour;
-use electura_core::trace::{self, arc_points, chain_tracks, close_loops, Path, Segment};
+use electura_core::shape::{self, close_loops, Arc, Drawn, Piece};
+use electura_core::trace::{arc_points, chain_tracks, Path, Segment};
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{
     Board, BoardComponent, BoardSide, CopperLayer, Drawing, Footprint, FootprintGraphic, Graphic, Keepout, Pad, PadShape, Project, Stackup, Thermal, Via, Zone,
@@ -375,10 +375,10 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
 
     // --- Outline --------------------------------------------------------------------------------
     let edges = Edges::read(&edge_items);
-    if edges.outline.is_empty() {
+    if edges.outline.pts.is_empty() {
         notes.push("The board has no closed outline on the Edge.Cuts layer.".to_string());
     } else if edges.curved {
-        notes.push("Curves on the Edge.Cuts layer were approximated by short straight segments.".to_string());
+        notes.push("Free curves on the Edge.Cuts layer were approximated by short straight segments.".to_string());
     }
     if edges.outside > 0 {
         notes.push(format!("{} closed shapes on the Edge.Cuts layer lie outside the board outline (other boards) and are not part of the board here; the largest shape is the outline.", edges.outside));
@@ -386,10 +386,11 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     if edges.open > 0 {
         notes.push(format!("{} lines on the Edge.Cuts layer do not form a closed shape and are not part of the board here.", edges.open));
     }
-    if edge_items.iter().any(|i| i.tag() != Some("gr_poly")) || edges.curved || edges.outside > 0 {
+    if edge_items.iter().any(|i| i.tag() != Some("gr_poly") || arcs_in(i)) || edges.outside > 0 {
         kept::write(&mut board.foreign, kept::EDGES, &edge_items);
     }
-    (board.outline, board.cutouts) = (edges.outline, edges.cutouts);
+    board.set_outline(edges.outline);
+    edges.cutouts.into_iter().for_each(|c| board.add_cutout(c));
 
     if let Some(list) = simpler.list() {
         notes.push(format!("Texts and lines on the board are shown in a simpler form: {list}. KiCad gets them back as they were unless they are changed here."));
@@ -836,25 +837,89 @@ fn key(p: [f64; 2]) -> (i64, i64) {
 
 /// What the items on `Edge.Cuts` make.
 pub(crate) struct Edges {
-    pub outline: Vec<[f64; 2]>,
-    pub cutouts: Vec<Vec<[f64; 2]>>,
+    pub outline: Drawn,
+    pub cutouts: Vec<Drawn>,
     /// Closed shapes outside the outline.
     pub outside: usize,
     /// Items that do not form a closed shape.
     pub open: usize,
-    /// Some of them are curves.
+    /// Some of them are curves that are not arcs.
     pub curved: bool,
 }
 
 impl Edges {
     pub(crate) fn read(items: &[Sexpr]) -> Edges {
-        let curved = items.iter().any(|i| matches!(i.tag(), Some("gr_arc" | "gr_circle" | "gr_curve" | "gr_bezier")) || i.child("pts").is_some_and(|p| p.child("arc").is_some()));
-        let (mut loops, open) = close_loops(items.iter().filter_map(outline_path).collect());
-        loops.sort_by(|a, b| trace::area(b).abs().total_cmp(&trace::area(a).abs()));
-        let mut loops = loops.into_iter().map(|l| l.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect::<Vec<_>>());
-        let outline = loops.next().unwrap_or_default();
-        let (cutouts, outside): (Vec<_>, Vec<_>) = loops.partition(|l| l.iter().all(|p| point_in_polygon(*p, &outline)));
-        Edges { outline, cutouts, outside: outside.len(), open, curved }
+        let curved = items.iter().any(|i| matches!(i.tag(), Some("gr_curve" | "gr_bezier")));
+        let (loops, open) = close_loops(items.iter().filter_map(edge_pieces).collect());
+        let (outline, mut cutouts, outside) = shape::sorted(loops);
+        let mut outline = outline.unwrap_or_default();
+        for ring in cutouts.iter_mut().chain([&mut outline]) {
+            ring.pts.iter_mut().for_each(|p| *p = p.map(r6));
+        }
+        Edges { outline, cutouts, outside, open, curved }
+    }
+}
+
+fn arcs_in(item: &Sexpr) -> bool {
+    item.child("pts").is_some_and(|p| p.child("arc").is_some())
+}
+
+/// The lines and arcs a drawing on `Edge.Cuts` stands for.
+fn edge_pieces(item: &Sexpr) -> Option<Vec<Piece>> {
+    let point = |tag: &str| xy(item, tag).map(|p| [p.0, p.1]);
+    let arc = |s: [f64; 2], m: [f64; 2], e: [f64; 2]| Arc::through(s, m, e).map_or(Piece::Line([s, e]), Piece::Arc);
+    match item.tag()? {
+        "gr_rect" if item.child_f64("radius").is_some_and(|r| r > 0.0) => {
+            let pts = outline_path(item)?.pts;
+            let mut ring = Drawn { pts, ..Default::default() };
+            ring.edit(&shape::Edit::Fillet { corners: None, radius: item.child_f64("radius"), to: None, step: None }).ok()?;
+            Some(ring.ring().path())
+        }
+        "gr_circle" => {
+            let (c, e) = (point("center")?, point("end")?);
+            let r = (e[0] - c[0]).hypot(e[1] - c[1]);
+            (r > 0.0).then(|| Drawn::circle(c, 2.0 * r).ring().path())
+        }
+        "gr_arc" => match point("mid") {
+            Some(m) => Some(vec![arc(point("start")?, m, point("end")?)]),
+            // KiCad 5: `start` is the centre, `end` the first point, `angle` the sweep, positive toward +y.
+            None => {
+                let (c, from, sweep) = (point("start")?, point("end")?, item.child_f64("angle")?);
+                let (sin, cos) = sweep.to_radians().sin_cos();
+                let (x, y) = (from[0] - c[0], from[1] - c[1]);
+                Some(vec![Piece::new(from, [c[0] + x * cos - y * sin, c[1] + x * sin + y * cos], sweep)])
+            }
+        },
+        "gr_poly" if arcs_in(item) => {
+            let mut out: Vec<Piece> = Vec::new();
+            let line = |out: &mut Vec<Piece>, first: &mut Option<[f64; 2]>, to: [f64; 2]| {
+                let from = out.last().map(Piece::to).or(*first);
+                match from {
+                    Some(from) if from != to => out.push(Piece::Line([from, to])),
+                    Some(_) => {}
+                    None => *first = Some(to),
+                }
+            };
+            let mut first = None;
+            for p in item.child("pts")?.args() {
+                match p.tag() {
+                    Some("xy") => line(&mut out, &mut first, [p.arg_f64(0)?, p.arg_f64(1)?]),
+                    Some("arc") => {
+                        let (s, m, e) = (xy(p, "start")?, xy(p, "mid")?, xy(p, "end")?);
+                        line(&mut out, &mut first, [s.0, s.1]);
+                        out.push(arc([s.0, s.1], [m.0, m.1], [e.0, e.1]));
+                    }
+                    _ => {}
+                }
+            }
+            let start = out.first()?.from();
+            line(&mut out, &mut first, start);
+            Some(out)
+        }
+        _ => {
+            let path = outline_path(item)?;
+            Some(Piece::lines(&path.pts, path.closed))
+        }
     }
 }
 

@@ -80,7 +80,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Routing that pushes other tracks aside; differential pairs; length matching | ✓ | `A2` |
 | Copper zones poured around other nets, with thermal reliefs and priorities | ✓ | `A1` |
 | Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ✓ | `A1` |
-| Fillets and chamfers on the corners of the outline and of cut-outs, arcs in both, and round cut-outs | ○ | `A5` |
+| Fillets and chamfers on the corners of the outline and of cut-outs, arcs in both, and round cut-outs | ✓ | `A5` |
 | Text and drawings on the silkscreen (text is upright; it cannot be turned yet) | ◐ | `A1` |
 | 3D view of the board with its components, as simple bodies the size of each package | ✓ | `A3` |
 | Components that are in each other's way in height, also through the board | ✓ | `A3` |
@@ -316,6 +316,8 @@ here gives them their function.
 | Field | Meaning | Package |
 |---|---|---|
 | `Board.cutouts: [polygon]` | holes in the board outline | `A1` |
+| `Board.outlineShape`, `Board.cutoutShapes: [shape]`; a shape is `{corners: [{at, fillet}, {at, chamfer}], arcs: [{at, angle}]}` | rounded and cut corners and curved sides of the outline and of the cut-outs, by the place of the corner or side in the list of points. `outline` and `cutouts` keep the sharp corners | `A5` |
+| `DesignRules.cutter` | diameter of the smallest tool that mills cut-outs | `A5` |
 | `Board.keepouts: [{id, layers, outline, tracks, vias, copper, components}]` | areas and what is not allowed in them | `A1` |
 | `Board.drawings: [{id, layer, width?, …shape}]` | text and lines on the silkscreen and other layers | `A1` |
 | `BoardComponent.free: true` | not from the schematic (mounting hole, logo); `board.sync` keeps it | `A1` |
@@ -448,7 +450,7 @@ the network come in pairs: one makes the request (`parts.search`), one reads the
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -543,6 +545,22 @@ depend on the order of the items. `pour` remembers the zones it poured last by t
 edit pours only the zones it reaches, and undo pours nothing. The rules follow KiCad's, and
 `electura-footprints/tests/kicad_zones.rs` compares the copper and the findings with KiCad's own.
 
+**The shape of the board** (`electura-core/src/shape.rs`, `ui/src/board/shape.js`, `A5`). The outline and the
+cut-outs keep their sharp corners; beside them stands which corners are round or cut off and which sides are
+arcs. So a radius stays when a corner moves, and one that does not fit is limited for as long as it does not.
+Where the line runs is worked out in this one place: as lines and arcs (`Ring::path`) for what can hold an
+arc — Gerber, STEP, KiCad, Eagle and Altium — and as points that are never more than 0.002 mm beside it
+(`shape::outline`, `shape::cutouts`) for everything else. Nothing but `shape.rs` and the importers reads
+`Board.outline` as the edge of the board.
+
+* *From a file*, an arc that runs smoothly into the straight lines beside it becomes a round corner, any other
+  arc a side; both can be changed. A polygon that an earlier version made of an arc is still known as that arc,
+  so that the lines of the KiCad file go back untouched.
+* *Cut-outs* are milled: a corner that turns tighter than the tool (`DesignRules.cutter`, 1 mm unless the
+  presets of a manufacturer say otherwise) is a finding, with the radius that it needs.
+* *The interface* asks the core for every change (`shape.edit`) and for the handles' places (`shape.read`).
+  `electura-fab/tests/kicad.rs` compares the plotted edge with KiCad's own plot.
+
 **Renumbering on the board** (`electura-core/src/renumber.rs`, `A1`). Numbers the parts by their place
 and gives a proposal, which changes the schematic and the board together. A component that is only on
 the board keeps its name.
@@ -636,7 +654,7 @@ the file has, and counts and lengths have limits; the tests cut files off and ch
 
 **3D view** (`electura-core/src/solid.rs`, `ui/src/features/view3d`, `A3`). One shape does for
 everything: a flat outline with holes, drawn out along an axis. The same shapes become triangles to look
-at, are compared for collisions, and are written to STEP as exact solids with round holes.
+at, are compared for collisions, and are written to STEP as exact solids with round holes and round corners.
 
 * *The board* comes from the plot that the fabrication files are written from, so the view shows what
   will be made. Each side is cut into areas that do not overlap (mask on laminate, mask on copper, bare

@@ -27,11 +27,10 @@ use crate::{fans, report, Analyser, Drop, Finding, Heat, Options, Stage as NetSt
 use air::Air;
 use electura_core::board::{copper_items, placed_pads, PlacedPad, Shape};
 use electura_core::clip::{filled, to_nm, Inside, Piece, Scene};
-use electura_core::geom::points_box;
 use electura_core::job::{Budget, Job, Progress};
 use electura_core::netlist::{natural_cmp, netlist, Netlist};
 use electura_core::pour::pour;
-use electura_core::{Board, PadKind, Project};
+use electura_core::{shape, Board, PadKind, Project};
 use grid::{Fine, Grid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -600,11 +599,11 @@ impl HeatAnalyser {
             return Err("Nothing on this board gives heat yet: say what a part dissipates, or give a net a source and a load under Voltage drop.".into());
         }
         let mut scene = Scene::default();
-        filled(&board.outline).iter().for_each(|p| scene.add_piece(0, p));
-        board.cutouts.iter().flat_map(|c| filled(c)).for_each(|p| scene.add_piece(1, &p));
+        filled(&shape::outline(board)).iter().for_each(|p| scene.add_piece(0, p));
+        shape::cutouts(board).iter().flat_map(|c| filled(c)).for_each(|p| scene.add_piece(1, &p));
         let outline = scene.combine(|w| w[0] > 0 && w[1] <= 0);
         let area = outline.iter().map(Piece::area2).sum::<i128>() as f64 / 2e12;
-        let b = points_box(&board.outline);
+        let b = shape::bounds(board);
         if area < 1.0 {
             return Err("The outline of the board encloses nothing.".into());
         }
@@ -657,7 +656,7 @@ impl HeatAnalyser {
     fn blocks(&self, copper: Vec<Vec<Piece>>) -> Blocks {
         let board = self.board();
         let o = &self.options;
-        let bounds = points_box(&board.outline);
+        let bounds = shape::bounds(board);
         let fine = self.fine();
 
         // A node at every copper layer. In the laminate between, the first is as far from the copper as the

@@ -10,6 +10,7 @@ import { runJob } from '../../jobs.js';
 import { showProposal } from '../../proposal/index.js';
 import { requestBoardDraw } from '../../board/editor.js';
 import * as M from '../../board/model.js';
+import { outlineOf } from '../../board/shape.js';
 
 style(new URL('./place.css', import.meta.url));
 
@@ -29,8 +30,8 @@ const movable = () => (M.board()?.components || []).filter((c) => !c.locked && !
 
 /** Whether a component waits beside the board. */
 export function beside(c) {
-  const [x1, y1, x2, y2] = M.componentBox(c);
-  return ![[x1, y1], [x2, y1], [x2, y2], [x1, y2], [(x1 + x2) / 2, (y1 + y2) / 2]].some(([x, y]) => M.pointInPolygon(x, y, M.board().outline));
+  const [x1, y1, x2, y2] = M.componentBox(c), outline = outlineOf(M.board());
+  return ![[x1, y1], [x2, y1], [x2, y2], [x1, y2], [(x1 + x2) / 2, (y1 + y2) / 2]].some(([x, y]) => M.pointInPolygon(x, y, outline));
 }
 
 /** What can be placed: [{ id, label, refs, fresh }]. */

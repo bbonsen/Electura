@@ -706,13 +706,14 @@ fn about_places(project: &Project, netlist: &Netlist) -> BTreeSet<Fault> {
 /// Components that lie beside the board as a whole.
 fn waiting(project: &Project) -> Vec<String> {
     let b = board(project);
-    if b.outline.len() < 3 {
+    let outline = crate::shape::outline(b);
+    if outline.len() < 3 {
         return Vec::new();
     }
     let beside = |c: &&BoardComponent| {
         let Some([x1, y1, x2, y2]) = project.footprints.get(&c.footprint).and_then(|fp| component_box(c, fp)) else { return false };
         let points = [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [(x1 + x2) / 2.0, (y1 + y2) / 2.0]];
-        !points.iter().any(|p| point_in_polygon(*p, &b.outline))
+        !points.iter().any(|p| point_in_polygon(*p, &outline))
     };
     let mut out: Vec<String> = b.components.iter().filter(beside).map(|c| c.reference.clone()).collect();
     out.sort_by(|a, b| natural_cmp(a, b));

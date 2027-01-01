@@ -28,6 +28,7 @@ pub mod proposal;
 pub mod renumber;
 pub mod safety;
 pub mod sexpr;
+pub mod shape;
 pub mod solid;
 pub mod trace;
 

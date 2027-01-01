@@ -10,7 +10,7 @@ use electura_core::geom::{clearance, convex_pieces, point_in_polygon, point_shap
 use electura_core::lengths::pair_gap;
 use electura_core::netlist::Netlist;
 use electura_core::pour::hole_clearance;
-use electura_core::{Board, PadKind, Project, Track, Via};
+use electura_core::{shape, Board, PadKind, Project, Track, Via};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -55,7 +55,8 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
     let pads = placed_pads(project, netlist);
 
     let mut area = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    let points = board.outline.iter().copied().chain(pads.iter().map(|p| [p.x, p.y])).chain(board.tracks.iter().flat_map(|t| t.pts.iter().copied())).chain(board.vias.iter().map(|v| [v.x, v.y]));
+    let outline = shape::outline(board);
+    let points = outline.iter().copied().chain(pads.iter().map(|p| [p.x, p.y])).chain(board.tracks.iter().flat_map(|t| t.pts.iter().copied())).chain(board.vias.iter().map(|v| [v.x, v.y]));
     for p in points.filter(|p| p.iter().all(|v| v.is_finite())) {
         area = join(area, [p[0], p[1], p[0], p[1]]);
     }
@@ -82,17 +83,17 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
         }
     }
     let ring = |pts: &[P]| (0..pts.len()).map(|i| Figure::Line(pts[i], pts[(i + 1) % pts.len()])).collect::<Vec<_>>();
-    if board.outline.len() >= 3 {
-        w.outline = board.outline.clone();
-        for side in ring(&board.outline) {
+    if outline.len() >= 3 {
+        for side in ring(&outline) {
             w.add(still(0, 0, bottom, 0.0, What::Edge(side)));
         }
+        w.outline = outline.into_owned();
     }
-    for cut in board.cutouts.iter().filter(|c| c.len() >= 3) {
-        w.cutouts.push(cut.clone());
-        for side in ring(cut) {
+    for cut in shape::cutouts(board).into_iter().filter(|c| c.len() >= 3) {
+        for side in ring(&cut) {
             w.add(still(0, 0, bottom, 0.0, What::Cutout(side)));
         }
+        w.cutouts.push(cut.into_owned());
     }
     for (number, k) in board.keepouts.iter().enumerate() {
         w.keepouts.push(k.id.clone());

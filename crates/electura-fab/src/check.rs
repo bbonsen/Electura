@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 
 use electura_core::board::{bottom_layer, copper_items, placed_pads, BoardIssue, CopperItem, Shape};
-use electura_core::geom::{margin_inside, overlaps_polygon, points_box};
+use electura_core::geom::{margin_inside, overlaps_polygon};
 use electura_core::netlist::{natural_cmp, Netlist, Severity};
 use electura_core::pour::{Area, PouredZone};
-use electura_core::{drc, erc, Board, PadKind, Project};
+use electura_core::{drc, erc, shape, Board, PadKind, Project};
 use serde::Serialize;
 
 use crate::plot::Plot;
@@ -83,6 +83,7 @@ fn covers(area: &Area, shape: &Shape) -> bool {
 /// Zones whose copper touches other nets or leaves the board. This looks at the copper itself, not
 /// at how it was made: a second opinion on what is about to be ordered.
 fn zones(board: &Board, items: &[CopperItem], holes: &Plot, pours: &[PouredZone], edge: f64, out: &mut Report) {
+    let (outline, cutouts) = (shape::outline(board), shape::cutouts(board));
     for zone in pours {
         let layer = board.stackup.copper.get(zone.layer).map_or("?", |l| l.name.as_str());
         let hit = |shape: &Shape| zone.areas.iter().any(|a| covers(a, shape));
@@ -118,8 +119,8 @@ fn zones(board: &Board, items: &[CopperItem], holes: &Plot, pours: &[PouredZone]
             (0..n).map(|i| Shape::capsule(a.outline[i], a.outline[(i + 1) % n], 0.0)).collect::<Vec<_>>()
         };
         let close = |s: &Shape| {
-            board.outline.len() >= 3 && margin_inside(s, &board.outline) < edge - 1e-6
-                || board.cutouts.iter().any(|c| overlaps_polygon(&Shape { pts: s.pts.clone(), r: edge }, c))
+            outline.len() >= 3 && margin_inside(s, &outline) < edge - 1e-6
+                || cutouts.iter().any(|c| overlaps_polygon(&Shape { pts: s.pts.clone(), r: edge }, c))
         };
         if let Some(s) = zone.areas.iter().flat_map(side).find(close) {
             let message = format!("The zone on {} ({layer}) comes closer than {edge:.2} mm to the board edge; its copper would be cut open there. Set the distance to the board edge in the rules of the board to that.", zone.net);
@@ -137,7 +138,7 @@ fn limits(project: &Project, netlist: &Netlist, preset: &Preset, service: &Servi
         let message = format!("The board has {}; \"{}\" of {house} does not make that. Choose another service.", count(layers, "copper layer", "copper layers"), service.name);
         out.add(Severity::Error, "house-layers", message, None, vec![]);
     }
-    let b = points_box(&board.outline);
+    let b = shape::bounds(board);
     if b[0].is_finite() {
         let (w, h) = (b[2] - b[0], b[3] - b[1]);
         let (short, long) = (w.min(h), w.max(h));
@@ -200,6 +201,13 @@ fn limits(project: &Project, netlist: &Netlist, preset: &Preset, service: &Servi
     unplated.report(out, ["unplated hole", "unplated holes"], l.unplated_drill, house);
     bare_slots.report(out, ["unplated slot", "unplated slots"], l.unplated_slot, house);
     pad_rings.report(out, ["copper ring of a pad", "copper rings of pads"], pad_ring, house);
+
+    // The check of the board looks at the tool its own rules have.
+    if let Some(tool) = l.unplated_slot.filter(|t| *t > board.rules.cutter.unwrap_or(shape::CUTTER) + 1e-6) {
+        for i in drc::cutout_corners(board, tool) {
+            out.add(Severity::Warning, "house-limit", format!("{house}: {}", i.message), i.x.zip(i.y).map(|(x, y)| [x, y]), vec![]);
+        }
+    }
 
     // Distances need the whole check once more, but only where the board's own rules ask for less
     // than the house does.

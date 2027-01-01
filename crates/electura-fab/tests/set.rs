@@ -246,6 +246,30 @@ fn rules_of_a_service_go_into_the_board() {
     assert_eq!((rules.clearance, rules.min_track_width, rules.min_drill), (0.1, 0.1, 0.15));
     assert!(changes.iter().any(|c| c.contains("Clearance") && c.contains("0.05")), "{changes:?}");
     assert!(apply_rules(&mut project, service).unwrap().is_empty(), "a second time there is nothing left to change");
+    // The tool for cut-outs comes with them.
+    assert_eq!(rules_cutter(&project), None, "1 mm is what holds already");
+    let changes = apply_rules(&mut project, find("pcbway", 2).unwrap().1).unwrap();
+    assert!(changes.iter().any(|c| c == "Milling tool for cut-outs: 1 → 0.8 mm"), "{changes:?}");
+    assert_eq!(rules_cutter(&project), Some(0.8));
+}
+
+fn rules_cutter(p: &Project) -> Option<f64> {
+    p.board.as_ref().unwrap().rules.cutter
+}
+
+/// A cut-out that suits a fine tool, at a service that mills with a larger one.
+#[test]
+fn corners_too_sharp_for_the_tool_of_the_service_are_found() {
+    use electura_core::shape::{Drawn, Edit};
+    let mut project = routed_example();
+    let b = project.board.as_mut().unwrap();
+    b.rules.cutter = Some(0.5);
+    let o = electura_core::shape::bounds(b);
+    let mut ring = Drawn { pts: vec![[o[0] + 1.0, o[1] + 1.0], [o[0] + 4.0, o[1] + 1.0], [o[0] + 4.0, o[1] + 4.0], [o[0] + 1.0, o[1] + 4.0]], ..Default::default() };
+    ring.edit(&Edit::Fillet { corners: None, radius: Some(0.25), to: None, step: None }).unwrap();
+    b.add_cutout(ring);
+    let found = |name: &str, p: &Project| set(p, name).report.issues.iter().any(|i| i.code == "house-limit" && i.message.contains("milling tool"));
+    assert!(found("pcbway", &project) && !found("eurocircuits", &project));
 }
 
 #[test]
