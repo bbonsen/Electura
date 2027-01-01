@@ -10,6 +10,7 @@ use crate::board::free_reference;
 use crate::model::*;
 use crate::netlist::{analyze, Analysis};
 use crate::safety::{Safety, SafetyGoal, SafetyMechanism};
+use crate::simulation::Simulation;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -102,6 +103,10 @@ fn ids(p: &Project) -> HashMap<String, String> {
     if let Some(s) = &p.safety {
         out.extend(s.goals.iter().map(|x| (x.id.clone(), text(x))));
         out.extend(s.mechanisms.iter().map(|x| (x.id.clone(), text(x))));
+    }
+    if let Some(s) = &p.simulation {
+        out.extend(s.sources.iter().map(|x| (x.id.clone(), text(x))));
+        out.extend(s.probes.iter().map(|x| (x.id.clone(), text(x))));
     }
     out
 }
@@ -234,6 +239,9 @@ pub fn separate(base: &Project, mine: &Project, theirs: &mut Project) {
     if let Some(s) = &mut theirs.safety {
         separate_safety(s, &renamed);
     }
+    if let Some(s) = &mut theirs.simulation {
+        separate_simulation(s, &renamed);
+    }
     let layouts = |p: &Project| -> BTreeMap<String, HashMap<String, String>> {
         p.board.iter().map(|b| (String::new(), board_ids(b))).chain(p.layouts.iter().map(|l| (l.id.clone(), board_ids(&l.board)))).collect()
     };
@@ -261,6 +269,32 @@ fn separate_safety(s: &mut Safety, renamed: &HashMap<String, String>) {
             e.reported_by.iter_mut().for_each(|m| swap(m, renamed));
         }
         mode.effects = std::mem::take(&mut mode.effects).into_iter().map(|(mut g, e)| { swap(&mut g, renamed); (g, e) }).collect();
+    }
+}
+
+fn separate_simulation(s: &mut Simulation, renamed: &HashMap<String, String>) {
+    // `<path>|<part>|<pin>`: the pin has its number from the symbol and keeps it.
+    let pin = |at: &mut String| {
+        if let Some((part, number)) = at.rsplit_once('|') {
+            *at = format!("{}|{number}", swap_source(part, renamed));
+        }
+    };
+    for x in &mut s.sources {
+        swap(&mut x.id, renamed);
+        pin(&mut x.at);
+        x.to.iter_mut().for_each(pin);
+    }
+    for x in &mut s.probes {
+        swap(&mut x.id, renamed);
+        pin(&mut x.at);
+        x.to.iter_mut().for_each(pin);
+    }
+    if let Some(f) = &mut s.run.frequency {
+        swap(&mut f.input, renamed);
+    }
+    if let Some(w) = &mut s.run.sweep {
+        w.what = swap_source(&w.what, renamed);
+        swap(&mut w.what, renamed);
     }
 }
 

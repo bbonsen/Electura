@@ -457,8 +457,8 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
   formulas within 1 %; a set of circuits agrees with ngspice within 1 %; the 555 example blinks at the
   frequency its note states; a part without a model and a circuit without ground give a finding that says
   what to do.
-* **Decide first** a solver of our own, or ngspice built in. Proposed: our own, as it has to run in the
-  browser build and in the same core, with ngspice as the judge in the tests.
+* **Decided** a solver of our own and not ngspice built in, as it has to run in the browser build and in the
+  same core. ngspice is the judge in the tests.
 
 ### H1 · Help — size M
 
@@ -608,7 +608,6 @@ Tests show that the parts work; this shows that a person can make a board with t
 | Which safety standard comes first, ISO 26262 or IEC 61508, and whether others follow, such as ISO 13849 for machines | `S3` |
 | Which board the hands-on round makes, and whether it is ordered | `T1` |
 | Signing accounts for macOS and Windows | `R1` |
-| Circuit simulation: a solver of our own (proposed), or ngspice built in | `S4` |
 | Whether the terms of the ODB++ specification allow it in an open-source program | `F2` |
 | Which language comes first besides English, and who reads it over | `I1` |
 | How plugins run: WebAssembly (proposed, as it keeps them apart from the app and works in the browser), or programs of their own | `X1` |
@@ -643,5 +642,6 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `G2` Altium | done, on `main`: import and export, with entries in the File menu; nine public designs come in with the nets Altium stored on their boards and the pads KiCad's import finds, and the libraries with the pins and pads Altium itself lists. Open: someone with Altium to open an exported file, which nobody has done; not used in the desktop app | `claude/g2-altium-d38dd8` |
 | `H1` Help | done, on `main`: 20 pages in `docs/help/`, shown in the app and on GitHub; a test fails when a menu entry, tool, panel, dialog, command or finding has no page. Written from the browser build; the Help menu in the menu bar of a Mac and the window *Versions and GitHub* (desktop app only) not yet tried by hand | `claude/h1-help-665af4` |
 | `A5` Board shape | done, on `main`; used by hand in the browser build; the desktop app, and Eagle and Altium themselves, still to try | `claude/a5-board-shape-914324` |
+| `S4` Circuit simulation | done; within 0.84 % of ngspice on its test circuits; models of makers were tried with files made for the tests only, as no maker's file may be in the repository; not yet used in the desktop app | `claude/s4-simulation-dc9ee7` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
 | all others | open | – |

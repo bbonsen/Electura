@@ -609,3 +609,50 @@ fn at_random_4() { all_of_one_side_is_that_side(4444) }
 fn at_random_5() { all_of_one_side_is_that_side(55555) }
 #[test]
 fn at_random_6() { all_of_one_side_is_that_side(666666) }
+
+/// The example with a source on R1, a probe on U1 and a model.
+fn with_simulation() -> Project {
+    use electura_core::simulation::*;
+    let mut p = example();
+    p.simulation = Some(Simulation {
+        sources: vec![SimSource { id: "sim1".into(), name: "V1".into(), at: "/|p2|1".into(), wave: SimWave::Steady { value: 5.0 }, ..Default::default() }],
+        probes: vec![SimProbe { id: "sim2".into(), at: "/|p1|3".into(), ..Default::default() }],
+        models: BTreeMap::from([("X".to_string(), SimModel { file: "x.lib".into(), text: ".model X NPN".into() })]),
+        run: SimRun { time: Some(SimTime { length: 1.0, ..Default::default() }), ..Default::default() },
+    });
+    p
+}
+
+#[test]
+fn the_simulation_is_compared_and_merged() {
+    use electura_core::simulation::*;
+    let base = with_simulation();
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    let sim = |p: &mut Project| p.simulation.take().unwrap();
+    let mut s = sim(&mut mine);
+    s.sources[0].wave = SimWave::Steady { value: 9.0 };
+    s.run.temperature = Some(60.0);
+    mine.simulation = Some(s);
+    // Theirs has a new resistor with a source on it; mine has another new part with the same id.
+    add_resistor(&mut mine, 60, "R9", "1k", 0.0);
+    add_resistor(&mut theirs, 60, "R9", "9k1", 200.0);
+    let mut s = sim(&mut theirs);
+    s.sources.push(SimSource { id: "sim3".into(), name: "V2".into(), at: "/|p60|1".into(), to: Some("/|p60|2".into()), ..Default::default() });
+    s.models.clear();
+    theirs.simulation = Some(s);
+
+    let words = format!("{:?}", compare(base.clone(), mine.clone()).changes);
+    assert!(words.contains("source V1 changed") && words.contains("temperature 60"), "{words}");
+    let m = merged(&base, &mine, &theirs, &[]);
+    assert_eq!(m.open, 0, "{:#?}", texts(&m.changes));
+    let mut p = m.project;
+    let id = part(&mut p, "R5").id.clone();
+    let s = p.simulation.unwrap();
+    assert_eq!(s.sources[0].wave, SimWave::Steady { value: 9.0 });
+    assert_eq!((s.sources[1].at.clone(), s.sources[1].to.clone()), (format!("/|{id}|1"), Some(format!("/|{id}|2"))), "the source goes with its part");
+    assert!(s.models.is_empty() && s.run.temperature == Some(60.0) && s.probes.len() == 1);
+
+    // One copy has a simulation and the other none.
+    let m = merged(&example(), &base, &example(), &[]);
+    assert_eq!(m.project, base);
+}

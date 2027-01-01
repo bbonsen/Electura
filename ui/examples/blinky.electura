@@ -1057,6 +1057,49 @@
       ]
     }
   ],
+  "simulation": {
+    "probes": [
+      {
+        "at": "/|p1|3",
+        "id": "sim2",
+        "offset": [
+          20.0,
+          0.0
+        ]
+      },
+      {
+        "at": "/|p4|1",
+        "id": "sim3",
+        "offset": [
+          0.0,
+          -10.0
+        ]
+      }
+    ],
+    "run": {
+      "kind": "time",
+      "time": {
+        "fromOff": true,
+        "length": 5.0
+      }
+    },
+    "sources": [
+      {
+        "at": "/|p6|1",
+        "id": "sim1",
+        "name": "V1",
+        "offset": [
+          10.0,
+          0.0
+        ],
+        "to": "/|p6|2",
+        "wave": {
+          "kind": "steady",
+          "value": 5.0
+        }
+      }
+    ]
+  },
   "symbols": {
     "builtin:+5V": {
       "category": "Power symbols",

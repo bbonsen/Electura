@@ -131,6 +131,16 @@ field. `Ctrl+Shift+P` finds every command by its name.
 | `A` | Arc |
 | `T` | Text |
 
+### In the graph of a simulation
+
+| Key | Does |
+|---|---|
+| `←` `→` | Move cursor A; with Shift further |
+| `Alt+←` `Alt+→` | Move cursor B |
+| `+` `=` `-` | Zoom in or out |
+| `0` | Show all of it |
+| `Esc` | Take the cursors away |
+
 ### While routing
 
 | Key | Does |

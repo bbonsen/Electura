@@ -40,6 +40,8 @@ pub enum Kind {
     Mechanism,
     /// The entry of a component in the FMEDA.
     Failure,
+    /// Sources, probes, models and settings of the simulation.
+    Simulation,
     Symbol,
     Footprint,
 }
@@ -67,6 +69,7 @@ impl Kind {
             Kind::Safety | Kind::Failure => "safety",
             Kind::Goal => "goals",
             Kind::Mechanism => "mechanisms",
+            Kind::Simulation => "simulation",
             Kind::Symbol => "symbols",
             Kind::Footprint => "footprints",
         }
@@ -165,7 +168,7 @@ fn facet_of(kind: Kind, field: &str) -> &str {
 
 /// Fields that are a map: every entry is a facet of its own.
 fn is_map(kind: Kind, field: &str) -> bool {
-    matches!((kind, field), (Kind::Part, "props") | (Kind::Configuration, "fitted") | (Kind::Project, "meta") | (Kind::Safety, "mission"))
+    matches!((kind, field), (Kind::Part, "props") | (Kind::Configuration, "fitted") | (Kind::Project, "meta") | (Kind::Safety, "mission") | (Kind::Simulation, "models" | "run"))
 }
 
 fn object(v: Value) -> Map<String, Value> {
@@ -216,6 +219,10 @@ fn take_apart(kind: Kind, item: Map<String, Value>, skip: &[&str]) -> Facets {
                 out.push(("modes".into(), modes.iter().map(|m| json!({ "name": m["name"], "share": m["share"] })).collect()));
             }
             (Kind::Board, "omitted") => out.extend(value.as_array().into_iter().flatten().filter_map(|s| Some((format!("omitted.{}", s.as_str()?), json!(true))))),
+            (Kind::Simulation, "sources" | "probes") if unique(value.as_array().into_iter().flatten().filter_map(|x| x["id"].as_str())) => {
+                out.extend(value.as_array().into_iter().flatten().map(|x| (format!("{field}.{}", x["id"].as_str().unwrap_or("")), x.clone())));
+            }
+            (Kind::Simulation, _) => out.push((field, value)),
             (Kind::Board, "rules") => rules_apart(object(value), &mut out),
             _ => {
                 let facet = facet_of(kind, &field);
@@ -280,7 +287,8 @@ fn put_together(kind: Kind, facets: &Facets) -> Map<String, Value> {
                     effects.entry(mode.into()).or_default().insert(goal.into(), value.clone());
                 }
             }
-            (Kind::Block, "pins") | (Kind::Failure, "modes") => drop(out.insert(head.into(), value.clone())),
+            (Kind::Simulation, "sources" | "probes") if !rest.is_empty() => push(&mut out, head, value.clone()),
+            (Kind::Simulation, _) | (Kind::Block, "pins") | (Kind::Failure, "modes") => drop(out.insert(head.into(), value.clone())),
             (Kind::Board, "omitted") => push(&mut out, "omitted", json!(rest)),
             (Kind::Board, "rule") => drop(rules.insert(rest.into(), value.clone())),
             (Kind::Board, "pair") => push(&mut rules, "pairs", value.clone()),
@@ -388,6 +396,9 @@ impl Flat {
                 f.put(Key::new(Kind::Failure, "", source), take_apart(Kind::Failure, json_of(entry), &[]));
             }
         }
+        if let Some(s) = &p.simulation {
+            f.put(Key::new(Kind::Simulation, "", ""), take_apart(Kind::Simulation, json_of(s), &[]));
+        }
         for (id, s) in &p.symbols {
             f.put(Key::new(Kind::Symbol, "", id), Facets(vec![("drawing".into(), Value::Object(json_of(s)))]));
         }
@@ -453,6 +464,9 @@ impl Flat {
                 s.parts.insert(key.id.clone(), serde_json::from_value(Value::Object(put_together(Kind::Failure, facets))).map_err(|e| format!("{}: {e}", key.name()))?);
             }
             p.safety = Some(s);
+        }
+        if let Some(facets) = self.get(&Key::new(Kind::Simulation, "", "")) {
+            p.simulation = Some(serde_json::from_value(Value::Object(put_together(Kind::Simulation, facets))).map_err(|e| format!("simulation: {e}"))?);
         }
         for key in &self.order {
             let Some(facets) = self.get(key) else { continue };

@@ -215,3 +215,22 @@ test('overlays: drawn in their editor, can be hidden, a broken one only once', (
   shell.drawOverlays('schematic', ctx, {});
   assert.equal(drawn.at(-1), 'sheet');
 });
+
+test('with the select tool an overlay has the pointer from its mark until the button goes up', () => {
+  const got = [];
+  let mark = true;
+  shell.register({ id: 'marks', overlays: [{ id: 'marks', mode: 'board', draw() {}, pointer: (kind) => { got.push(kind); return mark; }, press: (e) => e.key === 'Delete' }] });
+  setMode('board');
+  setBoardTool('select');
+  assert.equal(shell.toolPointer('move', {}), false);
+  assert.deepEqual([shell.toolPointer('down', {}), shell.toolPointer('move', {}), shell.toolPointer('up', {}), shell.toolPointer('move', {})], [true, true, true, false]);
+  assert.deepEqual(got.splice(0), ['down', 'move', 'up']);
+  mark = false;
+  assert.equal(shell.toolPointer('down', {}), false);
+  assert.equal(shell.toolPointer('up', {}), false);
+  assert.deepEqual(got.splice(0), ['down']);
+  assert.deepEqual([shell.toolPress({ key: 'Delete' }), shell.toolPress({ key: 'x' })], [true, false]);
+  setBoardTool('route');
+  assert.deepEqual([shell.toolPointer('down', {}), shell.toolPress({ key: 'Delete' }), got.length], [false, false, 0]);
+  setBoardTool('select');
+});

@@ -4,7 +4,7 @@ members = ["crates/*"]
 # The desktop app needs platform WebView libraries; build it explicitly (`npm run dev`).
 default-members = ["crates/electura-core", "crates/electura-library", "crates/electura-kicad", "crates/electura-easyeda", "crates/electura-eagle", "crates/electura-altium",
     "crates/electura-footprints", "crates/electura-fab", "crates/electura-place", "crates/electura-autoroute", "crates/electura-route",
-    "crates/electura-sim", "crates/electura-fmeda", "crates/electura-plot", "crates/electura-parts", "crates/electura-api", "crates/electura-cli",
+    "crates/electura-sim", "crates/electura-spice", "crates/electura-fmeda", "crates/electura-plot", "crates/electura-parts", "crates/electura-api", "crates/electura-cli",
     "crates/electura-mcp"]
 
 [workspace.package]
@@ -25,6 +25,7 @@ electura-footprints = { path = "crates/electura-footprints" }
 electura-fab = { path = "crates/electura-fab" }
 electura-place = { path = "crates/electura-place" }
 electura-sim = { path = "crates/electura-sim" }
+electura-spice = { path = "crates/electura-spice" }
 electura-fmeda = { path = "crates/electura-fmeda" }
 electura-autoroute = { path = "crates/electura-autoroute" }
 electura-route = { path = "crates/electura-route" }
@@ -41,4 +42,6 @@ opt-level = 3
 
 # Solving equations takes minutes in the tests without it.
 [profile.dev.package.electura-sim]
+opt-level = 2
+[profile.dev.package.electura-spice]
 opt-level = 2

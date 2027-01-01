@@ -123,18 +123,29 @@ export function toolKey(key) {
   return !!tool;
 }
 
+/** The overlay whose mark is being held with the select tool. */
+let held = null;
+const seen = (mode) => entries('overlays', mode).filter((o) => !broken.has(o) && (!o.when || o.when()) && !state.pcb.hidden.has('overlay:' + o.id));
+
 /**
  * Hand a pointer or key event of the drawing to the active tool, if it wants it: tools of features
  * have `pointer(kind, at)` with kind 'down', 'move' or 'up', and `press(event)` for keys, which
- * returns true when it used the key.
+ * returns true when it used the key. With the select tool, overlays are asked the same: one that
+ * returns true for 'down' has the pointer until 'up', as its mark lies over the drawing.
  */
 export function toolPointer(kind, at) {
   const tool = activeTool();
-  if (!tool?.pointer) return false;
-  tool.pointer(kind, at);
-  return true;
+  if (tool?.pointer) {
+    tool.pointer(kind, at);
+    return true;
+  }
+  if (kind === 'down') held = tool?.id === 'select' ? seen(state.mode).find((o) => o.pointer?.('down', at) === true) || null : null;
+  else held?.pointer(kind, at);
+  const took = !!held;
+  if (kind === 'up') held = null;
+  return took;
 }
-export const toolPress = (e) => !!activeTool()?.press?.(e);
+export const toolPress = (e) => !!activeTool()?.press?.(e) || (activeTool()?.id === 'select' && seen(state.mode).some((o) => o.press?.(e) === true));
 
 function drawToolbar() {
   const bar = $('toolbar');
