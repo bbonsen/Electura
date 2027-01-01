@@ -612,7 +612,6 @@ Tests show that the parts work; this shows that a person can make a board with t
 | Signing accounts for macOS and Windows | `R1` |
 | Whether the terms of the ODB++ specification allow it in an open-source program | `F2` |
 | Which language comes first besides English, and who reads it over | `I1` |
-| How plugins run: WebAssembly (proposed, as it keeps them apart from the app and works in the browser), or programs of their own | `X1` |
 
 ---
 
@@ -649,4 +648,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `L2` A large library and detailed 3D models | done, on `main`; the download of release 10.0.8 was tried with the app's own code; the desktop app is not yet used by hand | `claude/l2-library-c11808` |
 | `F2` ODB++ and IPC-2581 | IPC-2581 done on its branch: the same copper, holes, parts and nets as KiCad's export on seven boards; not yet checked against the schema or opened in a viewer that is not ours. ODB++ open, until its terms are decided | `claude/f2-ipc2581` |
 | `B4` A library for a company or team | done: folder, git repository, SQLite database and a service in KiCad's format, two profiles over one folder are tried in the tests, and a stand-in service by hand in the browser build; no real service, and the desktop app not yet used by hand; databases on a server only by way of a web service | `claude/b4-teamlib` |
+| `X1` Plugins and scripts | done, on its branch; used by hand in the browser build; the desktop app, an address on the internet, and Windows and Linux still to try by hand | `claude/x1-plugins` |
 | all others | open | – |

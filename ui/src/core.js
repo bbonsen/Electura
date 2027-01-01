@@ -31,3 +31,6 @@ export function call(cmd, args = {}) {
   if (reply.error !== undefined) throw new Error(reply.error);
   return reply.ok;
 }
+
+/** How much memory the core holds, in bytes. It can grow and never gets smaller. */
+export const coreMemory = () => wasm.memory.buffer.byteLength;

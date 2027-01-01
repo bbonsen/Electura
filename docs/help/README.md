@@ -39,4 +39,6 @@ In the app, press `?` for help with what you are doing at that moment. It works 
 * [Import and export](import-export.md): KiCad, Eagle, Altium, PDF, STEP
 * [Compare, merge, versions and GitHub](versions.md)
 * [The assistant](assistant.md)
+* [Plugins](plugins.md): commands, panels and checks that others made
+* [Make a plugin or a script](making-plugins.md)
 * [About Electura](about.md)

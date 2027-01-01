@@ -27,6 +27,7 @@ export class El {
   prepend(...nodes) { const rest = this.childNodes; this.childNodes = []; this.append(...nodes); this.childNodes.push(...rest); }
   removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; }
   remove() { this.parentNode?.removeChild(this); }
+  replaceWith(n) { const host = this.parentNode; n.parentNode?.removeChild(n); host.childNodes[host.childNodes.indexOf(this)] = n; n.parentNode = host; this.parentNode = null; }
   replaceChildren(...nodes) { for (const n of [...this.childNodes]) this.removeChild(n); this.append(...nodes); }
   get textContent() { return this.childNodes.map((n) => (n instanceof El ? n.textContent : n.text)).join(''); }
   set textContent(t) { this.replaceChildren(...(t === '' ? [] : [t])); }

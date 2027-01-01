@@ -1,0 +1,9 @@
+{
+  "protocol": 1,
+  "id": "parts-list-markdown",
+  "name": "Parts list as Markdown",
+  "version": "1.0.0",
+  "about": "Saves the parts list as a Markdown table, for a README or a wiki. An example of an export in a format of your own.",
+  "may": { "read": true, "files": true },
+  "commands": [{ "id": "export", "title": "Parts list as Markdown…", "menu": "export" }]
+}

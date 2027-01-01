@@ -97,8 +97,9 @@ impl Git {
         Git { program, env }
     }
 
-    /// Run git in a folder. `sign_in` only for what talks to another computer.
-    fn run(&self, dir: &Path, args: &[&str], sign_in: Option<&SignIn>, input: Option<&[u8]>) -> Result<Done> {
+    /// A call of git in a folder, for who wants to watch over it. Its input is closed, and what it says
+    /// can be read. `sign_in` only for what talks to another computer.
+    pub fn command(&self, dir: &Path, args: &[&str], sign_in: Option<&SignIn>) -> Command {
         let mut c = Command::new(&self.program);
         c.arg("--no-pager").arg("-C").arg(dir);
         // Settings of a repository that would start programs or do more than was asked for.
@@ -117,9 +118,18 @@ impl Git {
             c.env("ELECTURA_SIGN_IN", &s.secret);
         }
         c.envs(self.env.iter().map(|(k, v)| (k, v)));
-        c.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console window
+        c
+    }
+
+    /// Run git in a folder and wait for it.
+    fn run(&self, dir: &Path, args: &[&str], sign_in: Option<&SignIn>, input: Option<&[u8]>) -> Result<Done> {
+        let mut c = self.command(dir, args, sign_in);
+        if input.is_some() {
+            c.stdin(Stdio::piped());
+        }
         let mut child = c.spawn().map_err(|e| Failure::new("no-git", format!("git cannot be started: {e}")))?;
         if let (Some(mut pipe), Some(data)) = (child.stdin.take(), input) {
             let data = data.to_vec();
@@ -150,7 +160,13 @@ fn without_secrets(text: &str, sign_in: Option<&SignIn>) -> String {
 
 /// What went wrong, in words that help, from what git printed.
 fn explain(done: &Done, what: &str) -> Failure {
-    let said = done.err.to_lowercase();
+    explained(&done.err, what)
+}
+
+/// The same for who ran git by [`Git::command`].
+pub fn explained(err: &str, what: &str) -> Failure {
+    let err = &without_secrets(err, None);
+    let said = err.to_lowercase();
     let has = |list: &[&str]| list.iter().any(|w| said.contains(w));
     if has(&["could not read username", "could not read password", "authentication failed", "invalid username or", "permission denied (publickey", "terminal prompts disabled"]) {
         return Failure::new("sign-in", format!("{what} needs a sign-in that the repository accepts."));
@@ -173,7 +189,7 @@ fn explain(done: &Done, what: &str) -> Failure {
     if has(&["would be overwritten", "unmerged", "index.lock", "not up to date"]) && !has(&["index.lock"]) {
         return Failure::new("dirty", format!("{what} would write over other files in the folder that are not in a version yet. Commit or put them aside first, with the git program you use for them."));
     }
-    let lines: Vec<&str> = done.err.lines().filter(|l| !l.starts_with("hint:") && !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = err.lines().filter(|l| !l.starts_with("hint:") && !l.trim().is_empty()).collect();
     let tail = lines[lines.len().saturating_sub(4)..].join("\n");
     other::<()>(format!("{what} did not work: {}", if tail.is_empty() { "git gave no reason." } else { &tail })).unwrap_err()
 }

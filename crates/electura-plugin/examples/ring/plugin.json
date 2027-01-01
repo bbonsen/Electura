@@ -1,0 +1,9 @@
+{
+  "protocol": 1,
+  "id": "ring",
+  "name": "Ring",
+  "version": "1.0.0",
+  "about": "Places components evenly on a circle, such as the LEDs of a ring light. An example of a generator.",
+  "may": { "read": true, "propose": true },
+  "panels": [{ "id": "ring", "title": "Ring", "mode": "board" }]
+}

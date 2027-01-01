@@ -70,6 +70,7 @@ areas! {
     team,
     fab,
     solid,
+    plugin,
     job,
 }
 

@@ -4,7 +4,7 @@ members = ["crates/*"]
 # The desktop app needs platform WebView libraries; build it explicitly (`npm run dev`).
 default-members = ["crates/electura-core", "crates/electura-library", "crates/electura-kicad", "crates/electura-easyeda", "crates/electura-eagle", "crates/electura-altium",
     "crates/electura-footprints", "crates/electura-fab", "crates/electura-place", "crates/electura-autoroute", "crates/electura-route",
-    "crates/electura-sim", "crates/electura-spice", "crates/electura-step", "crates/electura-fmeda", "crates/electura-plot", "crates/electura-parts", "crates/electura-api", "crates/electura-cli",
+    "crates/electura-sim", "crates/electura-spice", "crates/electura-step", "crates/electura-fmeda", "crates/electura-plot", "crates/electura-parts", "crates/electura-plugin", "crates/electura-api", "crates/electura-cli",
     "crates/electura-mcp"]
 
 [workspace.package]
@@ -32,6 +32,7 @@ electura-autoroute = { path = "crates/electura-autoroute" }
 electura-route = { path = "crates/electura-route" }
 electura-plot = { path = "crates/electura-plot" }
 electura-parts = { path = "crates/electura-parts" }
+electura-plugin = { path = "crates/electura-plugin" }
 
 [profile.release]
 opt-level = "s"

@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 electura-fab.workspace = true
 electura-kicad.workspace = true
 electura-parts.workspace = true
+electura-plugin.workspace = true
 # The key store of the system: Keychain, Credential Manager, Secret Service.
 keyring = "4.2"
 serde.workspace = true

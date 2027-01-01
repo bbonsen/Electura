@@ -176,10 +176,15 @@ you the first time; the release notes say how to open the app anyway.
   services yet.
 * **For outside agents** — a Model Context Protocol server with the same tools, for the one project
   file you name: see [Connect an agent](#connect-an-agent).
+* **Plugins** (Tools → Plugins) — commands, panels and checks that others made, from a file or the address of
+  a repository. You see what one may do before it is installed, and it gets nothing more. Changes to the
+  design come as a proposal. Three examples are included; [make your own](docs/help/making-plugins.md).
+* **Scripts in Python** — work on a project file with the same commands, without the app and without
+  other packages: [how to](docs/help/making-plugins.md#a-script-in-python).
 * **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
   diff | merge | drc | place | route | autoboard | sim | heat | spice | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle |
-  import-altium | export-altium`. `--config <name>` picks a board configuration.
+  import-altium | export-altium | plugin | call | serve`. `--config <name>` picks a board configuration.
 
 ## Build it
 
@@ -325,6 +330,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-route` | Interactive routing: pushing aside, pairs, lengths |
 | `crates/electura-autoroute` | Automatic routing |
 | `crates/electura-plot` | Sheets on paper: title block, SVG and PDF |
+| `crates/electura-plugin` | What a plugin is and may do; the example plugins; `electura.py` for scripts |
 | `crates/electura-api` | The JSON command surface every front end uses |
 | `crates/electura-wasm` | The core compiled for the browser UI |
 | `crates/electura-cli` | The `electura` command |

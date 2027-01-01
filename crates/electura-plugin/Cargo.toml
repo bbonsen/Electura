@@ -1,0 +1,26 @@
+[package]
+name = "electura-plugin"
+description = "Plugins for Electura: what one may do, its module made safe to run, and the few lines a plugin in Rust needs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+# The examples are plugins: `cargo build -p electura-plugin --examples --release --target wasm32-unknown-unknown`.
+[[example]]
+name = "parts-check"
+path = "examples/parts-check/main.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "parts-list"
+path = "examples/parts-list/main.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ring"
+path = "examples/ring/main.rs"
+crate-type = ["cdylib"]
