@@ -463,22 +463,22 @@ impl Table {
             Some(l) if l.inner == inner && l.to == from && ((l.from[0] == from[0]) == (from[0] == to[0])) => l.to = to,
             _ => out.push(TableLine { from, to, inner }),
         };
-        for r in 1..nr {
+        for (r, &y) in ys.iter().enumerate().take(nr).skip(1) {
             let header = r == 1 && self.header;
             if !header && !self.row_lines {
                 continue;
             }
             for c in 0..nc {
                 if self.shown(r - 1, c) != self.shown(r, c) {
-                    add([xs[c], ys[r]], [xs[c + 1], ys[r]], !header);
+                    add([xs[c], y], [xs[c + 1], y], !header);
                 }
             }
         }
         if self.col_lines {
-            for c in 1..nc {
+            for (c, &x) in xs.iter().enumerate().take(nc).skip(1) {
                 for r in 0..nr {
                     if self.shown(r, c - 1) != self.shown(r, c) {
-                        add([xs[c], ys[r]], [xs[c], ys[r + 1]], !(r == 0 && self.header));
+                        add([x, ys[r]], [x, ys[r + 1]], !(r == 0 && self.header));
                     }
                 }
             }

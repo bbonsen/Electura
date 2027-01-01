@@ -191,7 +191,9 @@ fn check_pdf(data: &[u8]) -> usize {
         assert!(object.starts_with(&format!("{i} 0 obj\n")), "object {i}");
         if let Some(rest) = object.split("endobj").next().unwrap().split_once("/Length ") {
             let (n, rest) = rest.1.split_once(" >>\nstream\n").unwrap();
-            assert_eq!(rest.find("endstream"), Some(n.parse().unwrap()), "stream {i}");
+            // A line end may stand before the word, and is no part of the stream.
+            let after = &rest[n.parse::<usize>().unwrap()..];
+            assert!(after.strip_prefix('\n').unwrap_or(after).starts_with("endstream"), "stream {i}");
         }
     }
     text.matches("/Type /Page ").count()

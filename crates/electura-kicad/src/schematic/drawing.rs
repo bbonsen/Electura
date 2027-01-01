@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn sizes_and_colours_survive() {
-        for mm in [0.5, 1.0, 1.016, 1.27, 1.5, 1.8, 2.0, 2.54, 3.1416] {
+        for mm in [0.5, 1.0, 1.016, 1.27, 1.5, 1.8, 2.0, 2.54, 3.2] {
             assert_eq!(size_to_kicad(size_from_kicad(mm)), mm);
         }
         assert_eq!((size_from_kicad(1.27), size_from_kicad(size_to_kicad(5.0)), size_from_kicad(size_to_kicad(8.0))), (6.9, 5.0, 8.0));

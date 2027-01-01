@@ -59,7 +59,7 @@ you the first time; the release notes say how to open the app anyway.
   * **KiCad** symbol libraries (`.kicad_sym`), footprints (`.kicad_mod`) and whole footprint
     folders (`.pretty`).
 * **KiCad interchange** — open a KiCad project from its folder and save one: schematic with its
-  sub-sheets, board and further boards, design rules, net classes, differential pairs, and KiCad
+  sub-sheets and the drawings on them, board and further boards, design rules, net classes, differential pairs, and KiCad
   10's variants as configurations. What Electura has no counterpart for on a board is kept and goes
   back to KiCad unchanged; the import names it. Schematics, boards and netlists also one by one.
 * **Eagle designs** (File ▸ Eagle schematic and board…) — open a `.sch` and its `.brd` of Autodesk Eagle 6

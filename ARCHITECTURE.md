@@ -51,6 +51,8 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Find a part, net or value across all sheets; drag block pins along the edge | ✓ | |
 | A symbol that marks a net as supplied; marking a part as "do not fit" | ✓ | |
 | Print and export sheets as PDF and SVG, with a title block | ✓ | |
+| Lines, shapes, text boxes, tables and pictures on a sheet: shown, moved, deleted, compared, printed, in from KiCad and back (not yet used by hand in the desktop app) | ✓ | `B5` |
+| Drawing them: lines, rectangles and text boxes; circles, arcs, tables and pictures only come in from KiCad | ◐ | `B5` |
 
 ### 2.3 Components and libraries
 
@@ -177,7 +179,7 @@ IEC 61508.
 | Feature | State | Package |
 |---|---|---|
 | Project linked to a GitHub repository: commit, push, pull, branches, history, compare (desktop app; not in the browser build yet, and not yet tried with GitHub itself) | ◐ | `E1` |
-| KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
+| KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, drawings on the sheets, in and out | ✓ | `B2` `B5` |
 | Eagle: schematic, board, library, in and out (the XML files of Eagle 6 and later; checked against KiCad's import, not yet opened in Eagle or Fusion) | ◐ | `G1` |
 | Altium: schematic, board and project in and out, libraries in (checked against KiCad's import and the nets Altium stored in nine public designs; exports not opened in Altium) | ◐ | `G2` |
 | EasyEDA, PADS, Allegro, CADSTAR and gEDA designs, in | ○ | `G3` |
@@ -363,7 +365,8 @@ and is computed by `board.pour`.
   plus the choice of what is fitted. A project without configurations has one layout, and `Part.dnp`
   decides what is fitted, as today.
 * The schematic, and with it every net and reference, is the same in all of them. Values and part
-  numbers do not differ per configuration.
+  numbers do not differ per configuration. What a variant of KiCad says about them is kept in
+  `Configuration.foreign` for the way back and named at import.
 * **Not fitted** and **left out** are different things. A component that is not fitted keeps its pads
   and tracks and is only missing from the parts list and the pick-and-place file. A component that is
   left out (`Board.omitted`) has no footprint on that layout; `board.sync` does not add it, its pins do
@@ -542,6 +545,7 @@ to the menu bar (`menus.rs`), which answers with the entry that was picked.
 | `tabs.js` | the row of open projects |
 | `store.js`, `view.js` | the open projects and their state, navigation, selection, undo and redo; which layout is in view |
 | `geom.js`, `render.js`, `editor.js` | the schematic: geometry, drawing, tools |
+| `drawings.js`, `features/drawings/` | lines, shapes, text boxes, tables, pictures and notes on a sheet; the tool that draws some of them |
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
 | `kicad/` | KiCad's libraries on this computer: index, one symbol, footprint or model at a time, the copy a browser keeps |
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
@@ -646,6 +650,18 @@ millimetres; one writer turns pages into SVG, another into PDF. The drawing foll
 in both. A page is the smallest ISO paper the sheet fits on at its true size, and the sheet is
 enlarged there to at most twice its size. The PDF uses the fonts every reader has (Helvetica, Symbol)
 and embeds none: a letter they lack prints as `?` and is reported.
+
+**Drawings on a sheet** (`drawing.rs`, `picture.rs`, `B5`). The core says how a text is wrapped, where the lines of
+a table run and how an area is hatched; `ui/src/drawings.js` computes the same, so a change goes in both. The order
+is KiCad's: pictures at the back, then areas, then lines and text, and the circuit before all of them. On a dark
+sheet the interface turns colours that would not be seen there; the project keeps the colour that was chosen.
+
+* **A picture is data from others.** Only PNG and JPEG are taken, by what the file holds and not by its name, up to
+  5 MB each, 25 MB in a project, 10,000 points a side and 25 million in all. `picture.read` goes through the file piece by piece and
+  gives back only the pieces that make up the picture; the interface and the PDF use nothing that has not passed
+  it. There is no way in for SVG or anything else that could run.
+* Pictures are stored once, by their contents. Undo shares them instead of copying, and commands that only look at
+  the circuit get the project without them.
 
 **Automatic routing** (`electura-autoroute`, `C2`). Searches paths on a layered grid derived from
 the rules, with the exact shapes of pads, holes and edges. First every track is laid without

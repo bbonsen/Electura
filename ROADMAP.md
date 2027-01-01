@@ -32,7 +32,8 @@ Known limits, each with the package that removes it:
 
 | Limit today | Package |
 |---|---|
-| Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
+| A value or part number that differs per variant in KiCad is kept and goes back, but Electura does not use it; the import names it. See [6](#6-open-decisions) | open |
+| On a sheet only lines, rectangles and text boxes can be drawn; circles, arcs, tables and pictures come in from KiCad, and the text of a table cannot be changed | open |
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
 | The heat calculation makes small packages such as SOT-223 40 to 80 % too warm | open |
 | Symbols of KiCad with a second drawing (De Morgan) show only the first in the search | open |
@@ -527,6 +528,14 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 * **Done when** two computers use the same library and see a change after a refresh; without a connection the last
   copy works; a library in the format of KiCad's web service can be read.
 
+### B5 · Drawings on a sheet — size M
+
+* **Owns** `drawing.rs` and `picture.rs` in `electura-core`, `ui/src/drawings.js`, `ui/src/features/drawings/`.
+* **Builds** lines, shapes, text boxes, tables and pictures on a sheet: in from KiCad and back, on screen and paper,
+  in the comparison of versions; a tool for lines, rectangles and text boxes.
+* **Done when** a sheet with every kind of drawing looks as KiCad plots it and goes back with the same drawings; nets
+  and checks do not notice them.
+
 ### F2 · ODB++ and IPC-2581 — size M
 
 * **Owns** two new modules in `electura-fab`.
@@ -648,5 +657,6 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `L2` A large library and detailed 3D models | done, on `main`; the download of release 10.0.8 was tried with the app's own code; the desktop app is not yet used by hand | `claude/l2-library-c11808` |
 | `F2` ODB++ and IPC-2581 | IPC-2581 done, on `main`: the same copper, holes, parts and nets as KiCad's export on seven boards; not yet checked against the schema or opened in a viewer that is not ours. ODB++ open, until its terms are decided | `claude/f2-ipc2581` |
 | `B4` A library for a company or team | done, on `main`: folder, git repository, SQLite database and a service in KiCad's format, two profiles over one folder are tried in the tests, and a stand-in service by hand in the browser build; no real service, and the desktop app not yet used by hand; databases on a server only by way of a web service | `claude/b4-teamlib` |
+| `B5` Drawings on a sheet | done, not yet merged; every kind of drawing goes in and out of KiCad 10 and looks the same in both, apart from fonts and the usual colour; used by hand in the browser build in both themes; the desktop app still to try | `claude/b5-sheet-drawings` |
 | `X1` Plugins and scripts | done, on `main`; used by hand in the browser build; the desktop app, an address on the internet, and Windows and Linux still to try by hand | `claude/x1-plugins` |
 | all others | open | – |
