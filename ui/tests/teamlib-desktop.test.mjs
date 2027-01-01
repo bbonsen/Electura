@@ -89,4 +89,9 @@ test('a web service is asked by the desktop app, which has the token', { skip },
   button('Refresh').click();
   await until(() => /nothing has changed/.test(dialog.textContent));
   assert.equal(asked.at(-1)[1].new, false);
+  // From the menu, without the window: it opens when a token is wanted.
+  keys.clear();
+  dialog.close();
+  shell.entries('menu').find((m) => m.label === 'Refresh the library').action();
+  await until(() => dialog.open && /wants a token/.test(dialog.textContent));
 });

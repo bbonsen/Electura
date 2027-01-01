@@ -304,7 +304,15 @@ pub fn take(project: &Project, netlist: &Netlist, parts: &[Approved], drawings: 
         }
         items.sort();
         items.dedup();
-        let what = if plain(old) != plain(&p.number) { format!("becomes {} ({})", p.number, short(&p.name)) } else { format!("as {} is now: {}", p.number, different.join("; ")) };
+        let what = if plain(old) != plain(&p.number) {
+            // Another value or footprint is what one must not overlook.
+            let was = |what: &str, here: &str, same: bool| if same || here.is_empty() { String::new() } else { format!("; its {what} was {}", short(here)) };
+            let value = was("value", c.value.trim(), p.value.is_empty() || c.value.trim() == p.value);
+            let pads = was("footprint", &c.footprint, p.footprint.is_empty() || same_footprint(&c.footprint, &p.footprint));
+            format!("becomes {} ({}){value}{pads}", p.number, short(&p.name))
+        } else {
+            format!("as {} is now: {}", p.number, different.join("; "))
+        };
         changes.entry(items).or_insert_with(|| Taken { refs: vec![], what, moved }).refs.push(c.reference.clone());
     }
     let mut list: Vec<(Vec<String>, Taken)> = changes.into_iter().collect();

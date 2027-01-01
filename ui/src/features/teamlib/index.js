@@ -6,7 +6,7 @@ import { register, style, refresh, openDialog, helpButton, showPanel } from '../
 import { state, on, emit, setMode, goTo, select, sheetAt, pathKey, currentSheet, symbolOf, selected, refOf } from '../../store.js';
 import { h, toast, fail } from '../../ui.js';
 import { centerOn } from '../../editor.js';
-import { partBox } from '../../geom.js';
+import { partBox, symBoxes, xfBox } from '../../geom.js';
 import { isComponent } from '../../panels/fit.js';
 import * as model from './model.js';
 import { bringInLine, checked } from './check.js';
@@ -26,7 +26,7 @@ function setMarks(yes) {
   emit('draw');
 }
 
-/** A sign at the corner of each part on this sheet that there is something to say about. */
+/** A sign for each part on this sheet that there is something to say about, at its lower left: no text stands there. */
 function drawMarks(ctx, { px, colors }) {
   const path = pathKey(), sheet = currentSheet();
   const css = getComputedStyle(document.documentElement);
@@ -35,7 +35,8 @@ function drawMarks(ctx, { px, colors }) {
   for (const part of of.size ? sheet.parts : []) {
     const f = of.get(part.id);
     if (!f) continue;
-    const b = partBox(part, symbolOf(part)), r = Math.max(4, 7 * px), x = b.x1 - r * 0.4, y = b.y1 - r * 0.4;
+    // At the body and not at the ends of its pins.
+    const sym = symbolOf(part), b = sym ? xfBox(part, symBoxes(sym, part.unit).body) : partBox(part), r = Math.max(4, 7 * px), x = b.x1 - r * 0.4, y = b.y2 + r * 0.4;
     ctx.fillStyle = css.getPropertyValue(f.severity === 'info' ? '--muted' : '--warn').trim();
     ctx.strokeStyle = colors.bg;
     ctx.lineWidth = Math.max(0.8, 1.5 * px);
@@ -81,7 +82,7 @@ function drawPanel(el) {
   const findings = now?.findings || [];
   const button = (text, run, title = '') => h('button', { class: 'outline small', title, onclick: (e) => { e.stopPropagation(); Promise.resolve().then(run).catch(fail); } }, text);
   const all = findings.filter((f) => f.canTake && numbered(f.refs)).flatMap((f) => f.refs);
-  el.replaceChildren(
+  el.replaceChildren(h('div', { class: 'teamlib-list-of-findings' },
     h('div', { class: 'teamlib-head' },
       h('span', {}, h('strong', {}, about.name), h('span', { class: 'muted' }, ` · read ${when(about.date)}`)),
       model.problem() ? h('span', { class: 'warn', title: model.problem() }, 'Could not be refreshed; this is the last copy.') : null,
@@ -95,7 +96,7 @@ function drawPanel(el) {
       h('span', { class: 'dot ' + f.severity }), h('span', { class: 'name', style: 'white-space:normal' }, f.message),
       f.canTake ? button(f.code === 'without-number' ? 'Add the number…' : 'Bring in line…', () => (numbered(f.refs) ? bringInLine({ refs: f.refs }) : choice(f.refs))) : null,
       button('Choose a part…', () => choice(f.refs, f.number ? '' : valueOf(f.sources[0]))), helpButton(`finding/team/${f.code}`))),
-  );
+  ));
 }
 
 function status() {

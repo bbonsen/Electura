@@ -300,6 +300,7 @@ fn a_part_is_brought_up_to_date_as_a_proposal() {
     let t = take(&p, &netlist(&p), &l.parts, &d, None, &assign).unwrap();
     let r3 = &t.project.sheets[0].parts[2];
     assert_eq!((t.changes.len(), r3.props["mpn"].as_str(), r3.props.get("lcsc"), r3.value.as_str()), (1, "XR-10K", None, "10k"));
+    assert!(t.changes[0].text.starts_with("R3 becomes EX-1 (") && t.changes[0].text.ends_with("; its value was 47k"), "{}", t.changes[0].text);
     let wrong = |r: &str, n: &str| take(&p, &netlist(&p), &l.parts, &d, None, &BTreeMap::from([(r.to_string(), n.to_string())])).unwrap_err();
     assert!(wrong("R3", "EX-3").contains("no approved part") && wrong("R9", "EX-1").contains("R9"));
     let none = take(&t.project, &netlist(&t.project), &l.parts, &d, Some(&["R3".to_string()]), &BTreeMap::new()).unwrap();

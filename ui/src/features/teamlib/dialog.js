@@ -1,6 +1,6 @@
 // The dialog of the library: take one into use, see what is in use, refresh it, and stop.
 
-import { refresh as redrawAll, helpButton } from '../../shell.js';
+import { refresh as redrawAll, helpButton, openDialog } from '../../shell.js';
 import { h, toast, fail } from '../../ui.js';
 import { isDesktop, confirm, saveTextFile } from '../../platform.js';
 import { state } from '../../store.js';
@@ -91,8 +91,9 @@ async function signedIn(where, work) {
     return result;
   } catch (err) {
     if (!model.wantsToken(err) || !KINDS[where.kind].token) throw err;
+    // From the menu or the list the window is not open yet, and opening it begins anew.
+    if (!dialog?.open) openDialog('team-library');
     waiting = { where, work, why: err.message };
-    if (dialog && !dialog.open) dialog.showModal();
     return undefined;
   }
 }
@@ -112,7 +113,7 @@ export const refreshNow = () => run('Refreshing…', () => signedIn(model.inUse(
 
 const sendToken = (token) => {
   const { where, work } = waiting;
-  return run('Reading the library…', async () => { await model.setToken(where, token); return signedIn(where, work); }, () => '');
+  return run('Reading the library…', async () => { await model.setToken(where, token); return signedIn(where, work); }, (result) => (result.changes ? refreshed(result) : ''));
 };
 export const isBusy = () => !!busy;
 
@@ -178,7 +179,7 @@ export function draw() {
       a ? button('Stop using it…', () => void stop()) : null, h('span', { class: 'spacer' }),
       stopper ? h('button', { class: 'outline', onclick: () => stopper?.abort() }, 'Stop') : null,
       h('button', { onclick: () => dialog.close() }, 'Close'),
-      a ? button(isDesktop || a.kind === 'web' ? 'Refresh' : 'Choose the folder again…', refreshNow, 'primary') : null),
+      a && !waiting ? button(isDesktop || a.kind === 'web' ? 'Refresh' : 'Choose the folder again…', refreshNow, 'primary') : null),
   );
 }
 

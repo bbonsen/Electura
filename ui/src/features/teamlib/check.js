@@ -23,7 +23,8 @@ export function schedule(wait = 250) {
 }
 
 export async function run() {
-  if (!model.inUse()) return;
+  // While the app starts there may be a library and no project yet; the event `project` comes later.
+  if (!model.inUse() || !state.project) return;
   if (inGesture()) return schedule();
   const mine = ++round, tab = currentTab(), { project, config } = state;
   try {

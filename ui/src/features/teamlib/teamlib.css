@@ -11,7 +11,8 @@ dialog.teamlib-dialog[open] { display: flex; flex-direction: column; }
 .teamlib-kind > button { flex: none; }
 .teamlib-kind input { width: 100%; margin-top: 6px; }
 .teamlib-address { display: flex; gap: 8px; align-items: center; }
-.teamlib-address input { flex: 1; min-width: 0; }
+.teamlib-address input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font: inherit; color: var(--text); outline: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; }
+.teamlib-address input:focus { border-color: var(--accent); }
 .teamlib-notes ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow-y: auto; }
 .teamlib-said { font-weight: 600; }
 .teamlib-list { overflow-y: auto; padding: 8px; height: min(420px, 56vh); }
@@ -19,4 +20,6 @@ dialog.teamlib-dialog[open] { display: flex; flex-direction: column; }
 .teamlib-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 2px 8px 6px; font-size: 12px; }
 .teamlib-head label { display: flex; align-items: center; gap: 5px; }
 .teamlib-none { margin: 0; padding: 0 8px 6px; font-size: 12px; }
-#issues-list .row > button.small { flex: none; }
+#issues-list .teamlib-list-of-findings .row { align-items: center; gap: 8px; }
+.teamlib-list-of-findings .row .name { flex: 1; }
+.teamlib-list-of-findings .row > button.small { flex: none; }
