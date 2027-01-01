@@ -4,7 +4,7 @@
 
 Electura is an open-source program for schematics and circuit boards.
 
-> This is a preview. It goes from schematic to fabrication files, but no board designed with it has been made yet.
+> Electura is young. It goes from schematic to fabrication files, but no board designed with it has been made yet.
 > Check your files before you order, and order a few boards first.
 
 This help is also on the internet: [bbonsen.github.io/Electura](https://bbonsen.github.io/Electura/).
