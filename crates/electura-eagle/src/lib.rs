@@ -12,7 +12,7 @@ mod rules;
 mod schematic;
 mod shape;
 mod wiring;
-pub mod xml;
 
+pub use electura_core::xml;
 pub use export::{export_library, export_project, Exported};
 pub use project::{import_board, import_library, import_project, ImportResult, Kind, Library};

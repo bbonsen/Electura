@@ -32,5 +32,6 @@ pub mod shape;
 pub mod simulation;
 pub mod solid;
 pub mod trace;
+pub mod xml;
 
 pub use model::*;

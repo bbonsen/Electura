@@ -1,4 +1,4 @@
-//! Fabrication files: write them for a board house, read them back, take over its rules.
+//! Fabrication files: write them for a board house or as IPC-2581, read them back, take over its rules.
 //!
 //! Files travel as base64. The host tells the date, since the core has no clock.
 
@@ -8,7 +8,7 @@ use electura_core::board::bottom_layer;
 use electura_core::{config, Project};
 use electura_fab::preset::{find, presets};
 use electura_fab::set::{self, Set};
-use electura_fab::{base64, read, zip};
+use electura_fab::{base64, ipc2581, read, zip};
 use serde_json::{json, Value};
 
 use crate::args::{arg, change, opt, out};
@@ -17,8 +17,8 @@ use crate::{Area, Command};
 pub const AREA: Area = Area {
     commands: &[
         Command { name: "fab.presets", about: "Board houses with their services, limits, upload steps, sources and what is not confirmed", run: |_| out(presets()) },
-        Command { name: "fab.export", about: "Files and check for a board house: {project, preset?, config? | all?, date?, bundle?}; preset is <house>[/<service>]", run: export },
-        Command { name: "fab.read", about: "Read an archive of Gerber and drill files back: {data} in base64", run: read_back },
+        Command { name: "fab.export", about: "Files and check for a board house: {project, preset?, config? | all?, date?, bundle?, format?}; preset is <house>[/<service>]; format is gerber (Gerber, drill files and lists) or ipc2581 (one file with all of it)", run: export },
+        Command { name: "fab.read", about: "Read an archive of Gerber and drill files, or an IPC-2581 file, back: {data} in base64", run: read_back },
         Command { name: "fab.rules", about: "Give the board the limits of a board house: {project, preset?, config?}", run: rules },
     ],
     jobs: &[],
@@ -64,10 +64,16 @@ fn export(args: &Value) -> Result<Value, String> {
     let project: Project = arg(args, "project")?;
     let preset = wanted(args, &project)?;
     let date: Option<String> = opt(args, "date")?;
+    let format: Option<String> = opt(args, "format")?;
+    let write = match format.as_deref() {
+        None | Some("gerber") => set::write,
+        Some("ipc2581") => set::write_ipc2581,
+        Some(other) => return Err(format!("there is no format '{other}'; there are gerber, ipc2581")),
+    };
     let mut sets: Vec<(Value, &str, Set)> = Vec::new();
     for (id, name, seen) in boards(args, &project)? {
         let (preset, service) = find(&preset, layers(&seen)?)?;
-        sets.push((id, &service.id, set::write(&seen, preset, service, &name, date.as_deref())?));
+        sets.push((id, &service.id, write(&seen, preset, service, &name, date.as_deref())?));
     }
     let house = find(&preset, 2)?.0;
     let mut reply = json!({ "preset": house.id, "sets": sets.iter().map(|(id, service, set)| json!({
@@ -81,13 +87,25 @@ fn export(args: &Value) -> Result<Value, String> {
         // Everything in one archive, for keeping. Each configuration has a folder of its own.
         let folder = |set: &Set| if sets.len() > 1 { format!("{}/", set.name) } else { String::new() };
         let files: Vec<(String, Vec<u8>)> = sets.iter().flat_map(|(_, _, s)| s.uploads.iter().map(move |u| (format!("{}{}", folder(s), u.name), u.data.clone()))).collect();
-        reply["bundle"] = json!({ "name": format!("{}-{}-all.zip", set::file_name(&project.name), house.id), "data": base64::encode(&zip::write(&files, date.as_deref())) });
+        let kind = if format.as_deref() == Some("ipc2581") { "ipc2581" } else { &house.id };
+        reply["bundle"] = json!({ "name": format!("{}-{kind}-all.zip", set::file_name(&project.name)), "data": base64::encode(&zip::write(&files, date.as_deref())) });
     }
     Ok(reply)
 }
 
 fn read_back(args: &Value) -> Result<Value, String> {
-    let files = zip::read(&base64::decode(&arg::<String>(args, "data")?)?)?;
+    let data = base64::decode(&arg::<String>(args, "data")?)?;
+    // An archive starts with `PK`; the other format is a text.
+    if !data.starts_with(b"PK") {
+        let text = String::from_utf8_lossy(&data);
+        if !ipc2581::read::is_ipc2581(&text) {
+            return Err("this is neither an archive nor an IPC-2581 file".into());
+        }
+        let reading = ipc2581::read::read(&text)?;
+        let files: Vec<Value> = reading.layers.iter().map(|(name, image)| json!({ "name": name, "image": image })).collect();
+        return Ok(json!({ "files": files, "parts": reading.parts, "stack": reading.stack, "revision": reading.revision }));
+    }
+    let files = zip::read(&data)?;
     let files: Vec<Value> = files
         .into_iter()
         .map(|(name, data)| {

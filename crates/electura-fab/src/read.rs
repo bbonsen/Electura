@@ -51,7 +51,7 @@ pub struct Image {
 }
 
 impl Image {
-    fn finish(mut self) -> Image {
+    pub(crate) fn finish(mut self) -> Image {
         let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         let mut grow = |p: [f64; 2], r: f64| {
             b = [b[0].min(p[0] - r), b[1].min(p[1] - r), b[2].max(p[0] + r), b[3].max(p[1] + r)];
@@ -122,7 +122,7 @@ fn number(s: &str) -> Result<f64, String> {
 // ---------------------------------------------------------------------------------------------
 // Gerber
 
-fn spin([x, y]: [f64; 2], degrees: f64) -> [f64; 2] {
+pub(crate) fn spin([x, y]: [f64; 2], degrees: f64) -> [f64; 2] {
     let (s, c) = degrees.to_radians().sin_cos();
     [x * c - y * s, x * s + y * c]
 }
@@ -300,7 +300,7 @@ fn aperture(name: &str, params: &[f64], macros: &BTreeMap<String, Vec<String>>, 
 }
 
 /// Points along the arc from `a` to `b` around `c`, the start left out, less than 1 µm off.
-fn sweep(a: [f64; 2], b: [f64; 2], c: [f64; 2], clockwise: bool) -> Vec<[f64; 2]> {
+pub(crate) fn sweep(a: [f64; 2], b: [f64; 2], c: [f64; 2], clockwise: bool) -> Vec<[f64; 2]> {
     let r = (a[0] - c[0]).hypot(a[1] - c[1]);
     let from = (a[1] - c[1]).atan2(a[0] - c[0]);
     let mut angle = (b[1] - c[1]).atan2(b[0] - c[0]) - from;

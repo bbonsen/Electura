@@ -23,7 +23,7 @@ pub fn mounting(fp: &Footprint) -> &'static str {
 
 /// The point a part is picked up at. That is the origin of its footprint, which lies in the middle of
 /// the body of surface-mount parts; where it does not (pin 1 of a header), the middle of the pads.
-fn middle(comp: &BoardComponent, fp: &Footprint) -> [f64; 2] {
+pub(crate) fn middle(comp: &BoardComponent, fp: &Footprint) -> [f64; 2] {
     let pads: Vec<[f64; 2]> = fp.pads.iter().filter(|p| p.kind != PadKind::Npth).flat_map(|p| [[p.extent()[0], p.extent()[1]], [p.extent()[2], p.extent()[3]]]).collect();
     let b = points_box(&pads);
     let origin_inside = b[0] < 0.0 && b[1] < 0.0 && b[2] > 0.0 && b[3] > 0.0;

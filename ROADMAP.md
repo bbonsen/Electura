@@ -647,4 +647,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `S4` Circuit simulation | done, on `main`; within 0.84 % of ngspice on its test circuits; models of makers were tried with files made for the tests only, as no maker's file may be in the repository; not yet used in the desktop app | `claude/s4-simulation-dc9ee7` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
 | `L2` A large library and detailed 3D models | done, on `main`; the download of release 10.0.8 was tried with the app's own code; the desktop app is not yet used by hand | `claude/l2-library-c11808` |
+| `F2` ODB++ and IPC-2581 | IPC-2581 done on its branch: the same copper, holes, parts and nets as KiCad's export on seven boards; not yet checked against the schema or opened in a viewer that is not ours. ODB++ open, until its terms are decided | `claude/f2-ipc2581` |
 | all others | open | – |

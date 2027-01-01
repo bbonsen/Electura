@@ -186,7 +186,7 @@ fn graphic(shape: &Graphic) -> (Vec<Vec<[f64; 2]>>, bool) {
 }
 
 /// The copper of a pad, grown by `grow`.
-fn stamp(pad: &PlacedPad, grow: f64) -> Stamp {
+pub(crate) fn stamp(pad: &PlacedPad, grow: f64) -> Stamp {
     let (w, h) = (pad.w + 2.0 * grow, pad.h + 2.0 * grow);
     // Where the pad stands in board coordinates does not matter for a stamp.
     let at_zero = PlacedPad { x: 0.0, y: 0.0, ..pad.clone() };

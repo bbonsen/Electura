@@ -131,7 +131,8 @@ you the first time; the release notes say how to open the app anyway.
 * **Fabrication files** (File ▸ Fabrication files…) — Gerber X2, Excellon drill, parts list and
   placement file as JLCPCB, PCBWay, Eurocircuits or any other board house wants them, with a check
   against the limits of the house, a preview read back from the files, and one set per configuration.
-  Electura sends nothing: you upload the files.
+  Or as one IPC-2581 file with the layer stack, nets, parts list and placement in it; parts that are
+  not fitted are marked. Electura sends nothing: you upload the files.
 * **Voltage drop** (*Tools → Voltage drop*) — say which part supplies a net and how much current the
   others draw, and see the voltage, the current density and the loss in its tracks, vias and planes
   as a map with numbers, with the values under the pointer. Findings in words: the largest drop and
