@@ -64,8 +64,15 @@ How warm does the board get, and where?
 The map shows the temperature on each layer. The loss in the copper counts as well for the nets with a source and
 a load under [Voltage drop](#voltage-drop).
 
-It is an estimate. Against published boards, some packages came out clearly too warm. Leave a margin, and measure
-what matters.
+It is an estimate. Against published boards, most parts came out within a quarter: rather too warm with hardly any
+copper around them, rather too cool on large areas. A few were further off, by up to 44 %. The report says how far
+for each package. Leave a margin, and measure what matters.
+
+Two things make it better:
+
+* Enter **K/W to pads**, also if you only want to know how warm the board gets.
+* A MOSFET in SO-8 gives its heat to the pins of the drain. Name them in the property `power` of the part, for
+  example `5,6,7,8=1.5` for 1.5 W.
 
 ### Findings of the heat
 

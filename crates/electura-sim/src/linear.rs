@@ -141,6 +141,9 @@ const STRONG: f64 = 0.25;
 /// How far the values of a coarse node are smoothed into the fine ones: two thirds is right for the
 /// matrix of a network, whose scaled eigenvalues are never above 2.
 const SMOOTH: f64 = 2.0 / 3.0;
+/// A node with more neighbours than this is not smoothed: it would tie every one of them to every other on
+/// the next level. The housing of a part is one. That changes how fast the answer is reached, not the answer.
+const HUB: usize = 200;
 /// From this size on the equations are solved outright.
 const SMALL: usize = 120;
 
@@ -202,8 +205,10 @@ fn spreading(a: &Matrix, group: &[u32], count: usize) -> Matrix {
         };
         if group[i] != u32::MAX {
             add(group[i], 1.0);
-            let scale = SMOOTH / a.diagonal(i);
-            a.row(i).for_each(|(j, v)| add(group[j], -scale * v));
+            if a.row(i).nth(HUB).is_none() {
+                let scale = SMOOTH / a.diagonal(i);
+                a.row(i).for_each(|(j, v)| add(group[j], -scale * v));
+            }
         }
         p.columns.extend(row.iter().map(|e| e.0));
         p.values.extend(row.iter().map(|e| e.1));
@@ -466,6 +471,36 @@ mod tests {
         }
         assert!(s.settled() && out.iter().all(|v| v.abs() < 1e-7), "{out:?}");
         assert!((s.x[5] - 1.5).abs() < 1e-8);
+    }
+
+    /// The chip over a board: one node linked to a quarter of all others. It must not link everything with
+    /// everything in the coarse equations, and the answer stays exact.
+    #[test]
+    fn a_node_with_links_to_very_many() {
+        let n = 60u32;
+        let hub = n * n;
+        let at = |x: u32, y: u32| x + y * n;
+        let mut links: Vec<(u32, u32, f64)> = (0..n).flat_map(|x| (1..n).flat_map(move |y| [(at(x, y), at(x, y - 1), 1.0), (at(y, x), at(y - 1, x), 1.0)])).collect();
+        links.extend((0..n / 2).flat_map(|x| (0..n / 2).map(move |y| (at(x, y), hub, 0.01))));
+        let count = hub as usize + 1;
+        let mut ground = vec![0.001; count];
+        ground[count - 1] = 0.0;
+        let mut b = vec![0.0; count];
+        b[count - 1] = 1.0;
+        let a = Matrix::new(count, &links, ground.clone());
+        let group: Vec<u32> = (0..count as u32).map(|i| i / 9).collect();
+        let p = spreading(&a, &group, count / 9 + 1);
+        assert_eq!(p.row(count - 1).count(), 1);
+        let mut s = Solver::new(a, b.clone());
+        while s.round() < 1.0 {}
+        let mut out: Vec<f64> = s.x.iter().zip(&ground).zip(&b).map(|((x, g), b)| x * g - b).collect();
+        for (a, b, g) in links {
+            let i = g * (s.x[a as usize] - s.x[b as usize]);
+            out[a as usize] += i;
+            out[b as usize] -= i;
+        }
+        assert!(s.settled() && out.iter().all(|v| v.abs() < 1e-7));
+        assert!(s.rounds < 40, "{}", s.rounds);
     }
 
     /// Ten times as many nodes take about as many rounds: the reason for all of the above.

@@ -22,6 +22,13 @@ pub fn rect(x: f64, y: f64, w: f64, h: f64) -> Vec<[f64; 2]> {
 }
 
 impl Bench {
+    /// Draw the body of a part into its footprint: middle and size seen from above, and a name that tells its height.
+    pub fn body(&mut self, reference: &str, name: &str, [x, y]: [f64; 2], [w, h]: [f64; 2]) {
+        let fp = self.project.footprints.get_mut(&format!("t:{reference}")).unwrap();
+        fp.name = name.into();
+        fp.graphics.push(FootprintGraphic::new("fab", Graphic::Rect { unit: 0, x: x - w / 2.0, y: y - h / 2.0, w, h, fill: Fill::default() }));
+    }
+
     pub fn new(w: f64, h: f64) -> Bench {
         let mut project = Project::new("Bench");
         let rules = DesignRules { edge_clearance: 0.0, ..Default::default() };

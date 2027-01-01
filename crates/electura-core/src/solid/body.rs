@@ -602,11 +602,38 @@ impl Maker<'_> {
     }
 }
 
+/// The name of a footprint without its library.
+fn short(fp: &Footprint) -> &str {
+    let name = if fp.name.is_empty() { fp.id.rsplit(':').next().unwrap_or("") } else { fp.name.as_str() };
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+/// The height of a body that is `l` by `w` seen from above, and what it rests on.
+fn high(fp: &Footprint, given: Option<f64>, [l, w]: [f64; 2]) -> (f64, Basis) {
+    let name = short(fp);
+    let through = fp.pads.iter().any(|p| p.kind == PadKind::Through);
+    given
+        .map(|h| (h, Basis::Given))
+        .or_else(|| named(name).map(|h| (h, Basis::Name)))
+        .or_else(|| usual(name).map(|h| (h, Basis::Usual)))
+        .or_else(|| rough(name).map(|h| (h, Basis::Guess)))
+        .unwrap_or_else(|| (if through { l.min(w).clamp(2.0, 15.0) } else { (l.min(w) * 0.4).clamp(0.5, 3.0) }, Basis::Guess))
+}
+
+/// The box around the body seen from above, in the coordinates of the footprint (x1, y1, x2, y2), and its
+/// height. Only where the fabrication layer has a drawing of the body: nothing is made up from the pads.
+pub fn drawn(fp: &Footprint, given: Option<f64>) -> Option<([f64; 4], f64)> {
+    if bodiless(fp, short(fp)) || !fp.graphics.iter().any(|g| g.layer == "fab" && !matches!(g.shape, Graphic::Text { .. })) {
+        return None;
+    }
+    let b = outline(fp)?.b;
+    Some(([b[0], -b[3], b[2], -b[1]], high(fp, given, [b[2] - b[0], b[3] - b[1]]).0))
+}
+
 /// A body for the footprint, or `None` for what is only a hole, a pad or print. `given` is the height
 /// someone entered, `thickness` that of the board, which the pins go through.
 pub fn body(fp: &Footprint, given: Option<f64>, thickness: f64) -> Option<Body> {
-    let name = if fp.name.is_empty() { fp.id.rsplit(':').next().unwrap_or("") } else { fp.name.as_str() };
-    let name = name.rsplit(':').next().unwrap_or(name);
+    let name = short(fp);
     if bodiless(fp, name) {
         return None;
     }
@@ -614,12 +641,7 @@ pub fn body(fp: &Footprint, given: Option<f64>, thickness: f64) -> Option<Body> 
     let b = o.b;
     let (l, w) = (b[2] - b[0], b[3] - b[1]);
     let through = fp.pads.iter().any(|p| p.kind == PadKind::Through);
-    let (height, basis) = given
-        .map(|h| (h, Basis::Given))
-        .or_else(|| named(name).map(|h| (h, Basis::Name)))
-        .or_else(|| usual(name).map(|h| (h, Basis::Usual)))
-        .or_else(|| rough(name).map(|h| (h, Basis::Guess)))
-        .unwrap_or_else(|| (if through { l.min(w).clamp(2.0, 15.0) } else { (l.min(w) * 0.4).clamp(0.5, 3.0) }, Basis::Guess));
+    let (height, basis) = high(fp, given, [l, w]);
     let top = height;
     let mut m = Maker { fp, solids: Vec::new(), tail: thickness + TAIL };
     let starts = |s: &[&str]| s.iter().any(|x| name.starts_with(x));

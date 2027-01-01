@@ -34,7 +34,7 @@ Known limits, each with the package that removes it:
 |---|---|
 | Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
-| The heat calculation makes small packages such as SOT-223 40 to 80 % too warm | open |
+| The heat calculation is up to a quarter off for small packages: mostly too warm with hardly any copper at the part (one TO-252 by a third), too cool with large areas; one TO-252 on four full planes came out 44 % too cool | open |
 | Symbols of KiCad with a second drawing (De Morgan) show only the first in the search | open |
 | A browser cannot download KiCad's libraries, and has to be given their folder again for models it has not shown before | open |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
@@ -626,7 +626,7 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `D1` Assistant | done, on `main`; tried against a stand-in provider only, a live service and a real local model still to try | `claude/d1-assistant-c2ef4d` |
 | `S1` Voltage drop and current | done, on `main`; not yet tried in the desktop app, nor compared with a measurement or another simulator | `claude/s1-voltage-drop-3505bc` |
 | `C2` Automatic routing | done, on `main`; the test board with fine-pitch parts keeps one connection open on two layers without a ground plane; a second run closes it, with tracks down to the board minimum | `claude/c2-autoroute-fa8b5d` |
-| `S2` Heat | done, on `main`; a TO-252 on published boards comes out within 20 % on eleven of twelve, a measured SOT-223 40 to 80 % too warm, for a reason not found (not its housing); not yet tried in the desktop app | `claude/s2-heat-7adf81` |
+| `S2` Heat | done, on `main`; not yet tried in the desktop app. Small packages: flat parts also give heat through their housing; SOT-223, SO-8, SOT-23 and WSON come out within about 25 % of published boards, except for one report that other measurements contradict (§ Heat in ARCHITECTURE) | `claude/s2-heat-7adf81`, `claude/s2-small-packages` |
 | `B1` Schematic finishing | done, on `main` | `claude/b1-schematic-32e04b` |
 | `B2` KiCad, complete | done, on `main`; the folder dialog of the desktop app not yet used by hand | `claude/b2-kicad-b034f4` |
 | `S3` Functional safety: FMEDA | done; formulas and limits compared with public descriptions only, not with the text of the standards; no published example with numbers was found for IEC 61508, so that part is worked out by hand in the tests | `main` |

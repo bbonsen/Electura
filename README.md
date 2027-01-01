@@ -117,7 +117,8 @@ Your projects stay on your computer. Electura sends something only when you ask 
 
 - Nobody has opened an exported file in Altium Designer, Eagle or Fusion yet. KiCad reads them correctly.
 - Mouser, Digi-Key and the AI services were tested with stand-ins, not with real accounts.
-- The heat calculation makes small packages such as SOT-223 clearly too warm.
+- The heat calculation was up to a quarter off for most small packages on published boards, and further off for a
+  few. Leave a margin.
 - Electura is not a qualified tool for functional safety, and the handbook failure rates are from 1995. A claim
   of safety needs a review by an expert.
 
