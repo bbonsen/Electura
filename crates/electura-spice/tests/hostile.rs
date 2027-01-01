@@ -42,6 +42,20 @@ fn formulas_that_grow_without_end() {
     refused(&format!("B1 1 0 V={{{}1}}\nR1 1 0 1\n", "-".repeat(100_000)));
 }
 
+/// The time for a line grows with its length, and no faster.
+#[test]
+fn lines_without_end() {
+    refused(&format!("E1 a 0 POLY(1) b 0 {}\nR1 a 0 1\nV1 b 0 1\n", "1 ".repeat(500_000)));
+    let many = (0..200_000).map(|i| format!("a{i}=1 ")).collect::<String>();
+    for text in [format!(".param {many}\nR1 a 0 1\nV1 a 0 1\n"), format!(".model d D({many})\nR1 a 0 1\nV1 a 0 1\n")] {
+        let from = Instant::now();
+        let _ = circuit(&text);
+        let _ = electura_spice::models::read(&text);
+        let _ = electura_spice::deck::Outline::new(&text).map(|o| o.extract("d"));
+        assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
+    }
+}
+
 const CIRCUIT: &str = "* Made for this test
 .param r=1k
 .model DX D(IS=1n N=1.5 RS=0.1 CJO=10p BV=20)

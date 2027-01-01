@@ -15,6 +15,8 @@ pub const LARGEST: usize = 8 << 20;
 const MOST: usize = 20_000;
 /// Circuits within circuits.
 const DEEP: usize = 20;
+/// Factors in all terms of a polynomial together.
+const FACTORS: usize = 2_000;
 
 /// What a file or circuit defines.
 #[derive(Clone, Debug, Default)]
@@ -201,26 +203,27 @@ fn is_number(w: &Word) -> bool {
 /// `a=1 b = {2}` among the words, taken out of them.
 fn named(words: &mut Vec<Word>) -> Result<Vec<(String, Expr)>, String> {
     let mut out = Vec::new();
+    let mut rest: Vec<Word> = Vec::with_capacity(words.len());
     let mut i = 0;
-    while i < words.len() {
-        if words[i].text != "=" || words[i].formula || i == 0 {
+    while let Some(w) = words.get(i) {
+        let Some(name) = (if w.text == "=" && !w.formula { rest.pop() } else { None }) else {
+            rest.push(w.clone());
             i += 1;
             continue;
-        }
-        let Some(v) = words.get(i + 1) else { return Err(format!("nothing follows '{}='", words[i - 1].text)) };
-        // `TC=0.01,0.02`: the second value belongs to the name as well.
-        let name = words[i - 1].text.to_lowercase();
+        };
+        let Some(v) = words.get(i + 1) else { return Err(format!("nothing follows '{}='", name.text)) };
+        let name = name.text.to_lowercase();
         out.push((name.clone(), formula(v)?));
-        let mut until = i + 2;
+        i += 2;
+        // `TC=0.01,0.02`: the second value belongs to the name as well.
         if name == "tc" {
-            if let Some(w) = words.get(i + 2).filter(|w| is_number(w) && words.get(i + 3).is_none_or(|n| n.text != "=")) {
+            if let Some(w) = words.get(i).filter(|w| is_number(w) && words.get(i + 1).is_none_or(|n| n.text != "=")) {
                 out.push(("tc2".into(), formula(w)?));
-                until += 1;
+                i += 1;
             }
         }
-        words.drain(i - 1..until);
-        i -= 1;
     }
+    *words = rest;
     Ok(out)
 }
 
@@ -435,19 +438,24 @@ fn controlled(w: &[Word], letter: char, line: &str) -> Result<What, String> {
     }
     // One value alone is the gain, also of a polynomial.
     let values = if n == 1 && values.len() == 1 { vec![Expr::Num(0.0), values[0].clone()] } else { values };
-    done(polynomial(&inputs, values))
+    done(polynomial(&inputs, values)?)
 }
 
 /// p0 + p1·x1 + … + p·x1² + p·x1·x2 + …, in the order SPICE counts them.
-fn polynomial(x: &[Expr], p: Vec<Expr>) -> Expr {
+fn polynomial(x: &[Expr], p: Vec<Expr>) -> Result<Expr, String> {
     use expr::Func::{Add, Mul};
     let mut p = p.into_iter();
     let mut sum = p.next().unwrap_or(Expr::Num(0.0));
     let mut p = p.peekable();
     let mut of: Vec<usize> = vec![0];
+    let mut factors = 0;
     while p.peek().is_some() {
         let Some(c) = p.next() else { break };
         if c != Expr::Num(0.0) {
+            factors += of.len();
+            if factors > FACTORS {
+                return Err("its polynomial is too long".into());
+            }
             let product = of.iter().fold(c, |a, i| Expr::Call(Mul, vec![a, x[*i].clone()]));
             sum = Expr::Call(Add, vec![sum, product]);
         }
@@ -460,7 +468,7 @@ fn polynomial(x: &[Expr], p: Vec<Expr>) -> Expr {
             None => of = vec![0; of.len() + 1],
         }
     }
-    sum
+    Ok(sum)
 }
 
 // ---------------------------------------------------------------------------------------------
