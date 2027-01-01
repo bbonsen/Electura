@@ -5,7 +5,7 @@
 //! Git runs programs a repository asks for (hooks, filters), so nothing of git is started in a folder
 //! before the user has agreed to it in a dialog of this app. The page cannot answer that dialog.
 
-mod repo;
+pub mod repo;
 
 use crate::files::{fingerprint, Granted};
 use crate::keys::{System, Vault};
