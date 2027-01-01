@@ -167,7 +167,7 @@ pub async fn team_choose(app: AppHandle, kind: String) -> Result<Option<Shown>, 
     let dialog = app.dialog().file();
     let picked = match kind.as_str() {
         "folder" => dialog.set_title("Folder of the library").blocking_pick_folder(),
-        "database" => dialog.set_title("Database of the library").add_filter("SQLite or KiCad database library", &[&DATABASES[..], &["kicad_dbl"]].concat()).blocking_pick_file(),
+        "database" => dialog.set_title("Database of the library").add_filter("SQLite or KiCad database library", &[DATABASES, &["kicad_dbl"]].concat()).blocking_pick_file(),
         _ => return Err("This is no kind of library.".into()),
     };
     let Some(picked) = picked else { return Ok(None) };

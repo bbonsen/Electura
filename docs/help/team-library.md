@@ -32,7 +32,8 @@ gone when you close the page.
 you ask.
 
 Your computer keeps the last copy. When the library cannot be reached you work on with that; the window says when it
-was read. One library can be in use at a time. **Stop using it…** deletes the copy and the token, not the library.
+was read. One library can be in use at a time. **Stop using it…** deletes the copy and the token of a web service, not the
+library. A token for a git repository stays, as [versions](versions.md) use the same one.
 
 In the component library its groups stand at the top, on the left. A part is placed with its number, value, footprint
 and all other fields. A part that is not approved is not offered.
