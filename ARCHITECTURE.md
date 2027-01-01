@@ -85,7 +85,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | 3D view of the board with its components, as simple bodies the size of each package | ✓ | `A3` |
 | Components that are in each other's way in height, also through the board | ✓ | `A3` |
 | Board with components as a STEP file (vias are left out) | ✓ | `A3` |
-| Curved tracks, and teardrops at pads and vias | ○ | `A6` |
+| Curved tracks, and teardrops at pads and vias | ✓ | `A6` |
 | Up to 32 copper layers; blind, buried and micro vias | ○ | `A7` |
 | Detailed 3D models of components, from STEP files | ✓ | `L2` |
 
@@ -321,6 +321,8 @@ here gives them their function.
 |---|---|---|
 | `Board.cutouts: [polygon]` | holes in the board outline | `A1` |
 | `Board.outlineShape`, `Board.cutoutShapes: [shape]`; a shape is `{corners: [{at, fillet}, {at, chamfer}], arcs: [{at, angle}]}` | rounded and cut corners and curved sides of the outline and of the cut-outs, by the place of the corner or side in the list of points. `outline` and `cutouts` keep the sharp corners | `A5` |
+| `Track.arcs: [{at, angle}]` | which stretches of a track are arcs: `at` is the place of the stretch in `pts`, the angle is in degrees, clockwise on screen. Left out when there are none | `A6` |
+| `DesignRules.teardrops`, `NetClass.teardrops: {off, length, maxLength, width, maxWidth, curved}` | teardrops of all nets, and of a class; length and width are parts of the smaller side of the pad, the largest ones millimetres. The teardrops themselves are not stored | `A6` |
 | `DesignRules.cutter` | diameter of the smallest tool that mills cut-outs | `A5` |
 | `Board.keepouts: [{id, layers, outline, tracks, vias, copper, components}]` | areas and what is not allowed in them | `A1` |
 | `Board.drawings: [{id, layer, width?, …shape}]` | text and lines on the silkscreen and other layers | `A1` |
@@ -422,6 +424,8 @@ and is computed by `board.pour`.
   circle, a capsule, a rounded rectangle). `geom.rs` measures clearances between such shapes,
   `connectivity.rs` groups copper into islands per net and derives the ratsnest, `drc.rs` applies
   the rules.
+* A track with arcs is measured as the points of its line (`Track::points`), never more than 0.002 mm beside the
+  arc; what can hold an arc takes `Track::path`. Teardrops are pieces of copper of their track.
 * A free-form pad (`shape: "polygon"`) is the union of its `polygons`, given in the pad's own frame.
   `geom::convex_pieces` cuts it into convex pieces for the checks; the pieces are one conductor.
 * A zone counts as the copper it is poured to: it connects a pad, via or track of its net where
@@ -564,8 +568,9 @@ net's copper grown by its clearance, minus keep-outs and zones of higher priorit
 no pad are removed; pads of the net connect by thermal bridges, narrowed where the full width has no
 room. The result feeds the DRC, the ratsnest, Gerber output and the analysis, so all four see the
 same copper. The polygons are cut and grown on whole nanometres (`clip.rs`), so the result does not
-depend on the order of the items. `pour` remembers the zones it poured last by their exact input: an
-edit pours only the zones it reaches, and undo pours nothing. The rules follow KiCad's, and
+depend on the order of the items. The stretches of a track are cut out as one band, as an arc is many
+short ones. `pour` remembers the zones it poured last by their exact input: an edit pours only the
+zones it reaches, and undo pours nothing. The rules follow KiCad's, and
 `electura-footprints/tests/kicad_zones.rs` compares the copper and the findings with KiCad's own.
 
 **The shape of the board** (`electura-core/src/shape.rs`, `ui/src/board/shape.js`, `A5`). The outline and the
@@ -602,6 +607,20 @@ The project changes once, when a track is finished (`route.finish`), which is on
 `route.run` does a whole drawing in one command, for scripts and the assistant, and `route.lengths`
 tells how long nets are, vias included. A pushed track keeps `auto`; a dragged or lengthened one
 loses it.
+
+**Curved tracks** (`electura-route/src/{curve,round}.rs`, `ui/src/board/route/arcs.js`, `A6`). Ways are looked for
+along points, with the arcs as the points the check sees as well. To change a track, its round corners are made
+sharp, and what comes out is rounded again: each corner with the radius it had, a new one with the radius that was
+asked for, or as much as its sides and the copper around it have room for. A small cut corner that pushing leaves
+counts as one corner. Dragging an arc changes its radius. `route.round` does it for tracks that are there, and says
+which corners got less. Meanders and pairs are laid with room for their arcs from the start.
+
+**Teardrops** (`electura-core/src/teardrop.rs`, `A6`). They follow from the rules and the tracks, so nothing is
+stored and they are right again after each change. One is as wide as asked where the pad is as wide, and as narrow
+as its track a given way outside the pad; it follows the bends of the track. Where it would break a distance it is
+made smaller, or left out. `copper_items`, the one list of copper, has them in convex pieces right after their
+track, so the check, zones, analysis and plots all see them. KiCad gets them as settings of pads and vias and as the
+copper it would fill itself.
 
 What the rules say about it: between the two nets of a pair the gap of the pair counts where it is
 less than the clearance, and nets that are to be equally long give the warning `length` once they are
@@ -1049,4 +1068,5 @@ its description inside.
 * **Interface:** each feature is used by hand in the browser build in both themes before it is
   called done; its logic outside the canvas has tests that run in Node.
 * **Speed, on a board of 300 components and 2,000 track segments:** checks finish within 200 ms of
-  an edit, drawing stays at 60 frames per second, opening takes less than 2 seconds.
+  an edit, drawing stays at 60 frames per second, opening takes less than 2 seconds. `f64::hypot` is slow in
+  WebAssembly: code that measures a lot uses `geom::length`.

@@ -636,7 +636,7 @@ impl HeatAnalyser {
         let mut out = Vec::new();
         for t in self.board().tracks.iter().filter(|t| self.nets.iter().any(|n| n.name == t.net)) {
             let size = (t.width / 4.0).clamp(0.05, 0.5) / k;
-            out.extend(t.pts.windows(2).map(|w| Fine { shape: Shape::capsule(w[0], w[1], t.width / 2.0), size }));
+            out.extend(t.points().windows(2).map(|w| Fine { shape: Shape::capsule(w[0], w[1], t.width / 2.0), size }));
         }
         for part in self.given.parts.iter().filter(|p| p.power > 0.0) {
             let pads: Vec<&PlacedPad> = self.pads.iter().filter(|p| p.reference == part.reference).collect();
@@ -1083,7 +1083,7 @@ impl HeatAnalyser {
         };
         let track = carrier.item.strip_prefix("t:").and_then(|id| self.board().tracks.iter().find(|t| t.id == id));
         if let (Some(layer), Some(t)) = (carrier.layer, track) {
-            for w in t.pts.windows(2) {
+            for w in t.points().windows(2) {
                 let steps = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]).ceil() as usize).clamp(1, 1000);
                 (0..=steps).for_each(|i| look(layer, [0, 1].map(|k| w[0][k] + (w[1][k] - w[0][k]) * i as f64 / steps as f64)));
             }

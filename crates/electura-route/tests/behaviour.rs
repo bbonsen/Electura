@@ -8,7 +8,7 @@ use electura_core::board::placed_pads;
 use electura_core::drc::check;
 use electura_core::netlist::{netlist, Severity};
 use electura_core::*;
-use electura_route::{Begin, How, Mode, Patch, Session, Step, Wish, P};
+use electura_route::{round, Begin, How, Mode, Patch, Session, Step, Wish, P};
 
 fn faults(p: &Project) -> Vec<String> {
     check(p).issues.into_iter().filter(|i| i.severity == Severity::Error && i.code != "unrouted").map(|i| i.message).collect()
@@ -169,18 +169,19 @@ fn pair() -> Design {
 
 /// The part of two tracks that is as close as the gap asks.
 fn side_by_side(p: &Project, width: f64, gap: f64) -> f64 {
+    // Between arcs it is up to 0.002 mm more.
     let of = |net: &str| p.board.as_ref().unwrap().tracks.iter().filter(|t| t.net == net).cloned().collect::<Vec<_>>();
     let (a, b) = (of("D+"), of("D-"));
-    let near = |q: P, layer: usize| b.iter().filter(|t| t.layer == layer).flat_map(|t| t.pts.windows(2)).map(|s| geom::point_segment_distance(q, s[0], s[1])).fold(f64::INFINITY, f64::min);
+    let near = |q: P, layer: usize| b.iter().filter(|t| t.layer == layer).flat_map(|t| t.points().windows(2).map(|s| [s[0], s[1]]).collect::<Vec<_>>()).map(|s| geom::point_segment_distance(q, s[0], s[1])).fold(f64::INFINITY, f64::min);
     let mut sum = 0.0;
     for t in &a {
-        for s in t.pts.windows(2) {
+        for s in t.points().windows(2) {
             let l = lengths::along(s);
             let n = (l / 0.05).ceil();
             for i in 0..n as usize {
                 let f = (i as f64 + 0.5) / n;
                 let d = near([s[0][0] + (s[1][0] - s[0][0]) * f, s[0][1] + (s[1][1] - s[0][1]) * f], t.layer);
-                sum += if (d - width - gap).abs() < 1e-3 { l / n } else { 0.0 };
+                sum += if (d - width - gap).abs() < 5e-3 { l / n } else { 0.0 };
             }
         }
     }
@@ -300,5 +301,203 @@ fn a_pair_goes_on_nearly_straight() {
             assert!(s.place());
         }
         after(&d, &s.finish());
+    }
+}
+
+// ---- arcs ----------------------------------------------------------------------------------------
+
+fn radii(t: &Track) -> Vec<f64> {
+    t.path().iter().filter_map(|p| if let shape::Piece::Arc(a) = p { Some((a.radius * 1000.0).round() / 1000.0) } else { None }).collect()
+}
+
+/// Nothing turns at a point: each part goes on the way the last one went.
+fn smooth(t: &Track) -> bool {
+    let path = t.path();
+    let to = |p: &shape::Piece, end: bool| -> P {
+        let pts = match p {
+            shape::Piece::Line(l) => return [(l[1][0] - l[0][0]) / p.length(), (l[1][1] - l[0][1]) / p.length()],
+            shape::Piece::Arc(a) => a,
+        };
+        let q = if end { pts.to } else { pts.from };
+        let r = [(q[0] - pts.centre[0]) / pts.radius, (q[1] - pts.centre[1]) / pts.radius];
+        if pts.angle > 0.0 { [-r[1], r[0]] } else { [r[1], -r[0]] }
+    };
+    path.windows(2).all(|w| {
+        let (a, b) = (to(&w[0], true), to(&w[1], false));
+        a[0] * b[0] + a[1] * b[1] > 0.9999
+    })
+}
+
+fn with(radius: f64) -> How {
+    How { radius: Some(radius), ..Default::default() }
+}
+
+fn of_net<'a>(patch: &'a Patch, net: &str) -> &'a Track {
+    patch.tracks.iter().find(|t| t.net == net).expect("a track of that net")
+}
+
+#[test]
+fn corners_are_round_while_drawing_at_the_last_click_too() {
+    let mut d = Design::new();
+    d.add("R1", "R", 20.0, 40.0, &[("1", "X"), ("2", "A")]);
+    let mut s = begin(&d, "A", [20.8, 40.0]);
+    let step = s.step([30.0, 44.0], &with(2.0));
+    assert_eq!((radii(of_net(&step.patch, "A")), step.radius), (vec![2.0], None));
+    assert!(s.place());
+    // The next stretch turns where the last one ended.
+    let step = s.step([30.0, 60.0], &with(2.0));
+    let t = of_net(&step.patch, "A");
+    assert_eq!((step.patch.tracks.len(), radii(t)), (1, vec![2.0, 2.0]));
+    assert!(smooth(t), "{t:?}");
+    assert!((step.lengths[0] - t.length()).abs() < 1e-9);
+    after(&d, &step.patch);
+    // Where there is no room for it, it is smaller and that is said.
+    let step = s.step([30.0, 45.0], &with(2.0));
+    let least = step.radius.expect("a corner with less");
+    assert!(least < 2.0 && radii(of_net(&step.patch, "A")).iter().any(|r| (r - least).abs() < 2e-3), "{least} {:?}", radii(of_net(&step.patch, "A")));
+    // Taken back, and without a radius as it always was.
+    assert!(s.back().patch.is_empty());
+    assert!(go(&mut s, [30.0, 60.0]).patch.tracks.iter().all(|t| t.arcs.is_empty()));
+}
+
+/// As `crossing`, with two round corners in the track of B.
+fn round_crossing() -> Design {
+    let mut d = crossing();
+    d.board().tracks[0].pts = vec![[15.8, 45.0], [30.0, 45.0], [34.0, 49.0], [64.2, 49.0], [64.2, 45.0]];
+    let r = round(&d.project, &netlist(&d.project), &["t1".into()], 3.0).unwrap();
+    assert_eq!((r.round, r.limited.len(), r.patch.tracks.len()), (3, 0, 1));
+    r.patch.apply(d.board());
+    assert_eq!(radii(&d.board().tracks[0]), [3.0; 3]);
+    d
+}
+
+#[test]
+fn a_track_that_is_pushed_keeps_its_arcs() {
+    let d = round_crossing();
+    let before = radii(&d.project.board.as_ref().unwrap().tracks[0]);
+    let mut s = begin(&d, "A", [20.8, 40.0]);
+    // Against the straight part in the middle: the arcs stay, and what is new is round too.
+    let step = go(&mut s, [40.0, 48.9]);
+    assert_eq!(step.blocked, None);
+    let b = of_net(&step.patch, "B");
+    assert!(smooth(b) && b.pts.iter().any(|p| p[1] > 49.0), "{b:?}");
+    assert!(radii(b).len() >= 2 && radii(b).iter().all(|r| *r == before[0]), "{:?}", radii(b));
+    after(&d, &step.patch);
+    // Against an arc.
+    let step = go(&mut s, [34.0, 48.6]);
+    assert_eq!(step.blocked, None);
+    assert!(!of_net(&step.patch, "B").arcs.is_empty());
+    after(&d, &step.patch);
+    // And away from it, it is as it was.
+    assert!(go(&mut s, [30.0, 41.0]).patch.tracks.iter().all(|t| t.net == "A"));
+}
+
+#[test]
+fn a_dragged_stretch_keeps_the_radius_of_its_corners() {
+    let d = round_crossing();
+    let mut s = Session::drag(&d.project, &netlist(&d.project), "t1", [45.0, 49.0]).unwrap();
+    let step = go(&mut s, [45.0, 52.0]);
+    assert_eq!(step.blocked, None);
+    let b = of_net(&step.patch, "B");
+    assert!(b.pts.iter().any(|p| p[1] == 52.0) && b.pts.iter().all(|p| p[1] <= 52.0), "{b:?}");
+    assert_eq!(radii(b), [3.0; 3]);
+    assert!(smooth(b));
+    after(&d, &step.patch);
+}
+
+#[test]
+fn dragging_an_arc_gives_it_another_radius() {
+    let d = round_crossing();
+    let t = d.project.board.as_ref().unwrap().tracks[0].clone();
+    // The right angle on the right, where the corner is at (64.2, 49).
+    let arc = t.path().into_iter().rev().find_map(|p| if let shape::Piece::Arc(a) = p { Some(a) } else { None }).unwrap();
+    let at = arc.middle();
+    let mut s = Session::drag(&d.project, &netlist(&d.project), "t1", at).unwrap();
+    let step = go(&mut s, [at[0] + 0.5, at[1] + 0.5]);
+    let b = of_net(&step.patch, "B");
+    // From the corner to the arc it is √2 − 1 of the radius.
+    let want = 3.0 - 0.5 * 2f64.sqrt() / (2f64.sqrt() - 1.0);
+    assert!((radii(b)[2] - want).abs() < 2e-3 && radii(b)[..2] == [3.0, 3.0], "{:?}, {want}", radii(b));
+    assert!(smooth(b));
+    after(&d, &step.patch);
+    // No larger than the short side allows, and that is said.
+    let step = go(&mut s, [at[0] - 2.0, at[1] - 2.0]);
+    assert!((radii(of_net(&step.patch, "B"))[2] - 4.0).abs() < 2e-3 && step.radius.is_some_and(|r| (r - 4.0).abs() < 2e-3), "{:?}", step.radius);
+}
+
+#[test]
+fn an_arc_that_is_no_corner_gets_flatter_or_rounder() {
+    let mut d = crossing();
+    d.board().tracks[0].pts = vec![[15.8, 45.0], [64.2, 45.0]];
+    d.board().tracks[0].arcs = vec![ArcSide { at: 0, angle: -60.0 }];
+    let at = d.board().tracks[0].path()[0].middle();
+    let mut s = Session::drag(&d.project, &netlist(&d.project), "t1", at).unwrap();
+    let step = go(&mut s, [at[0], at[1] + 3.0]);
+    let b = of_net(&step.patch, "B");
+    assert_eq!((b.pts.as_slice(), b.arcs.len()), (&[[15.8, 45.0], [64.2, 45.0]][..], 1));
+    let now = b.path()[0].middle();
+    assert!((now[0] - at[0]).hypot(now[1] - at[1] - 3.0) < 1e-3, "{now:?}");
+}
+
+#[test]
+fn rounding_stops_at_what_joins_and_says_what_has_no_room() {
+    let mut d = Design::new();
+    // A right angle with a branch at its corner, and one that a via of another net sits in.
+    d.track("A", 0, 0.25, &[[10.0, 10.0], [20.0, 10.0], [20.0, 20.0], [40.0, 20.0]]);
+    d.track("A", 0, 0.25, &[[20.0, 10.0], [25.0, 10.0]]);
+    d.via("B", 21.5, 18.5);
+    let list = netlist(&d.project);
+    let ids: Vec<String> = vec!["t1".into(), "t2".into()];
+    let r = round(&d.project, &list, &ids, 5.0).unwrap();
+    assert_eq!(r.limited.len(), 1, "{r:?}");
+    assert_eq!((r.limited[0].at, r.limited[0].asked), ([20.0, 20.0], 5.0));
+    assert!(r.limited[0].got > 2.0 && r.limited[0].got < 3.6, "{r:?}");
+    let p = after(&d, &r.patch);
+    let b = p.board.as_ref().unwrap();
+    assert!(b.tracks.iter().any(|t| t.pts.contains(&[20.0, 10.0])), "the corner with the branch is where it was");
+    // Sharp again.
+    let back = round(&p, &list, &["t1".into()], 0.0).unwrap();
+    let mut q = p.clone();
+    back.patch.apply(q.board.as_mut().unwrap());
+    assert!(q.board.as_ref().unwrap().tracks.iter().all(|t| t.arcs.is_empty()));
+    assert!((length_of(&q, "A") - length_of(&d.project, "A")).abs() < 1e-5);
+    // A locked track stays.
+    d.board().tracks[0].locked = true;
+    let r = round(&d.project, &list, &ids, 5.0).unwrap();
+    assert_eq!((r.locked, r.patch.is_empty()), (vec!["t1".to_string()], true));
+    assert!(round(&d.project, &list, &["no".into()], 1.0).is_err() && round(&d.project, &list, &ids, -1.0).is_err());
+}
+
+#[test]
+fn a_pair_turns_around_one_centre() {
+    let d = pair();
+    let b = d.project.board.as_ref().unwrap();
+    let (width, gap) = (b.rules.pairs[0].width, b.rules.pairs[0].gap);
+    let pads = placed_pads(&d.project, &netlist(&d.project));
+    let pad = pads.iter().find(|p| p.net == b.rules.pairs[0].nets[0]).unwrap();
+    let net = b.rules.pairs[0].nets[0].clone();
+    let mut s = Session::pair(&d.project, &netlist(&d.project), &Begin { at: [pad.x, pad.y], layer: 0, net, width: None }).unwrap();
+    let step = s.step([pad.x + 12.0, pad.y + 15.0], &with(3.0));
+    assert_eq!(step.blocked, None);
+    let p = after(&d, &step.patch);
+    let apart = side_by_side(&p, width, gap);
+    assert!(apart > 5.0, "side by side over {apart} mm");
+    let arcs: Vec<_> = step.patch.tracks.iter().flat_map(|t| t.path()).filter_map(|p| if let shape::Piece::Arc(a) = p { Some(a) } else { None }).collect();
+    let with_one_centre = arcs.iter().enumerate().any(|(i, a)| arcs[i + 1..].iter().any(|b| (a.centre[0] - b.centre[0]).hypot(a.centre[1] - b.centre[1]) < 1e-3 && ((a.radius - b.radius).abs() - width - gap).abs() < 0.005));
+    assert!(with_one_centre, "{arcs:?}");
+}
+
+#[test]
+fn meanders_with_round_corners_are_as_long_as_asked() {
+    let d = crossing();
+    let wish = Wish { target: 60.0, ..Default::default() };
+    for radius in [0.1, 0.25, 5.0] {
+        let mut s = Session::tune(&d.project, &netlist(&d.project), "t1", [20.0, 45.0], &wish).unwrap();
+        let step = s.step([60.0, 45.0], &with(radius));
+        assert_eq!(step.blocked, None);
+        let b = of_net(&step.patch, "B");
+        assert!(b.arcs.len() >= 8 && smooth(b), "{radius}: {b:?}");
+        let p = after(&d, &step.patch);
+        assert!((length_of(&p, "B") - 60.0).abs() < 1e-3, "{radius}: {}", length_of(&p, "B"));
     }
 }

@@ -3,6 +3,7 @@
 import { colors, padPath } from '../../board/render.js';
 import { state } from '../../store.js';
 import * as M from '../../board/model.js';
+import { traceTrack } from '../../board/route/arcs.js';
 import { extent, unpack, valueAt } from './field.js';
 import { digits, evenLevels } from './scale.js';
 
@@ -53,8 +54,7 @@ export function heatMap(result) {
       }
       for (const t of M.board()?.tracks || []) {
         if (t.layer !== layer) continue;
-        ctx.beginPath();
-        t.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        traceTrack(ctx, t);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;

@@ -190,7 +190,7 @@ impl Ground {
         }
         for t in board.tracks.iter().filter(|t| t.layer < layers && !mine(&t.id, false)) {
             let net = net_of(&t.net);
-            for s in t.pts.windows(2) {
+            for s in t.points().windows(2) {
                 if let Some(n) = net {
                     nets[n].fixed.push(fixed.len());
                 }

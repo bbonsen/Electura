@@ -6,11 +6,13 @@
 //! there is room. The outlines only offer places: whether a stretch is free is measured on the true
 //! shapes, by the measure of the design rule check.
 
+use crate::curve::*;
 use crate::figure::*;
 use crate::world::*;
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
+use std::hash::{BuildHasherDefault, Hasher};
 
 pub struct Way<'a> {
     pub w: &'a World,
@@ -26,6 +28,30 @@ const ASIDE: f64 = 1.3;
 
 /// How far around a place to look for a way, in millimetres: first close by, then further.
 const MARGINS: [f64; 3] = [1.6, 5.0, 14.0];
+
+/// Numbers as keys of a map that is made anew for every look for a way: quick is what matters.
+#[derive(Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 29
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.write_u64(u64::from(*b)));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_i64(&mut self, n: i64) {
+        self.write_u64(n as u64);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+}
+
+type Map<K, V> = HashMap<K, V, BuildHasherDefault<Quick>>;
 
 struct Hop {
     cost: f64,
@@ -60,7 +86,7 @@ struct Rail {
 #[derive(Default)]
 struct Nodes {
     at: Vec<P>,
-    known: HashMap<(i64, i64), usize>,
+    known: Map<(i64, i64), usize>,
 }
 
 impl Nodes {
@@ -89,6 +115,11 @@ impl Way<'_> {
 
     pub fn all_free(&self, pts: &[P]) -> bool {
         pts.windows(2).all(|s| self.free(s[0], s[1]))
+    }
+
+    /// A line that had arcs, or is to have some, with its corners rounded off as far as there is room.
+    pub fn rounded(&self, pts: &[P], wants: &[Want], rest: &[electura_core::shape::Arc], radius: f64) -> Rounded {
+        rounded(pts, wants, rest, radius, &|a, b| self.free(a, b))
     }
 
     /// What is in the way of a stretch.
@@ -193,9 +224,11 @@ impl Way<'_> {
             return None;
         }
         let mut nodes = Nodes::default();
+        nodes.known.reserve(rings.len() * 24);
         let mut rails: Vec<Rail> = Vec::new();
         let mut rail = |a: P, b: P, own: bool, nodes: &mut Nodes| {
-            let cuts = vec![(0.0, nodes.number(a)), (1.0, nodes.number(b))];
+            let mut cuts = Vec::with_capacity(8);
+            cuts.extend([(0.0, nodes.number(a)), (1.0, nodes.number(b))]);
             rails.push(Rail { a, b, own, cuts });
         };
         for s in pts.windows(2) {
@@ -227,7 +260,7 @@ impl Way<'_> {
         self.cut(&mut rails, &mut nodes);
 
         // From each node: (other node, length, along the line, checked).
-        let mut ways: Vec<Vec<(usize, f64, bool)>> = vec![Vec::new(); nodes.at.len()];
+        let mut ways: Vec<Vec<(usize, f64, bool)>> = (0..nodes.at.len()).map(|_| Vec::with_capacity(4)).collect();
         for r in &mut rails {
             r.cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
             for s in r.cuts.windows(2) {
@@ -245,8 +278,9 @@ impl Way<'_> {
             return None;
         }
         let mut best: Vec<(f64, usize)> = vec![(f64::INFINITY, usize::MAX); nodes.at.len()];
-        let mut open: HashMap<(usize, usize), bool> = HashMap::new();
-        let mut heap = BinaryHeap::new();
+        let mut open: Map<(usize, usize), bool> = Map::default();
+        open.reserve(nodes.at.len());
+        let mut heap = BinaryHeap::with_capacity(nodes.at.len());
         best[start].0 = 0.0;
         heap.push(Hop { cost: dist(pts[0], nodes.at[goal]), node: start });
         while let Some(Hop { cost, node }) = heap.pop() {

@@ -78,10 +78,12 @@ fn full() -> Value {
                 "minAnnularRing": 0.13, "edgeClearance": 0.3, "componentClearance": 0.25,
                 "holeClearance": 0.25, "silkClearance": 0.1, "cutter": 0.8,
                 "pairs": [{ "name": "USB", "nets": ["D+", "D-"], "width": 0.2, "gap": 0.15 }],
-                "lengths": [{ "nets": ["CLK", "DATA"], "target": 42.0, "tolerance": 0.5 }, { "nets": ["A", "B"], "tolerance": 1.0 }]
+                "lengths": [{ "nets": ["CLK", "DATA"], "target": 42.0, "tolerance": 0.5 }, { "nets": ["A", "B"], "tolerance": 1.0 }],
+                "teardrops": { "length": 0.5, "maxLength": 1.0, "width": 1.0, "maxWidth": 2.0 },
+                "classes": { "Power": { "nets": ["V*"], "teardrops": { "off": true, "length": 0.5, "maxLength": 1.0, "width": 1.0, "maxWidth": 2.0, "curved": true } } }
             },
             "components": [{ "ref": "H1", "footprint": "x:Hole", "x": 3.0, "y": 3.0, "rot": 0.0, "side": "top", "free": true }],
-            "tracks": [{ "id": "t1", "net": "CLK", "layer": 0, "width": 0.25, "pts": [[1.0, 1.0], [2.0, 1.0]], "auto": true }],
+            "tracks": [{ "id": "t1", "net": "CLK", "layer": 0, "width": 0.25, "pts": [[1.0, 1.0], [2.0, 1.0]], "arcs": [{ "at": 0, "angle": -90.0 }], "auto": true }],
             "vias": [{ "id": "v1", "net": "CLK", "x": 2.0, "y": 1.0, "diameter": 0.6, "drill": 0.3, "from": 0, "to": 1, "auto": true }],
             "zones": [{
                 "id": "z1", "net": "GND", "layer": 1, "outline": [[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]],
@@ -100,8 +102,17 @@ fn every_agreed_field_is_kept_when_a_file_is_opened_and_saved() {
 }
 
 #[test]
+fn a_file_without_arcs_in_tracks_is_saved_byte_for_byte_as_it_was() {
+    let mut old = full();
+    old["board"]["tracks"][0].as_object_mut().unwrap().remove("arcs");
+    let text = serde_json::to_string(&serde_json::from_value::<Project>(old).unwrap()).unwrap();
+    assert!(text.contains(r#""pts":[[1.0,1.0],[2.0,1.0]],"auto":true}"#), "{text}");
+    assert_eq!(serde_json::to_string(&serde_json::from_str::<Project>(&text).unwrap()).unwrap(), text);
+}
+
+#[test]
 fn fields_that_are_not_used_stay_out_of_the_file() {
-    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted", "simulation"];
+    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "arcs", "teardrops", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted", "simulation"];
     // A file from before the fields existed.
     let mut old = full();
     fn strip(v: &mut Value, keys: &[&str]) {

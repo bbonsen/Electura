@@ -44,7 +44,7 @@ fn through(board: &Board, pads: &[PlacedPad], via: &Via) -> f64 {
     let mut met: Vec<usize> = board
         .tracks
         .iter()
-        .filter(|t| t.net == via.net && t.pts.windows(2).any(|s| point_segment_distance(p, s[0], s[1]) <= r + t.width / 2.0 + TOUCH))
+        .filter(|t| t.net == via.net && t.points().windows(2).any(|s| point_segment_distance(p, s[0], s[1]) <= r + t.width / 2.0 + TOUCH))
         .map(|t| t.layer)
         .collect();
     // A pad on several layers is joined on each of them already.
@@ -58,7 +58,7 @@ fn through(board: &Board, pads: &[PlacedPad], via: &Via) -> f64 {
 
 /// The length of a net's copper.
 pub fn of_net(board: &Board, pads: &[PlacedPad], net: &str) -> f64 {
-    let tracks: f64 = board.tracks.iter().filter(|t| t.net == net).map(|t| along(&t.pts)).sum();
+    let tracks: f64 = board.tracks.iter().filter(|t| t.net == net).map(Track::length).sum();
     tracks + board.vias.iter().filter(|v| v.net == net).map(|v| through(board, pads, v)).sum::<f64>()
 }
 

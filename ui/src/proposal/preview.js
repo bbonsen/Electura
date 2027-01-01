@@ -3,6 +3,7 @@
 
 import { currentSheet } from '../store.js';
 import * as M from '../board/model.js';
+import { trackPoints } from '../board/route/arcs.js';
 import { outlineOf } from '../board/shape.js';
 import { labelBox, drawSymbol, partColors, theme } from '../render.js';
 import { partBox } from '../geom.js';
@@ -61,7 +62,7 @@ function path(ctx, pts, closed = false) {
 }
 
 function drawBoardItem(ctx, { kind, item }, project, px) {
-  if (kind === 'tracks') { ctx.lineWidth = Math.max(item.width, 2 * px); return path(ctx, item.pts); }
+  if (kind === 'tracks') { ctx.lineWidth = Math.max(item.width, 2 * px); return path(ctx, trackPoints(item)); }
   ctx.lineWidth = 2 * px;
   if (kind === 'components') {
     const b = M.footprintBox(project.footprints?.[item.footprint]);

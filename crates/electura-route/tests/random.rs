@@ -10,7 +10,7 @@ use electura_core::board::placed_pads;
 use electura_core::drc::check;
 use electura_core::netlist::netlist;
 use electura_core::*;
-use electura_route::{Begin, How, Mode, Posture, Session, Wish, P};
+use electura_route::{round, Begin, How, Mode, Posture, Session, Wish, P};
 
 use crowded::Random;
 
@@ -19,7 +19,7 @@ fn index(r: &mut Random, n: usize) -> usize {
 }
 
 /// A board as it is after automatic routing, with some of it locked.
-fn routed(name: &str, r: &mut Random) -> Project {
+fn routed(name: &str, r: &mut Random, arcs: bool) -> Project {
     let start = match name {
         "plane" => with_plane(board_of("sensor"), 1),
         "crowded" => crowded::crowded(40, 250, 3),
@@ -27,6 +27,18 @@ fn routed(name: &str, r: &mut Random) -> Project {
         _ => board_of(name),
     };
     let mut p = if name == "crowded" { start } else { electura_autoroute::route(&start, &Default::default()).unwrap().proposal.project };
+    if arcs {
+        // Each track with a radius of its own, as far as there is room.
+        for id in board(&p).tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>() {
+            if !board(&p).tracks.iter().any(|t| t.id == id) {
+                continue;
+            }
+            let done = round(&p, &netlist(&p), &[id], r.pick(&[0.0, 0.3, 1.0, 1.0, 2.5, 8.0])).unwrap();
+            done.patch.apply(board_mut(&mut p));
+        }
+        let many = board(&p).tracks.iter().filter(|t| !t.arcs.is_empty()).count();
+        assert!(many * 4 > board(&p).tracks.len(), "only {many} of {} tracks have arcs", board(&p).tracks.len());
+    }
     // Any two nets that have copper close to each other can be a pair.
     let all = starts(&p);
     for n in 0..6 {
@@ -50,8 +62,7 @@ fn starts(p: &Project) -> Vec<(String, usize, P)> {
     let mut out: Vec<(String, usize, P)> = placed_pads(p, &netlist(p)).iter().filter(|p| !p.net.is_empty()).map(|p| (p.net.clone(), p.first_layer, [p.x, p.y])).collect();
     out.extend(b.vias.iter().map(|v| (v.net.clone(), v.from, [v.x, v.y])));
     out.extend(b.tracks.iter().filter(|t| t.pts.len() > 1).map(|t| {
-        let (a, b) = (t.pts[0], t.pts[1]);
-        (t.net.clone(), t.layer, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0])
+        (t.net.clone(), t.layer, t.path()[0].middle())
     }));
     out
 }
@@ -71,7 +82,7 @@ struct Tally {
     changed: usize,
 }
 
-fn play(p: &mut Project, r: &mut Random, turns: usize, name: &str) -> Tally {
+fn play(p: &mut Project, r: &mut Random, turns: usize, name: &str, arcs: bool) -> Tally {
     let mut tally = Tally { steps: 0, blocked: 0, done: 0, changed: 0 };
     let (known, mut open) = state(p);
     assert!(name == "crowded" || known.is_empty(), "{name}: {known:?}");
@@ -100,9 +111,10 @@ fn play(p: &mut Project, r: &mut Random, turns: usize, name: &str) -> Tally {
             }
             7..=9 => {
                 let t = &b.tracks[index(r, b.tracks.len())];
-                let k = index(r, t.pts.len() - 1);
+                let pts = t.points();
+                let k = index(r, pts.len() - 1);
                 let f = r.below(1.0);
-                let at = [t.pts[k][0] + (t.pts[k + 1][0] - t.pts[k][0]) * f, t.pts[k][1] + (t.pts[k + 1][1] - t.pts[k][1]) * f];
+                let at = [pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f];
                 (Session::drag(p, &list, &t.id, at), at)
             }
             10 if !b.vias.is_empty() => {
@@ -131,6 +143,7 @@ fn play(p: &mut Project, r: &mut Random, turns: usize, name: &str) -> Tally {
                 posture: r.pick(&[Posture::Diagonal, Posture::Straight]),
                 exact,
                 via: what <= 6 && r.below(1.0) < 0.2,
+                radius: if arcs { r.pick(&[None, Some(0.4), Some(1.0), Some(3.0)]) } else { None },
             };
             let step = s.step(to, &how);
             tally.steps += 1;
@@ -173,12 +186,12 @@ fn play(p: &mut Project, r: &mut Random, turns: usize, name: &str) -> Tally {
     tally
 }
 
-fn through(name: &str, seed: u64) {
+fn through(name: &str, seed: u64, arcs: bool) {
     let turns = std::env::var("TURNS").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
     let other: u64 = std::env::var("SEED").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
     let mut r = Random(seed + 1000 * other);
-    let mut p = routed(name, &mut r);
-    let t = play(&mut p, &mut r, turns, name);
+    let mut p = routed(name, &mut r, arcs);
+    let t = play(&mut p, &mut r, turns, name, arcs);
     println!("{name}: {} steps, {} blocked, {} finished, {} changed the board", t.steps, t.blocked, t.done, t.changed);
     // A router that refuses everything would pass all of the above. Many of these steps are aimed at
     // places nobody can get to, on the full boards close to half.
@@ -187,7 +200,13 @@ fn through(name: &str, seed: u64) {
 }
 
 macro_rules! boards {
-    ($($test:ident $name:literal $seed:literal)*) => { $(#[test] fn $test() { through($name, $seed); })* };
+    ($($test:ident $name:literal $seed:literal)*) => {
+        $(#[test] fn $test() { through($name, $seed, false); })*
+        /// The same with arcs in the tracks that are there, and in what is drawn.
+        mod with_arcs {
+            $(#[test] fn $test() { super::through($name, $seed, true); })*
+        }
+    };
 }
 
 boards! {

@@ -81,7 +81,8 @@ test('a schematic and its board open as one project, with what was not carried o
   assert.ok(state.dirty, 'it is not in a file of ours yet');
   assert.equal(state.project.board.components.filter((c) => !c.free).length, 8);
   assert.ok($('formats').open);
-  assert.match($('formats').textContent, /Eagle design opened.*module: 2 sheets, a board with \d+ components\..*curved tracks/);
+  assert.match($('formats').textContent, /Eagle design opened.*module: 2 sheets, a board with \d+ components\..*Not carried over: 1 × lines and shapes/);
+  assert.ok(state.project.board.tracks.some((t) => t.arcs?.length), 'curved tracks are arcs');
   $('formats').close();
 });
 

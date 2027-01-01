@@ -5,6 +5,7 @@
 //! nothing new and says what is in the way.
 
 use crate::build::{patch, world, Patch};
+use crate::curve::*;
 use crate::drag::Grip;
 use crate::figure::*;
 use crate::pair::Twin;
@@ -43,6 +44,15 @@ pub struct How {
     pub exact: bool,
     /// End in a via.
     pub via: bool,
+    /// Round the corners with this radius, as far as there is room. Not given or 0: they stay sharp.
+    pub radius: Option<f64>,
+}
+
+impl How {
+    /// The radius its corners get, 0 when they stay sharp.
+    pub(crate) fn round(&self) -> f64 {
+        self.radius.filter(|r| r.is_finite() && *r > 0.0).unwrap_or(0.0)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -65,6 +75,9 @@ pub struct Step {
     pub blocked: Option<Blocked>,
     /// The whole length of each net that is being drawn, in millimetres.
     pub lengths: Vec<f64>,
+    /// The smallest radius of a corner that had no room for the one asked for; 0 when it stayed sharp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
 }
 
 /// Looks at the board a single step may take. The slowest steps on the speed board of ARCHITECTURE
@@ -80,6 +93,27 @@ pub(crate) struct Stand {
     pub layer: usize,
     /// What a pair has on this layer so far.
     pub pair: Option<Twin>,
+    /// What a track with round corners has on this layer so far.
+    pub run: Option<Run>,
+    /// See [`Step::radius`].
+    pub least: Option<f64>,
+}
+
+impl Stand {
+    pub fn new(mark: usize, at: Vec<P>, layer: usize) -> Stand {
+        Stand { mark, at, layer, pair: None, run: None, least: None }
+    }
+}
+
+/// A track with round corners is drawn anew as a whole with every step, so that the corner at the last
+/// click is round as well.
+#[derive(Clone, Debug)]
+pub(crate) struct Run {
+    head: Id,
+    half: f64,
+    /// Its corners as if they were sharp.
+    pts: Vec<P>,
+    wants: Vec<Want>,
 }
 
 #[derive(Clone, Debug)]
@@ -158,7 +192,7 @@ impl Session {
         let base = names.iter().map(|n| lengths::of_net(board, &pads, n)).collect();
         let depths = (0..w.layers).map(|l| lengths::depth(&board.stackup, 0, l)).collect();
         let mark = w.mark();
-        let stand = Stand { mark, at, layer, pair: None };
+        let stand = Stand::new(mark, at, layer);
         Ok(Session { w, task, nets, half, via: (board.rules.via_diameter / 2.0, board.rules.via_drill), stands: vec![stand], next: None, last: Step::default(), kept: Vec::new(), base, depths })
     }
 
@@ -199,11 +233,11 @@ impl Session {
             Task::Track | Task::Grab => self.go(to, how),
             &Task::Pair { gap } => self.go_pair(to, how, gap),
             Task::Drag(grip) => self.go_drag(to, how, grip.clone()),
-            Task::Tune(meander) => self.go_tune(to, meander.clone()),
+            Task::Tune(meander) => self.go_tune(to, how, meander.clone()),
         };
         match made {
             Ok(next) => {
-                let step = Step { patch: patch(&self.w, self.stands[0].mark), end: middle(&next.at), blocked: None, lengths: self.lengths() };
+                let step = Step { patch: patch(&self.w, self.stands[0].mark), end: middle(&next.at), blocked: None, lengths: self.lengths(), radius: next.least };
                 self.next = Some(next);
                 self.last = step.clone();
                 step
@@ -253,7 +287,7 @@ impl Session {
         }
         let mark = self.here().mark;
         self.w.back_to(mark);
-        self.last = Step { patch: patch(&self.w, self.stands[0].mark), end: middle(&self.here().at), blocked: None, lengths: self.lengths() };
+        self.last = Step { patch: patch(&self.w, self.stands[0].mark), end: middle(&self.here().at), blocked: None, lengths: self.lengths(), radius: None };
         self.last.clone()
     }
 
@@ -276,7 +310,7 @@ impl Session {
             let Some(item) = self.w.find(id) else { continue };
             let Some(n) = self.nets.iter().position(|n| *n == item.net) else { continue };
             match &item.what {
-                What::Line(l) => out[n] += length(&l.pts) - before.and_then(|b| b.line()).map_or(0.0, |l| length(&l.pts)),
+                What::Line(l) => out[n] += l.length() - before.and_then(|b| b.line()).map_or(0.0, Line::length),
                 What::Dot(_) if item.new => {
                     // The way through the board between the layers on which something joins it.
                     let joined = self.w.touching(id).into_iter().map(|t| self.w.get(t)).filter(|t| t.first == t.last).map(|t| t.first);
@@ -302,8 +336,8 @@ impl Session {
         }
     }
 
-    pub(crate) fn head(&mut self, net: usize, layer: usize, pts: Vec<P>) -> Id {
-        let line = Line { pts, ends: [None; 2], sources: Vec::new(), auto: false };
+    pub(crate) fn head(&mut self, net: usize, layer: usize, pts: Vec<P>, bows: Vec<Bow>) -> Id {
+        let line = Line { pts, bows, radius: 0.0, ends: [None; 2], sources: Vec::new(), auto: false };
         self.w.add(Item { net, first: layer, last: layer, half: self.half, what: What::Line(line), fixed: true, new: true })
     }
 
@@ -340,6 +374,8 @@ impl Session {
         let work = Cell::new(WORK);
         let pinned = self.pinned(&[from, to], layer);
         let after = if how.via { self.next_layer(layer) } else { layer };
+        let radius = how.round();
+        let run = self.here().run.clone().filter(|r| radius > 0.0 && r.half == self.half);
         self.negotiate(how.mode, &pinned, &work, &mut |s: &mut Session, solid: Solid, work: &Cell<usize>| {
             let probe = Probe::track(net, s.half, layer);
             let (end, pts) = {
@@ -357,13 +393,29 @@ impl Session {
                 (end, lead(&way, from, end, how.posture).map_err(|by| Stuck { root: None, by })?)
             };
             let mut heads = Vec::new();
-            if pts.len() >= 2 {
-                heads.push(s.head(net, layer, pts));
+            let mut stand = Stand::new(mark, vec![end], after);
+            stand.run.clone_from(&run);
+            if pts.len() >= 2 && radius > 0.0 {
+                let mut sharp = run.as_ref().map_or(Vec::new(), |r| r.pts.clone());
+                sharp.extend(pts);
+                let sharp = simplify(&sharp);
+                let wants = wanted(&sharp, run.as_ref().map_or(&[], |r| &r.wants), radius);
+                let new = if how.mode == Mode::Free { rounded(&sharp, &wants, &[], 0.0, &|_, _| true) } else { Way { w: &s.w, probe, solid, work }.rounded(&sharp, &wants, &[], 0.0) };
+                if let Some(r) = &run {
+                    s.w.set(r.head, None);
+                }
+                stand.least = least(&new.limited);
+                let head = s.head(net, layer, new.pts, new.bows);
+                heads.push(head);
+                stand.run = Some(Run { head, half: s.half, pts: sharp, wants });
+            } else if pts.len() >= 2 {
+                heads.push(s.head(net, layer, pts, Vec::new()));
             }
             if how.via {
                 heads.push(s.new_via(net, end));
+                stand.run = None;
             }
-            Ok(Laid { heads, moved: None, stand: Stand { mark, at: vec![end], layer: after, pair: None } })
+            Ok(Laid { heads, moved: None, stand })
         })
     }
 
@@ -458,6 +510,10 @@ pub(crate) fn lead(way: &Way, from: P, to: P, posture: Posture) -> Result<Vec<P>
         return Ok(second);
     }
     way.around(&first).or_else(|by| way.around(&second).map_err(|_| by))
+}
+
+pub(crate) fn least(limited: &[Limited]) -> Option<f64> {
+    limited.iter().map(|l| l.got).min_by(f64::total_cmp)
 }
 
 pub(crate) fn middle(at: &[P]) -> P {

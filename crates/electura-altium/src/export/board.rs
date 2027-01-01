@@ -140,7 +140,7 @@ pub fn board(p: &Project, b: &Board, find: &dyn Fn(&str) -> Option<Footprint>, n
     let mut all = shape::outline(b).into_owned();
     all.extend(b.components.iter().map(|c| [c.x, c.y]));
     all.extend(b.zones.iter().flat_map(|z| z.outline.iter().copied()));
-    all.extend(b.tracks.iter().flat_map(|t| t.pts.iter().copied()));
+    all.extend(b.tracks.iter().flat_map(|t| t.points().into_owned()));
     let r = if all.is_empty() { [0.0; 4] } else { points_box(&all) };
     let shift = [MARGIN - r[0], -MARGIN - r[3]];
     let copper = b.stackup.copper.len().clamp(2, 32);
@@ -169,6 +169,7 @@ pub fn board(p: &Project, b: &Board, find: &dyn Fn(&str) -> Option<Footprint>, n
             w.notes.lost.add("pads of components whose footprint is not there");
         }
     }
+    w.notes.lost.many("teardrops", electura_core::teardrop::teardrops(p, &list).len());
     w.routing(b);
     w.areas(b);
     for d in &b.drawings {
@@ -486,7 +487,15 @@ impl Writer<'_> {
     fn routing(&mut self, b: &Board) {
         for t in &b.tracks {
             let head = Head { net: self.net(&t.net), locked: t.locked, ..Head::on(self.layer(t.layer)) };
-            t.pts.windows(2).for_each(|w| self.track(w[0], w[1], t.width, head));
+            for piece in t.path() {
+                match &piece {
+                    Piece::Line([p, q]) => self.track(*p, *q, t.width, head),
+                    Piece::Arc(a) => {
+                        let [from, to] = angles(a);
+                        self.arc(a.centre, a.radius, from, to, t.width, head);
+                    }
+                }
+            }
         }
         for v in &b.vias {
             let (from, to) = (self.layer(v.from.min(v.to)), if v.from.max(v.to) == 0 { layer::BOTTOM } else { self.layer(v.from.max(v.to)) });

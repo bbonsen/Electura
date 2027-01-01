@@ -6,10 +6,11 @@
 use std::collections::BTreeMap;
 
 use electura_core::board::{bottom_layer, component_box, component_pads, pad_nets, rotate, PlacedPad, Shape};
-use electura_core::geom::{box_gap, overlaps_polygon, point_in_polygon, points_box, signed_area2};
+use electura_core::geom::{box_gap, overlaps_polygon, point_in_polygon, points_box, self_intersects, signed_area2};
 use electura_core::netlist::Netlist;
 use electura_core::pour::{Area, PouredZone};
 use electura_core::shape::{self, Piece};
+use electura_core::teardrop;
 use electura_core::{Board, BoardComponent, BoardSide, Fill, Graphic, PadKind, PadShape, Project};
 
 use crate::font;
@@ -329,8 +330,16 @@ pub fn plot(project: &Project, netlist: &Netlist, pours: &[PouredZone], preset: 
             sheets.add(LayerKind::Copper(zone.layer), object);
         }
     }
+    for drop in teardrop::teardrops(project, netlist).into_iter().filter(|d| d.layer <= bottom) {
+        // Round a bend its sides can cross; the pieces cannot.
+        let rings = if self_intersects(&drop.outline) { drop.pieces } else { vec![drop.outline] };
+        for outline in rings {
+            let object = Object { draw: Draw::Area(Area { outline, holes: Vec::new() }), used: Use::Conductor, net: Some(drop.net.clone()), pin: None };
+            sheets.add(LayerKind::Copper(drop.layer), object);
+        }
+    }
     for t in board.tracks.iter().filter(|t| t.layer <= bottom && !t.pts.is_empty() && t.width > 0.0) {
-        let draw = Draw::Line { pts: t.pts.clone(), width: t.width };
+        let draw = if t.arcs.is_empty() { Draw::Line { pts: t.pts.clone(), width: t.width } } else { Draw::Path { path: t.path(), width: t.width } };
         sheets.add(LayerKind::Copper(t.layer), Object { draw, used: Use::Conductor, net: Some(t.net.clone()), pin: None });
     }
 

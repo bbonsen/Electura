@@ -11,7 +11,7 @@ use electura_core::*;
 
 fn class(d: &mut Design, name: &str, nets: &[&str], clearance: Option<f64>, track_width: Option<f64>) {
     let nets = nets.iter().map(|n| n.to_string()).collect();
-    d.board().rules.classes.insert(name.into(), NetClass { nets, clearance, track_width, current: None });
+    d.board().rules.classes.insert(name.into(), NetClass { nets, clearance, track_width, ..Default::default() });
 }
 
 fn track_mut<'a>(d: &'a mut Design, id: &str) -> &'a mut Track {

@@ -151,7 +151,7 @@ fn facet_of(kind: Kind, field: &str) -> &str {
         (Kind::Text, _) => "text",
         (Kind::Component, "x" | "y" | "rot" | "side") => "place",
         // Who draws a track himself takes it out of the hands of the router: `auto` goes with the path.
-        (Kind::Track, "pts" | "layer" | "auto") => "path",
+        (Kind::Track, "pts" | "arcs" | "layer" | "auto") => "path",
         (Kind::Via, "x" | "y" | "from" | "to" | "diameter" | "drill" | "auto") => "path",
         (Kind::Zone, "outline" | "layer") => "outline",
         (Kind::Keepout, "outline") => "outline",

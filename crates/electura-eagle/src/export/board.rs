@@ -11,12 +11,18 @@ use electura_core::shape;
 use electura_core::board::pad_nets;
 use electura_core::connectivity::ratsnest;
 use electura_core::netlist::natural_cmp;
+use electura_core::teardrop::teardrops;
 use electura_core::{BoardSide, Fill, Graphic, Keepout, PadKind};
 use std::collections::{BTreeMap, HashMap};
 
 fn wire(a: [f64; 2], b: [f64; 2], width: f64, layer: u32) -> Element {
     let e = Element::new("wire").with("x1", number(a[0])).with("y1", number(-a[1])).with("x2", number(b[0])).with("y2", number(-b[1]));
     e.with("width", number(width)).with("layer", layer.to_string())
+}
+
+/// How far a line bends. In Eagle that is counter-clockwise.
+fn bend(piece: &shape::Piece) -> Option<String> {
+    if let shape::Piece::Arc(a) = piece { Some(number(-a.angle)) } else { None }
 }
 
 fn polygon(outline: &[[f64; 2]], width: f64, layer: u32) -> Element {
@@ -127,9 +133,10 @@ pub(super) fn write(shared: &mut Shared) -> Option<Element> {
     }
     for t in &board.tracks {
         let list = signals.entry(t.net.clone()).or_default();
-        list.extend(t.pts.windows(2).map(|w| wire(w[0], w[1], t.width, layer(t.layer))));
+        list.extend(t.path().iter().map(|piece| wire(piece.from(), piece.to(), t.width, layer(t.layer)).with_opt("curve", bend(piece))));
         shared.notes.lost.many("locks on tracks", usize::from(t.locked));
     }
+    shared.notes.lost.many("teardrops", teardrops(project, &shared.list).len());
     for v in &board.vias {
         let e = Element::new("via").with("x", number(v.x)).with("y", number(-v.y)).with("extent", format!("{}-{}", layer(v.from), layer(v.to)));
         let e = e.with("drill", number(v.drill)).with("diameter", number(v.diameter)).with_opt("locked", v.locked.then_some("yes"));
@@ -142,9 +149,7 @@ pub(super) fn write(shared: &mut Shared) -> Option<Element> {
     // --- Everything else ----------------------------------------------------------------------
     for ring in std::iter::once(shape::outline_ring(board)).chain(shape::cutout_rings(board)).filter(|r| r.pts.len() > 2) {
         plain.extend(ring.path().iter().map(|piece| {
-            // Eagle's bends are counter-clockwise.
-            let curve = if let shape::Piece::Arc(a) = piece { Some(number(-a.angle)) } else { None };
-            wire(piece.from(), piece.to(), 0.0, 20).with_opt("curve", curve)
+            wire(piece.from(), piece.to(), 0.0, 20).with_opt("curve", bend(piece))
         }));
     }
     let simple = kept(board.foreign.get(DRAWINGS));

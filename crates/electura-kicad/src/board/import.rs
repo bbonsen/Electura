@@ -10,12 +10,12 @@
 //!
 //! What Electura has no counterpart for (dimensions, images, drawings on copper and on other
 //! layers, where the name of a component stands) is kept for the way back, see [`crate::kept`],
-//! and named in a note. Teardrops are not read. Design rules are not in a board file at all (KiCad
+//! and named in a note. Teardrops become a design rule, see [`super::teardrops`]. The other rules are not in a board file at all (KiCad
 //! keeps them in the `.kicad_pro`, see [`crate::project`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{default_layer_name, drawings, r6};
+use super::{default_layer_name, drawings, r6, teardrops};
 use crate::board::export::{attributes, fields};
 use crate::footprint::{convert, named, Frame};
 use crate::kept::{self, Count, Place};
@@ -205,8 +205,9 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     let mut segments: Vec<Segment> = Vec::new();
     let mut edge_items: Vec<Sexpr> = Vec::new();
     let mut skipped: BTreeMap<&'static str, usize> = BTreeMap::new();
-    let mut arcs: Vec<Sexpr> = Vec::new();
     let mut drawn: Vec<Drawing> = Vec::new();
+    let mut drops = teardrops::Seen::default();
+    let mut tracked: BTreeSet<String> = BTreeSet::new();
     // Items as KiCad has them: drawings that are simpler here, and what there is no counterpart for.
     let (mut simpler, mut simpler_items) = (Count::default(), Vec::new());
     let mut kept_items: Vec<Sexpr> = Vec::new();
@@ -219,6 +220,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
         match item.tag() {
             Some("segment") => {
                 let (Some(a), Some(b)) = (xy(item, "start"), xy(item, "end")) else { continue };
+                tracked.insert(net_names.of(item));
                 match layers.of(item) {
                     Some(layer) => segments.push(segment(item, &[a, b], layer, nets.name(&net_names.of(item)))),
                     None => *skipped.entry("tracks on layers that are not copper layers of the board").or_default() += 1,
@@ -226,15 +228,17 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             }
             Some("arc") => {
                 let (Some(s), Some(m), Some(e)) = (xy(item, "start"), xy(item, "mid"), xy(item, "end")) else { continue };
+                tracked.insert(net_names.of(item));
                 if let Some(layer) = layers.of(item) {
-                    arcs.push(kept::clean(item, false));
                     let net = nets.name(&net_names.of(item));
-                    let pts = arc_points(s, m, e);
-                    segments.extend(pts.windows(2).map(|w| segment(item, &[(w[0][0], w[0][1]), (w[1][0], w[1][1])], layer, net.clone())));
+                    // Three points on a line are a straight track.
+                    let angle = Arc::through([s.0, s.1], [m.0, m.1], [e.0, e.1]).map_or(0.0, |a| (a.angle * 1e7).round() / 1e7);
+                    segments.push(Segment { angle, ..segment(item, &[s, e], layer, net) });
                 }
             }
             Some("via") => {
                 let Some((x, y)) = xy(item, "at") else { continue };
+                drops.joint(item, &net_names.of(item));
                 let size = item.child_f64("size").unwrap_or(0.0);
                 let span: Vec<usize> = item.child("layers").map(|l| l.args().iter().filter_map(|a| a.text()).filter_map(|n| layers.index.get(n).copied()).collect()).unwrap_or_default();
                 let (from, to) = match (span.iter().min(), span.iter().max()) {
@@ -276,8 +280,8 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                     }
                     continue;
                 }
-                if item.child("attr").is_some_and(|a| a.child("teardrop").is_some()) {
-                    *skipped.entry("teardrops").or_default() += 1;
+                if teardrops::is_zone(item) {
+                    drops.copper(&net_names.of(item));
                     continue;
                 }
                 let on = layers.all_of(item);
@@ -351,6 +355,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             Some("image") => keep(item, "images", &mut nets),
             Some("table") => keep(item, "tables", &mut nets),
             Some("target") => keep(item, "alignment targets", &mut nets),
+            Some("footprint" | "module") => item.children("pad").for_each(|p| drops.joint(p, &net_names.of(p))),
             Some("group") => *skipped.entry("groups").or_default() += 1,
             Some("generated") => *skipped.entry("length tuning patterns (their tracks were)").or_default() += 1,
             Some("embedded_files") => *skipped.entry("embedded files").or_default() += 1,
@@ -367,10 +372,6 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     kept::write(&mut board.foreign, kept::KICAD, &kept_items);
     if zero_length > 0 {
         *skipped.entry("track segments of zero length").or_default() += zero_length;
-    }
-    if !arcs.is_empty() {
-        kept::write(&mut board.foreign, kept::ARCS, &arcs);
-        notes.push(format!("{} curved track segments were approximated by short straight segments.", arcs.len()));
     }
 
     // --- Outline --------------------------------------------------------------------------------
@@ -405,6 +406,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     for (what, count) in &skipped {
         notes.push(format!("Not imported: {count} {what}."));
     }
+    notes.extend(drops.rule(&mut board.rules, &tracked, |n| nets.name(n)));
     notes.extend(nets.notes());
     notes.push(if old.is_some() {
         format!("{RULES_KEPT}: the project's rules were kept.")
@@ -823,6 +825,7 @@ fn segment(item: &Sexpr, ends: &[(f64, f64); 2], layer: usize, net: String) -> S
         layer,
         net,
         locked: is_locked(item),
+        ..Default::default()
     }
 }
 

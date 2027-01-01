@@ -228,7 +228,7 @@ impl Router {
         let mut all: Vec<(Wire, bool)> = Vec::new();
         for (i, t) in board.tracks.iter().enumerate().filter(|(_, t)| t.auto && !t.locked && t.layer < layers) {
             let Some(&net) = number.get(t.net.as_str()) else { continue };
-            all.extend(t.pts.windows(2).map(|s| (Wire { net, kind: Kind::Line { layer: t.layer, a: s[0], b: s[1] }, half: t.width / 2.0, from: Some(i) }, true)));
+            all.extend(t.points().windows(2).map(|s| (Wire { net, kind: Kind::Line { layer: t.layer, a: s[0], b: s[1] }, half: t.width / 2.0, from: Some(i) }, true)));
         }
         for (i, v) in board.vias.iter().enumerate().filter(|(_, v)| v.auto && !v.locked) {
             let Some(&net) = number.get(v.net.as_str()) else { continue };

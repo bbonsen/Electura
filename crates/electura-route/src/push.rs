@@ -5,6 +5,7 @@
 //! of what is fixed, so nothing is ever pushed in circles. If one finds no place, those that took it
 //! have to wait and come after it, a few times at most.
 
+use crate::curve::*;
 use crate::figure::*;
 use crate::path::Way;
 use crate::world::*;
@@ -35,7 +36,7 @@ pub struct Push<'a> {
     touched: BTreeMap<Id, Vec<Id>>,
     /// The shape of each track before anything pushed it. One that has to look for a way twice
     /// starts from there again.
-    shapes: HashMap<Id, Vec<P>>,
+    shapes: HashMap<Id, (Vec<P>, Vec<Bow>)>,
     queue: VecDeque<Id>,
 }
 
@@ -179,11 +180,13 @@ impl<'a> Push<'a> {
         let probe = self.w.probes(id).first().map(|p| p.0);
         let (Some(mut line), Some(probe)) = (self.w.get(id).line().cloned(), probe) else { return Ok(()) };
         let now = line.pts.clone();
-        let shape = self.shapes.entry(id).or_insert_with(|| now.clone());
+        let (shape, bows) = self.shapes.entry(id).or_insert_with(|| (now.clone(), line.bows.clone()));
         if same(shape[0], now[0]) && same(shape[shape.len() - 1], now[now.len() - 1]) {
             line.pts.clone_from(shape);
+            line.bows.clone_from(bows);
         } else {
             shape.clone_from(&now);
+            bows.clone_from(&line.bows);
         }
         let tips = [line.pts[0], line.pts[line.pts.len() - 1]];
         let result = {
@@ -193,7 +196,16 @@ impl<'a> Push<'a> {
             let pressed = (0..2).find(|&e| !way.free(tips[e], tips[e]));
             match pressed {
                 Some(e) => Err((Some(e), way.blockers(tips[e], tips[e]))),
-                None => way.around(&line.pts).map_err(|by| (None, by)),
+                None if line.round() => {
+                    let sharp = sharpen(&line.path(), &|a, b| way.free(a, b));
+                    let found = way.around(&sharp.pts).map_err(|by| (None, by));
+                    found.map(|pts| {
+                        let pts = whole_corners(pts, &sharp.wants, line.radius, &|a, b| way.free(a, b));
+                        let plain = Rounded { bows: laid(&recover(&pts, &sharp.rest)).1, pts: pts.clone(), ..Default::default() };
+                        (way.rounded(&pts, &sharp.wants, &sharp.rest, line.radius), Some(plain))
+                    })
+                }
+                None => way.around(&line.pts).map(|pts| (Rounded { pts, ..Default::default() }, None)).map_err(|by| (None, by)),
             }
         };
         match result {
@@ -210,9 +222,20 @@ impl<'a> Push<'a> {
                 _ => self.yield_to(id, by),
             },
             Err((None, by)) => self.yield_to(id, by),
-            Ok(pts) => {
-                if pts != now {
-                    self.w.reshape(id, pts);
+            Ok((new, plain)) => {
+                // Looking at what is near costs more for the many points of arcs.
+                if !new.bows.is_empty() {
+                    self.work.set(self.work.get().saturating_sub(new.pts.len()));
+                }
+                if new.pts != now {
+                    self.w.reshape(id, new.pts, new.bows);
+                    // A round corner may leave what the sharp one touched.
+                    if let (Some(plain), Some(before)) = (plain, self.touched.get(&id)) {
+                        let touching = self.w.touching(id);
+                        if before.iter().any(|b| !touching.contains(b)) {
+                            self.w.reshape(id, plain.pts, plain.bows);
+                        }
+                    }
                 }
                 self.dirty.remove(&id);
                 self.settled.insert(id);
@@ -266,10 +289,17 @@ impl<'a> Push<'a> {
             if *times > 8 {
                 return Err(self.stuck(id, vec![line]));
             }
-            let pts = &self.w.get(line).line().expect("dots hold lines").pts;
-            let tip = if end == 0 { pts[0] } else { pts[pts.len() - 1] };
-            let pts = follow(pts, end, tidy(add(tip, by, 1.0)));
-            self.w.reshape(line, pts);
+            let l = self.w.get(line).line().expect("dots hold lines");
+            let tip = if end == 0 { l.pts[0] } else { l.pts[l.pts.len() - 1] };
+            let to = tidy(add(tip, by, 1.0));
+            let (pts, bows) = if l.round() {
+                let sharp = sharpen(&l.path(), &|_, _| true);
+                let new = rounded(&follow(&sharp.pts, end, to), &sharp.wants, &sharp.rest, l.radius, &|_, _| true);
+                (new.pts, new.bows)
+            } else {
+                (follow(&l.pts, end, to), Vec::new())
+            };
+            self.w.reshape(line, pts, bows);
             self.settled.remove(&line);
             self.dirty.insert(line);
             self.queue.push_front(line);

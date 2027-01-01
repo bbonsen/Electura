@@ -3,6 +3,7 @@
 //! The pair is led as one wide track along its middle, so whatever is in the way is gone around, or
 //! pushed aside, by both together. At its ends each track leaves the pair for its own pad or via.
 
+use crate::curve::*;
 use crate::figure::*;
 use crate::path::Way;
 use crate::push::Stuck;
@@ -105,7 +106,9 @@ impl Session {
                 t.heads.iter().for_each(|h| s.w.set(*h, None));
             }
             // Half of what is between the middles, and one nanometre for rounding.
-            let by = s.half + gap / 2.0 + 1e-6;
+            let radius = how.round();
+            // Arcs are measured along points on them, which may lie a little closer.
+            let by = s.half + gap / 2.0 + if radius > 0.0 { electura_core::shape::ERROR / 2.0 } else { 0.0 } + 1e-6;
             // A corner of the pair reaches a little further than its width.
             let wide = Probe { nets: [s.nets[0], s.nets[1]], half: s.half + by * 1.083, drill: 0.0, first: layer, last: layer, who: None };
             let way = Way { w: &s.w, probe: wide, solid, work };
@@ -195,14 +198,32 @@ impl Session {
                                 continue;
                             }
                         }
+                        // Both turn around one point: the one on the inside with a smaller radius.
+                        let middle = if radius > 0.0 { rounded(&line, &[], &[], radius, &|a, b| free || way.free(a, b)) } else { Rounded::default() };
+                        let wants = [0, 1].map(|k: usize| {
+                            let aside = if k == 0 { side * by } else { -side * by };
+                            (1..line.len() - 1).map(|i| {
+                                let turn = cross(sub(line[i], line[i - 1]), sub(line[i + 1], line[i])).signum();
+                                let r = middle.corners.iter().find(|c| same(c.0, line[i])).map_or(0.0, |c| c.1);
+                                let r = if r > 0.0 { (r - turn * aside).max(0.0) } else { 0.0 };
+                                Want { at: lines[k][i], radius: r, arc: None }
+                            }).collect::<Vec<_>>()
+                        });
                         let fits = |tracks: &[Vec<P>; 2]| {
                             let track = |k: usize| Way { w: &s.w, probe: Probe::track(s.nets[k], s.half, layer), solid, work };
                             apart(&tracks[0], &tracks[1]) >= 2.0 * s.half + gap - 0.9 * TOUCH && (free || (0..2).all(|k| track(k).all_free(&tracks[k])))
                         };
                         let Some((tracks, leads)) = join_up(&lines, &leads, targets, here.pair.is_some(), &fits) else { continue };
                         let at: Vec<P> = tracks.iter().map(|t| t[t.len() - 1]).collect();
-                        let [first, second] = tracks;
-                        let heads = [s.head(s.nets[0], layer, first), s.head(s.nets[1], layer, second)];
+                        let plain = [0, 1].map(|k: usize| Rounded { pts: tracks[k].clone(), ..Default::default() });
+                        // With round corners all along, or where the two are side by side only.
+                        let new = [radius, 0.0].into_iter().filter(|_| radius > 0.0).map(|other| [0, 1].map(|k: usize| {
+                            let track = Way { w: &s.w, probe: Probe::track(s.nets[k], s.half, layer), solid, work };
+                            rounded(&tracks[k], &wants[k], &[], other, &|a, b| free || track.free(a, b))
+                        })).find(|new| fits(&[new[0].pts.clone(), new[1].pts.clone()])).unwrap_or(plain);
+                        let small = if radius > 0.0 { least(&middle.limited) } else { None };
+                        let [first, second] = new;
+                        let heads = [s.head(s.nets[0], layer, first.pts, first.bows), s.head(s.nets[1], layer, second.pts, second.bows)];
                         let mut all = heads.to_vec();
                         let pair = if vias.is_some() {
                             all.push(s.new_via(s.nets[0], at[0]));
@@ -213,7 +234,7 @@ impl Session {
                         } else {
                             Some(Twin { heads, leads, line, side })
                         };
-                        return Ok(Laid { heads: all, moved: None, stand: Stand { mark, at, layer: after, pair } });
+                        return Ok(Laid { heads: all, moved: None, stand: Stand { pair, least: small, ..Stand::new(mark, at, after) } });
                     }
                 }
             }

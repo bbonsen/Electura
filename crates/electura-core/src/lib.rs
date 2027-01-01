@@ -31,6 +31,7 @@ pub mod sexpr;
 pub mod shape;
 pub mod simulation;
 pub mod solid;
+pub mod teardrop;
 pub mod trace;
 pub mod xml;
 

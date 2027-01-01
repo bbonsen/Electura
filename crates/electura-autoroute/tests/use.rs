@@ -306,3 +306,18 @@ fn without_a_board_there_is_nothing_to_route() {
     p.board = None;
     assert_eq!(route(&p, &all()).unwrap_err(), "The project has no board yet. Update the board from the schematic first.");
 }
+
+/// Tracks that a person drew with arcs are kept clear of along the curve, and may be joined.
+#[test]
+fn arcs_are_gone_around() {
+    let mut p = crossing();
+    let arc = |t: Track, angle: f64| Track { arcs: vec![electura_core::ArcSide { at: 0, angle }], ..t };
+    board_mut(&mut p).tracks = vec![
+        arc(track("h1", "X", 0, &[[8.0, 7.5], [22.0, 7.5]]), -180.0),
+        arc(track("h2", "Y", 1, &[[4.0, 12.0], [14.0, 12.0]]), 120.0),
+    ];
+    let r = route(&p, &all()).unwrap();
+    sound(&p, &r.proposal.project);
+    assert_eq!(board(&r.proposal.project).tracks.iter().filter(|t| !t.arcs.is_empty()).count(), 2);
+    assert!(board(&r.proposal.project).tracks.len() > 6, "it found ways");
+}

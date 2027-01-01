@@ -26,6 +26,7 @@
 mod drawings;
 pub(crate) mod export;
 mod import;
+mod teardrops;
 
 pub use export::export_board;
 pub use import::import_board;

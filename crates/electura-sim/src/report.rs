@@ -11,6 +11,7 @@ use electura_core::geom::{closest_on_segment, Grid};
 use electura_core::netlist::Severity;
 use electura_core::{Board, PadKind, Track};
 use serde::Serialize;
+use std::borrow::Cow;
 
 /// A source, with what it has to give.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -185,6 +186,8 @@ pub(crate) fn heat(f: &Fields) -> Vec<Heat> {
 /// A track of the net, by its length.
 struct Run<'a> {
     track: &'a Track,
+    /// The points its middle goes through.
+    pts: Cow<'a, [[f64; 2]]>,
     /// Length up to each of its points.
     far: Vec<f64>,
     bins: usize,
@@ -202,11 +205,12 @@ const STRETCH: f64 = 1.0;
 impl<'a> Run<'a> {
     fn new(track: &'a Track) -> Run<'a> {
         let mut far = vec![0.0];
-        for w in track.pts.windows(2) {
+        let pts = track.points();
+        for w in pts.windows(2) {
             far.push(far[far.len() - 1] + ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt());
         }
         let bins = ((far[far.len() - 1] / STRETCH) as usize).clamp(1, 2000);
-        Run { track, far, bins, flow: vec![0.0; bins], alone: vec![true; bins], power: 0.0, ends: [(f64::INFINITY, f64::NAN), (f64::NEG_INFINITY, f64::NAN)] }
+        Run { track, pts, far, bins, flow: vec![0.0; bins], alone: vec![true; bins], power: 0.0, ends: [(f64::INFINITY, f64::NAN), (f64::NEG_INFINITY, f64::NAN)] }
     }
 
     fn length(&self) -> f64 {
@@ -218,7 +222,7 @@ impl<'a> Run<'a> {
     fn along(&self, p: [f64; 2], around: usize) -> f64 {
         let mut best = (f64::INFINITY, 0.0);
         let mut try_segment = |s: usize| {
-            let (a, b) = (self.track.pts[s], self.track.pts[s + 1]);
+            let (a, b) = (self.pts[s], self.pts[s + 1]);
             let c = closest_on_segment(p, a, b);
             let d = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2);
             if d < best.0 {
@@ -234,7 +238,7 @@ impl<'a> Run<'a> {
 
     fn point(&self, s: f64) -> ([f64; 2], [f64; 2]) {
         let i = (1..self.far.len() - 1).find(|&i| self.far[i] > s).unwrap_or(self.far.len() - 1).max(1) - 1;
-        let (a, b, l) = (self.track.pts[i], self.track.pts[i + 1], self.far[i + 1] - self.far[i]);
+        let (a, b, l) = (self.pts[i], self.pts[i + 1], self.far[i + 1] - self.far[i]);
         let u = if l > 0.0 { [(b[0] - a[0]) / l, (b[1] - a[1]) / l] } else { [1.0, 0.0] };
         ([a[0] + u[0] * (s - self.far[i]), a[1] + u[1] * (s - self.far[i])], u)
     }
@@ -249,10 +253,10 @@ pub(crate) fn carriers(f: &Fields, board: &Board, options: &Options) -> (Vec<Car
     for (layer, mesh) in f.network.meshes.iter().enumerate() {
         let name = &options.net;
         let mut runs: Vec<Run> = board.tracks.iter().filter(|t| t.net == *name && t.layer == layer && t.pts.len() > 1).map(Run::new).collect();
-        let segments: Vec<(usize, usize)> = runs.iter().enumerate().flat_map(|(r, run)| (0..run.track.pts.len() - 1).map(move |s| (r, s))).collect();
+        let segments: Vec<(usize, usize)> = runs.iter().enumerate().flat_map(|(r, run)| (0..run.pts.len() - 1).map(move |s| (r, s))).collect();
         let boxes: Vec<[f64; 4]> = segments
             .iter()
-            .map(|&(r, s)| electura_core::board::Shape::capsule(runs[r].track.pts[s], runs[r].track.pts[s + 1], runs[r].track.width / 2.0).bbox())
+            .map(|&(r, s)| electura_core::board::Shape::capsule(runs[r].pts[s], runs[r].pts[s + 1], runs[r].track.width / 2.0).bbox())
             .collect();
         let grid = Grid::new(&boxes, 1e-3);
         // Where the copper goes on beside the track, it is not the track alone that conducts.
@@ -271,7 +275,7 @@ pub(crate) fn carriers(f: &Fields, board: &Board, options: &Options) -> (Vec<Car
             hits.clear();
             grid.query([e.centre[0], e.centre[1], e.centre[0], e.centre[1]], |k| {
                 let (r, s) = segments[k];
-                let c = closest_on_segment(e.centre, runs[r].track.pts[s], runs[r].track.pts[s + 1]);
+                let c = closest_on_segment(e.centre, runs[r].pts[s], runs[r].pts[s + 1]);
                 let d = ((e.centre[0] - c[0]).powi(2) + (e.centre[1] - c[1]).powi(2)).sqrt();
                 if d <= runs[r].track.width / 2.0 + 1e-3 {
                     hits.push((r, s, d));

@@ -8,7 +8,7 @@ use crate::mesh::{Contact, Element, Mesh, Sizes, Turn, Union};
 use electura_core::board::{CopperItem, Owner, PlacedPad, Shape};
 use electura_core::clip::{grown, to_nm, Piece, Scene};
 use electura_core::pour::PouredZone;
-use electura_core::{Board, PadKind};
+use electura_core::{shape, Board, PadKind};
 
 /// Copper that is this close touches, as in `connectivity.rs`; in millimetres.
 const TOUCH: f64 = 2e-6;
@@ -91,6 +91,14 @@ impl Net {
         };
         for t in board.tracks.iter().filter(|t| t.net == name && t.layer < count) {
             net.turns[t.layer].extend(t.pts.iter().map(|&at| Turn { at, width: t.width }));
+            // In a bend that is narrow for its width the current takes the inside, as in a corner.
+            for piece in t.path() {
+                if let shape::Piece::Arc(a) = piece {
+                    if a.radius < t.width {
+                        net.turns[t.layer].extend(a.points(shape::ERROR).map(|at| Turn { at, width: t.width }));
+                    }
+                }
+            }
         }
         let mine: Vec<&PlacedPad> = pads.iter().filter(|p| p.net == name && p.kind != PadKind::Npth).collect();
         for pad in &mine {

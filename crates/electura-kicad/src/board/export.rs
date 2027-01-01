@@ -1,10 +1,11 @@
 //! Electura board → `.kicad_pcb` (the KiCad 8 format, which KiCad 8, 9 and 10 read).
 //!
 //! Written: the copper layers with their names and thicknesses, the nets that appear on the
-//! board, every component as a footprint with its pads and drawings, tracks as segments, vias,
+//! board, every component as a footprint with its pads and drawings, tracks as segments and arcs, vias,
 //! zone outlines with their clearance, priority and thermal bridges (KiCad fills them: press B, or
 //! `kicad-cli pcb drc --refill-zones`), keep-out areas, text and drawings on the board, and the
-//! board outline and its cut-outs on `Edge.Cuts`. What came from KiCad and has no counterpart in
+//! board outline and its cut-outs on `Edge.Cuts`. Teardrops are written as settings and as copper, see
+//! [`super::teardrops`]. What came from KiCad and has no counterpart in
 //! Electura is written as it was, see [`crate::kept`], and the configurations of the project as
 //! KiCad 10's variants.
 //!
@@ -14,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::import::{xy, Edges};
-use super::{copper_layer_name, default_layer_name, drawings, r6};
+use super::{copper_layer_name, default_layer_name, drawings, r6, teardrops};
 use crate::footprint::contents;
 use crate::kept::{self, Place};
 use crate::net_names::kicad_names;
@@ -28,6 +29,7 @@ use crate::variants::{variant_nodes, variants, Variant};
 use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::shape::{self, Piece};
+use electura_core::teardrop::{self, settings};
 use electura_core::{Board, BoardComponent, BoardSide, Drawing, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Project};
 
 /// The project's board as a KiCad `.kicad_pcb` file (format version 20240108, KiCad 8).
@@ -118,11 +120,15 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     for (ti, track) in board.tracks.iter().enumerate() {
         let layer = ctx.copper(track.layer, &format!("track {}", label(&track.id, ti)))?;
         let mut si = 0;
-        while si + 1 < track.pts.len() {
-            let arc = arcs.iter().find_map(|a| a.along(&layer, track.width, &track.pts[si..]));
+        let path = track.path();
+        while si < path.len() {
+            let arc = arcs.iter().filter(|_| track.arcs.is_empty()).find_map(|a| a.along(&layer, track.width, &track.pts[si..]));
             let (tag, ends, step) = arc.unwrap_or_else(|| {
                 let end = |tag: &str, p: [f64; 2]| nums(tag, &[r6(p[0]), r6(p[1])]);
-                ("segment", vec![end("start", track.pts[si]), end("end", track.pts[si + 1])], 1)
+                match &path[si] {
+                    Piece::Line([a, b]) => ("segment", vec![end("start", *a), end("end", *b)], 1),
+                    Piece::Arc(a) => ("arc", vec![end("start", a.from), end("mid", a.middle()), end("end", a.to)], 1),
+                }
             });
             let mut seg_items = ends;
             seg_items.push(nums("width", &[r6(track.width)]));
@@ -153,6 +159,7 @@ pub fn export_board(project: &Project) -> Result<String, String> {
         if via.locked {
             via_items.push(yes_no("locked", true));
         }
+        via_items.extend(teardrops::write(settings(&board.rules, &via.net)));
         via_items.push(ctx.net_code(&via.net));
         via_items.push(ctx.uuid(&format!("via|{vi}|{}", via.id)));
         items.push(node("via", via_items));
@@ -194,6 +201,12 @@ pub fn export_board(project: &Project) -> Result<String, String> {
         items.push(node("zone", zone_items));
     }
 
+    for (n, drop) in teardrop::teardrops(project, &netlist).iter().enumerate() {
+        let layer = ctx.copper(drop.layer, "a teardrop")?;
+        let net = [ctx.net_code(&drop.net), node("net_name", vec![string(ctx.name(&drop.net))])];
+        items.push(teardrops::zone(drop, net, &layer, n, ctx.uuid(&format!("teardrop|{n}|{}", drop.track))));
+    }
+
     for (ki, k) in board.keepouts.iter().enumerate().filter(|(_, k)| k.outline.len() >= 3) {
         let what = format!("keep-out area {}", label(&k.id, ki));
         let on: Vec<usize> = if k.layers.is_empty() { (0..layers).collect() } else { k.layers.clone() };
@@ -220,7 +233,7 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     Ok(sexpr::to_string(&node("kicad_pcb", items)))
 }
 
-/// A track that KiCad had as an arc, and the points it was turned into.
+/// A track that KiCad had as an arc, and the points it was turned into when tracks had no arcs here.
 struct TrackArc {
     ends: [(f64, f64); 3],
     layer: String,
@@ -554,7 +567,14 @@ impl Ctx<'_> {
         }
 
         let different = comp.foreign.contains_key(kept::FOOTPRINT).then(|| kept::read(&comp.foreign, kept::FOOTPRINT));
-        items.extend(contents(
+        let pads_drop = |item: Sexpr| {
+            if item.tag() != Some("pad") || item.arg_text(1) == Some("np_thru_hole") {
+                return item;
+            }
+            let net = item.arg_text(0).and_then(|number| self.pad_net.get(&(comp.reference.clone(), number.to_string()))).filter(|n| !n.is_empty());
+            teardrops::on_pad(item, net.and_then(|n| settings(&self.board.rules, n)))
+        };
+        let inside = contents(
             fp,
             different,
             &place,
@@ -563,7 +583,8 @@ impl Ctx<'_> {
                 net.and_then(|name| self.nets.get(name).map(|code| (*code, self.name(name))))
             },
             |what| self.uuid(&format!("{seed}|{what}")),
-        ));
+        );
+        items.extend(inside.into_iter().map(pads_drop));
         node("footprint", items)
     }
 }

@@ -308,3 +308,16 @@ fn every_package_of_the_catalogue_has_a_body() {
     assert_eq!(guesses, ["SW_SPST_SKQG_WithStem"], "without a usual height");
     assert!(none.iter().all(|n| ["MountingHole", "TestPoint", "Fiducial", "SolderJumper", "Tag-Connect"].iter().any(|k| n.starts_with(k))), "without a body: {none:?}");
 }
+
+/// The copper of a track with an arc follows it within 0.01 mm.
+#[test]
+fn copper_follows_the_arcs_of_tracks() {
+    let mut p = example();
+    p["board"]["tracks"] = json!([{ "id": "t1", "net": "GND", "layer": 0, "width": 0.4, "pts": [[75, 22], [93, 40]], "arcs": [{ "at": 0, "angle": 90 }] }]);
+    p["board"]["zones"] = json!([]);
+    p["board"]["components"] = json!([]);
+    let r = run_job("solid.board", &json!({ "project": p }), |_| {}).unwrap();
+    let off: Vec<f64> = Triangles::of(&r["layers"]["covered"]).0.iter().flatten().filter(|q| q[0] > 76.0 && q[1] > -39.0).map(|q| (q[0] - 75.0).hypot(q[1] + 40.0) - 18.0).collect();
+    let (least, most) = off.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+    assert!(off.len() > 50 && (least + 0.2).abs() < 0.01 && (most - 0.2).abs() < 0.01, "{} corners, {least} to {most}", off.len());
+}

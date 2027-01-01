@@ -105,6 +105,9 @@ you the first time; the release notes say how to open the app anyway.
     layers, track width from the design rules or the net's class. The connections still to make
     are shown as thin lines and counted per net. Tracks and vias in the way are **pushed aside**,
     locked ones are gone around, and a track you drag makes room for itself.
+  * **Round tracks and teardrops** — give the corners of tracks a radius, while you draw or afterwards, and
+    they stay round when you drag them. Teardrops where a track meets a pad or a via, for the whole board or
+    per net class, are made again after every change. Both go to the fabrication files and KiCad as such.
   * **Differential pairs and equal lengths** — draw both tracks of a pair at once, and make a track
     longer with meanders up to the length it needs, with the length shown as you go.
   * **Automatic routing** (*Tools → Route automatically*) — everything that is open, one net, or what

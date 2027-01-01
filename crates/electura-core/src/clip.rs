@@ -120,6 +120,16 @@ fn offset_ring(ring: &[Point], delta: f64, outside: bool) -> Vec<Point> {
                 continue;
             }
         }
+        if sin * delta >= 0.0 && cos > 0.9 {
+            // A slight outer corner, as in a chain that stands for an arc: one point is enough, where
+            // the shifted sides meet or on the arc around the corner.
+            let half = ((1.0 + cos) / 2.0).sqrt();
+            if delta.abs() * (1.0 / half - 1.0) <= ARC_ERROR / 2.0 {
+                let k = if outside { 2.0 * half * half } else { 2.0 * half };
+                out.push(at(p, [(m1[0] + m2[0]) / k, (m1[1] + m2[1]) / k]));
+                continue;
+            }
+        }
         out.push(at(p, m1));
         if sin * delta < 0.0 {
             // An inner corner: by way of the corner itself, which leaves only loops that count
@@ -161,6 +171,20 @@ pub fn grown(figure: &[[f64; 2]], r: f64) -> Vec<Point> {
         return pts;
     }
     offset_ring(&pts, r, true)
+}
+
+/// The ring around a line of points grown by `r` millimetres: the area of [`grown`] for each of its
+/// stretches together, without the round ends in between. It may cross itself, but goes around no
+/// place the wrong way.
+pub fn stroked(line: &[[f64; 2]], r: f64) -> Vec<Point> {
+    let mut pts: Vec<Point> = line.iter().map(|&p| to_nm(p)).collect();
+    pts.dedup();
+    if pts.len() < 3 || r * NM < 1.0 {
+        return grown(line, r);
+    }
+    let back: Vec<Point> = pts[1..pts.len() - 1].iter().rev().copied().collect();
+    pts.extend(back);
+    offset_ring(&pts, r * NM, true)
 }
 
 /// The area a ring encloses, whichever way it runs and even where it crosses itself.

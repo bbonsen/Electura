@@ -284,6 +284,7 @@ fn read(settings: &Value, names: &Names, current: &DesignRules) -> (DesignRules,
         component_clearance: current.component_clearance,
         cutter: current.cutter,
         lengths: current.lengths.clone(),
+        teardrops: current.teardrops,
         classes: BTreeMap::new(),
         pairs: Vec::new(),
     };
@@ -307,6 +308,7 @@ fn read(settings: &Value, names: &Names, current: &DesignRules) -> (DesignRules,
         clearance: members.iter().find_map(|c| c.get("clearance")).map(|c| c.max(least)),
         track_width: members.iter().find_map(|c| c.get("track_width")),
         current: current.classes.get(name).and_then(|c| c.current),
+        teardrops: current.classes.get(name).and_then(|c| c.teardrops),
     };
     for c in &list {
         let mut nets: Vec<String> = c.patterns.iter().map(|p| names.electura_name(p)).collect();

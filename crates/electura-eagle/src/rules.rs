@@ -203,7 +203,7 @@ pub(crate) fn assign(rules: &mut DesignRules, classes: &[Class], nets: impl Into
             continue;
         }
         let set = |v: f64| (v > 0.0).then_some(v);
-        rules.classes.insert(c.name.clone(), NetClass { nets, clearance: set(c.clearance), track_width: set(c.width), current: None });
+        rules.classes.insert(c.name.clone(), NetClass { nets, clearance: set(c.clearance), track_width: set(c.width), ..Default::default() });
     }
 }
 

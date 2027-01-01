@@ -34,7 +34,6 @@ Known limits, each with the package that removes it:
 |---|---|
 | Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
-| The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
 | The heat calculation makes small packages such as SOT-223 40 to 80 % too warm | open |
 | Symbols of KiCad with a second drawing (De Morgan) show only the first in the search | open |
 | A browser cannot download KiCad's libraries, and has to be given their folder again for models it has not shown before | open |
@@ -644,9 +643,10 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `H1` Help | done, on `main`: 20 pages in `docs/help/`, shown in the app and on GitHub; a test fails when a menu entry, tool, panel, dialog, command or finding has no page. Written from the browser build; the Help menu in the menu bar of a Mac and the window *Versions and GitHub* (desktop app only) not yet tried by hand | `claude/h1-help-665af4` |
 | `A5` Board shape | done, on `main`; used by hand in the browser build; the desktop app, and Eagle and Altium themselves, still to try | `claude/a5-board-shape-914324` |
 | `S4` Circuit simulation | done, on `main`; within 0.84 % of ngspice on its test circuits; models of makers were tried with files made for the tests only, as no maker's file may be in the repository; not yet used in the desktop app | `claude/s4-simulation-dc9ee7` |
+| `A6` Curved tracks and teardrops | done, on `main`; used by hand in the browser build; KiCad reads the teardrops without a finding. Eagle and Altium get no teardrops, and the notes say so. Not yet tried in the desktop app, nor in Eagle and Altium themselves | `claude/a6-curved-tracks-fe49e4` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
 | `L2` A large library and detailed 3D models | done, on `main`; the download of release 10.0.8 was tried with the app's own code; the desktop app is not yet used by hand | `claude/l2-library-c11808` |
-| `F2` ODB++ and IPC-2581 | IPC-2581 done on its branch: the same copper, holes, parts and nets as KiCad's export on seven boards; not yet checked against the schema or opened in a viewer that is not ours. ODB++ open, until its terms are decided | `claude/f2-ipc2581` |
-| `B4` A library for a company or team | done: folder, git repository, SQLite database and a service in KiCad's format, two profiles over one folder are tried in the tests, and a stand-in service by hand in the browser build; no real service, and the desktop app not yet used by hand; databases on a server only by way of a web service | `claude/b4-teamlib` |
-| `X1` Plugins and scripts | done, on its branch; used by hand in the browser build; the desktop app, an address on the internet, and Windows and Linux still to try by hand | `claude/x1-plugins` |
+| `F2` ODB++ and IPC-2581 | IPC-2581 done, on `main`: the same copper, holes, parts and nets as KiCad's export on seven boards; not yet checked against the schema or opened in a viewer that is not ours. ODB++ open, until its terms are decided | `claude/f2-ipc2581` |
+| `B4` A library for a company or team | done, on `main`: folder, git repository, SQLite database and a service in KiCad's format, two profiles over one folder are tried in the tests, and a stand-in service by hand in the browser build; no real service, and the desktop app not yet used by hand; databases on a server only by way of a web service | `claude/b4-teamlib` |
+| `X1` Plugins and scripts | done, on `main`; used by hand in the browser build; the desktop app, an address on the internet, and Windows and Linux still to try by hand | `claude/x1-plugins` |
 | all others | open | – |

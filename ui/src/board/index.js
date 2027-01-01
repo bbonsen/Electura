@@ -11,7 +11,8 @@ import * as M from './model.js';
 import { initBoardEditor, setLayer, fitBoard, drawingLayer, ROUND } from './editor.js';
 import { initBoard, updateFromSchematic, runBoardCheck, renumberByPlace } from './board.js';
 import { initRoute } from './route/index.js';
-import { trackTool, pairTool, tuneTool, modeOption } from './route/tools.js';
+import { trackTool, pairTool, tuneTool, modeOption, radiusOption } from './route/tools.js';
+import { askRadius, switchTeardrops } from './route/round.js';
 import { initBoardPanels, openFootprintChooser, openFreeChooser } from './panels.js';
 
 style(new URL('./board.css', import.meta.url));
@@ -74,11 +75,11 @@ const TUNE = 'M3 15h3V7h4v10h4V7h4v8h3';
 const TOOLS = [
   { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
   {
-    id: 'route', icon: 'route', tip: 'Route a track', key: 'W', options: withBoard(widthOption, layerOption, modeOption), ...trackTool,
+    id: 'route', icon: 'route', tip: 'Route a track', key: 'W', options: withBoard(widthOption, radiusOption, layerOption, modeOption), ...trackTool,
     hint: 'Click a pad, then click to turn · V via to the other side · / flips the corner · Backspace one back · Enter keeps, Esc drops',
   },
   {
-    id: 'pair', icon: PAIR, tip: 'Route a differential pair', key: 'P', options: withBoard(layerOption, modeOption), ...pairTool,
+    id: 'pair', icon: PAIR, tip: 'Route a differential pair', key: 'P', options: withBoard(radiusOption, layerOption, modeOption), ...pairTool,
     hint: 'Click a pad of one of the two nets · V two vias · / flips the corner · which nets are a pair is set under Lengths',
   },
   {
@@ -87,6 +88,7 @@ const TOOLS = [
       () => numberOption('Length', 'length', 'group', 'The length the net is to have; empty follows its group under Lengths'),
       () => numberOption('Height', 'height', '2', 'How far a meander may reach from the track'),
       () => numberOption('Gap', 'gap', 'auto', 'Between two legs of a meander; empty is twice the track width'),
+      radiusOption,
     ),
     hint: 'Press on a track and move along it, as far as there may be meanders',
   },
@@ -180,6 +182,8 @@ export function initBoardView({ save, open }) {
       ...[['round', 'Round hole in the board'], ['slot', 'Slot in the board'], ['rect', 'Rectangular cut-out in the board']]
         .map(([shape, title]) => ({ id: 'cutout-' + shape, title, mode: 'board', run: () => (M.board() ? setBoardTool('cutout', { shape }) : toast('There is no board yet.')) })),
       { id: 'board-corners', title: 'Round or cut the corners of the board (fillet, chamfer)', mode: 'board', run: () => (M.board()?.outline?.length > 2 ? selectBoard(['outline']) : toast('Draw the outline of the board first.')) },
+      { id: 'track-corners', title: 'Round the corners of tracks, or make them sharp', mode: 'board', run: askRadius },
+      { id: 'teardrops', title: 'Teardrops at pads and vias on or off', mode: 'board', run: switchTeardrops },
       { id: 'board-sync', title: 'Update the board from the schematic', mode: 'board', run: () => updateFromSchematic() },
     ],
   });

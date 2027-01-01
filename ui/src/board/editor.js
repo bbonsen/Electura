@@ -16,6 +16,7 @@ import { renderBoard } from './render.js';
 import { footprintByName, placeFree } from './board.js';
 import { routing, cancel as cancelRoute, finish as finishRoute, live } from './route/session.js';
 import { grab, release } from './route/tools.js';
+import { trackPoints, nearestOn, corners, setCorners } from './route/arcs.js';
 
 let canvas;
 let hooks = {};
@@ -50,7 +51,7 @@ function contentBox() {
   const add = (x, y) => { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); };
   for (const p of outlineOf(b)) add(p[0], p[1]);
   for (const c of b.components) { const cb = M.componentBox(c); add(cb[0], cb[1]); add(cb[2], cb[3]); }
-  for (const t of b.tracks || []) for (const p of t.pts) add(p[0], p[1]);
+  for (const t of b.tracks || []) for (const p of trackPoints(t)) add(p[0], p[1]);
   for (const v of b.vias || []) add(v.x, v.y);
   return isFinite(box[0]) ? box : null;
 }
@@ -140,7 +141,8 @@ export function trackAt(x, y, slack = 0) {
   for (const t of M.board()?.tracks || []) {
     if (!layerVisible(t.layer)) continue;
     for (let i = 1; i < t.pts.length; i++) {
-      const d = M.distToSeg(x, y, t.pts[i - 1][0], t.pts[i - 1][1], t.pts[i][0], t.pts[i][1]);
+      const near = nearestOn(t, i - 1, x, y);
+      const d = Math.hypot(near[0] - x, near[1] - y);
       if (d > t.width / 2 + slack) continue;
       const rank = (t.layer === pcb().layer ? 0 : 1000) + d;
       if (!best || rank < best.rank) best = { track: t, segment: i - 1, dist: d, rank };
@@ -199,8 +201,7 @@ export function snapPoint(x, y) {
     for (const p of [t.pts[0], t.pts[t.pts.length - 1], t.pts[tr.segment], t.pts[tr.segment + 1]]) {
       if (Math.hypot(p[0] - x, p[1] - y) <= Math.max(t.width / 2, 5 * px())) return { x: p[0], y: p[1], snapped: true, net: t.net, track: t };
     }
-    const a = t.pts[tr.segment], b = t.pts[tr.segment + 1];
-    const [cx, cy] = M.closestOnSeg(x, y, a[0], a[1], b[0], b[1]);
+    const [cx, cy] = nearestOn(t, tr.segment, x, y);
     return { x: M.tidy(cx), y: M.tidy(cy), snapped: true, net: t.net, track: t };
   }
   const g = pcb().grid;
@@ -341,7 +342,7 @@ function selectedItems() {
 
 /**
  * Track ends that sit on a pad of one of `comps` (or on one of `vias`), so they can follow it.
- * Returns [{ track, index, pad: index into placedPads() | null, via, dx, dy }].
+ * Returns [{ track, index, pad: index into placedPads() | null, via, dx, dy, sharp: its corners, if it has arcs }].
  */
 function attachments(comps, vias, skip) {
   const list = [];
@@ -349,15 +350,23 @@ function attachments(comps, vias, skip) {
   const pads = M.placedPads();
   for (const t of b.tracks || []) {
     if (skip.has(t) || t.locked) continue;
+    const sharp = t.arcs?.length ? corners(t) : null;
     for (const index of t.pts.length > 1 ? [0, t.pts.length - 1] : []) {
       const [x, y] = t.pts[index];
       const pi = pads.findIndex((p) => comps.has(p.comp) && p.net === t.net && t.layer >= p.first && t.layer <= p.last && M.hitPad(p, x, y, 1e-6));
-      if (pi >= 0) { list.push({ track: t, index, pad: pi, dx: x - pads[pi].x, dy: y - pads[pi].y }); continue; }
+      if (pi >= 0) { list.push({ track: t, index, sharp, pad: pi, dx: x - pads[pi].x, dy: y - pads[pi].y }); continue; }
       const via = [...vias].find((v) => v.net === t.net && Math.hypot(v.x - x, v.y - y) <= v.diameter / 2);
-      if (via) list.push({ track: t, index, via, dx: x - via.x, dy: y - via.y });
+      if (via) list.push({ track: t, index, sharp, via, dx: x - via.x, dy: y - via.y });
     }
   }
   return list;
+}
+
+/** Move an end of a track; `sharp` is what `corners` gave for it, and its round corners stay round. */
+function putEnd(track, index, p, sharp) {
+  if (!sharp) { track.pts[index] = p; return; }
+  sharp.pts[index ? sharp.pts.length - 1 : 0] = p;
+  setCorners(track, sharp);
 }
 
 function follow(list, keepOffset) {
@@ -365,7 +374,7 @@ function follow(list, keepOffset) {
   for (const a of list) {
     const target = a.via || pads[a.pad];
     if (!target) continue;
-    a.track.pts[a.index] = [M.tidy(target.x + (keepOffset ? a.dx : 0)), M.tidy(target.y + (keepOffset ? a.dy : 0))];
+    putEnd(a.track, a.index, [M.tidy(target.x + (keepOffset ? a.dx : 0)), M.tidy(target.y + (keepOffset ? a.dy : 0))], a.sharp);
   }
 }
 
@@ -584,7 +593,19 @@ function onPointerDown(e) {
     }
     if (e.altKey && handle.index != null) {
       const min = handle.open ? 2 : 3;
-      if (handle.pts.length > min) mutate(() => { handle.pts.splice(handle.index, 1); byHand(selectedItems()[0].item); });
+      if (handle.pts.length > min) {
+        mutate(() => {
+          const { item } = selectedItems()[0];
+          byHand(item);
+          if (!item.arcs?.length) return handle.pts.splice(handle.index, 1);
+          // The corner goes, whether it is round or not.
+          const c = corners(item), n = c.from[handle.index];
+          c.pts.splice(n, 1);
+          c.radius.splice(n, 1);
+          c.arcs = c.arcs.filter((a) => a.at !== n).map((a) => ({ ...a, at: a.at - (a.at > n) }));
+          if (c.pts.length > 1) setCorners(item, c);
+        });
+      }
       return;
     }
     drag = { type: 'handle', handle, x0: mouse.x, y0: mouse.y, sx: mouse.sx, sy: mouse.sy, toggle: e.shiftKey, started: false };
@@ -641,7 +662,9 @@ function onPointerMove(e) {
       beginGesture();
       // Find the same points again in the project the gesture works on.
       drag.pts = M.pointsOf(selectedItems()[0]);
-      byHand(selectedItems()[0].item);
+      const { item } = selectedItems()[0];
+      byHand(item);
+      if (item.arcs?.length) Object.assign(drag, { track: item, sharp: corners(item) });
       drag.orig = drag.pts.map((p) => [...p]);
       drag.started = true;
     }
@@ -652,7 +675,8 @@ function onPointerMove(e) {
     const a = drag.orig[idx[0]];
     const dx = M.snapTo(a[0] + mouse.x - drag.x0, g) - a[0];
     const dy = M.snapTo(a[1] + mouse.y - drag.y0, g) - a[1];
-    for (const i of idx) drag.pts[i] = [M.tidy(drag.orig[i][0] + dx), M.tidy(drag.orig[i][1] + dy)];
+    if (drag.sharp) putEnd(drag.track, idx[0], [M.tidy(a[0] + dx), M.tidy(a[1] + dy)], drag.sharp);
+    else for (const i of idx) drag.pts[i] = [M.tidy(drag.orig[i][0] + dx), M.tidy(drag.orig[i][1] + dy)];
     touch();
   } else if (!drag) {
     toolPointer('move', at(e));
@@ -694,7 +718,7 @@ function onPointerUp(e) {
         const box = M.componentBox(c);
         if (box[0] >= x1 && box[2] <= x2 && box[1] >= y1 && box[3] <= y2) keys.push('c:' + c.ref);
       }
-      for (const t of b.tracks) if (layerVisible(t.layer) && t.pts.every((p) => inside(p[0], p[1]))) keys.push('t:' + t.id);
+      for (const t of b.tracks) if (layerVisible(t.layer) && trackPoints(t).every((p) => inside(p[0], p[1]))) keys.push('t:' + t.id);
       for (const v of b.vias) if (inside(v.x, v.y)) keys.push('v:' + v.id);
       const whole = (pts) => pts.every((p) => inside(p[0], p[1]));
       for (const z of b.zones || []) if (layerVisible(z.layer) && whole(z.outline)) keys.push('z:' + z.id);

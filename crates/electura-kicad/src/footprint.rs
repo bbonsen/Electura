@@ -181,9 +181,9 @@ pub(crate) fn attributes(fp: &Footprint) -> Vec<String> {
 
 /// Whether a pad has more to it in KiCad than [`Pad`] can say.
 fn is_simpler(item: &Sexpr, p: &Pad, frame: &Frame) -> bool {
-    const MORE: [&str; 13] = [
+    const MORE: [&str; 12] = [
         "zone_connect", "thermal_width", "thermal_gap", "thermal_bridge_width", "thermal_bridge_angle", "clearance", "die_length", "solder_paste_margin", "property",
-        "chamfer", "rect_delta", "teardrops", "tenting",
+        "chamfer", "rect_delta", "tenting",
     ];
     let polygons_only = item.child("primitives").is_none_or(|l| l.args().iter().all(|g| g.tag() == Some("gr_poly") && g.child_f64("width").unwrap_or(0.0) == 0.0));
     let shape = item.arg_text(2).unwrap_or("rect");
