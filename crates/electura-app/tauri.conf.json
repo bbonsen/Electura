@@ -26,15 +26,6 @@
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "Electronics design: schematics and boards",
-    "fileAssociations": [
-      {
-        "ext": ["electura"],
-        "name": "Electura project",
-        "description": "Electura project",
-        "mimeType": "application/x-electura-project",
-        "role": "Editor"
-      }
-    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

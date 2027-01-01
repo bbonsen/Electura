@@ -1,0 +1,140 @@
+# Installers for the three systems. A tag such as v0.1.0 makes a draft release with them, to look at
+# before it is published; started by hand it only builds.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            system: macos
+            bundles: app,dmg
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+          # The oldest system GitHub has, so that the result also runs on others that are not new.
+          - os: ubuntu-22.04
+            system: linux-x64
+            bundles: appimage,deb,rpm
+            targets: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            system: windows-x64
+            bundles: nsis
+            targets: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # AppImage tools that run without FUSE.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag and the version are the same
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./crates/electura-app/tauri.conf.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          test -f "docs/releases/$GITHUB_REF_NAME.md"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustup target add ${{ matrix.targets }}
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils rpm
+
+      - run: npm ci
+
+      - name: Core for the browser
+        run: npm run wasm
+
+      - name: Interface and licences
+        run: node scripts/ship.mjs
+
+      - name: Desktop app
+        run: npx tauri build --bundles ${{ matrix.bundles }} --config crates/electura-app/tauri.release.conf.json ${{ matrix.args }}
+
+      - name: Command line and MCP server
+        run: for t in ${{ matrix.targets }}; do cargo build --release -p electura-cli -p electura-mcp --target $t; done
+
+      - name: Put the files together
+        run: |
+          version=$(node -p "require('./crates/electura-app/tauri.conf.json').version")
+          mkdir -p out "tools/electura-tools-$version"
+          find target -path '*/release/bundle/*' -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} out/ \;
+          tools="tools/electura-tools-$version"
+          cp LICENSE-MIT LICENSE-APACHE target/ship/THIRD-PARTY-NOTICES.txt "$tools/"
+          for p in electura electura-mcp; do
+            case "${{ runner.os }}" in
+              macOS) lipo -create -output "$tools/$p" target/{aarch64,x86_64}-apple-darwin/release/$p ;;
+              Windows) cp "target/${{ matrix.targets }}/release/$p.exe" "$tools/" ;;
+              *) cp "target/${{ matrix.targets }}/release/$p" "$tools/" ;;
+            esac
+          done
+          "$tools/electura" check ui/examples/blinky.electura
+          if [ "${{ runner.os }}" = Windows ]; then
+            (cd tools && 7z a "../out/electura-tools_${version}_${{ matrix.system }}.zip" "electura-tools-$version")
+          else
+            tar -C tools -czf "out/electura-tools_${version}_${{ matrix.system }}.tar.gz" "electura-tools-$version"
+          fi
+          ls -l out
+
+      # A program that does not even start is not worth handing out.
+      - name: The app starts
+        run: |
+          case "${{ runner.os }}" in
+            macOS) app="target/universal-apple-darwin/release/bundle/macos/Electura.app/Contents/MacOS/electura-app" ;;
+            Windows) app="target/release/electura-app.exe" ;;
+            *) sudo apt-get install -y xvfb > /dev/null; app="xvfb-run -a target/release/electura-app" ;;
+          esac
+          $app & pid=$!
+          sleep 15
+          kill -0 $pid
+          kill $pid || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.system }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag --title "Electura ${GITHUB_REF_NAME#v} (preview)" --notes-file "docs/releases/$GITHUB_REF_NAME.md" out/*

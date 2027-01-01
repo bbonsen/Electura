@@ -3,10 +3,15 @@
 An open-source electronics CAD with a clean, quiet interface. Electura runs as a desktop app
 (Tauri) and in a browser, with one Rust core behind both.
 
-**Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Parts from more services are among what is planned:
-[ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
-way there, in work packages.
+**Status: preview.** It goes from schematic to fabrication files, but no board designed with it has been
+made yet. [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md)
+the way there, in work packages.
+
+## Install
+
+Installers for macOS, Windows and Linux are under
+[Releases](https://github.com/bbonsen/Electura/releases). They are not signed yet, so your system warns
+you the first time; the release notes say how to open the app anyway.
 
 ## What works today
 
@@ -144,7 +149,7 @@ way there, in work packages.
   diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle`. `--config <name>` picks a board configuration.
 
-## Run it
+## Build it
 
 You need [Rust](https://rustup.rs) with the `wasm32-unknown-unknown` target and Node.js 22 or newer.
 
@@ -160,6 +165,12 @@ Desktop app:
 
 ```bash
 npm run dev
+```
+
+An installer for your own system, in `target/release/bundle`:
+
+```bash
+npm run build
 ```
 
 In a browser, at http://localhost:5173:
@@ -181,7 +192,8 @@ layouts** is the same circuit as three products.
 ## Connect an agent
 
 `electura-mcp` lets a program that works with a language model read, check and change a project over
-the [Model Context Protocol](https://modelcontextprotocol.io). Build it once:
+the [Model Context Protocol](https://modelcontextprotocol.io). It is in the
+`electura-tools` download of a [release](https://github.com/bbonsen/Electura/releases), or build it once:
 
 ```bash
 cargo build --release -p electura-mcp
