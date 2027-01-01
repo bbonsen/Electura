@@ -521,6 +521,9 @@ impl Comparison {
         let mut notes = self.bring_back(&mut out);
         let mut project = out.build()?;
         project.version = project.version.max(self.mine.project.version).max(self.theirs.project.version);
+        for copy in [&self.theirs, &self.mine] {
+            project.pictures.extend(copy.project.pictures.clone());
+        }
         self.drop_unused(&mut project);
         for id in align::number_layers(&mut project, [&self.mine.project, &self.theirs.project]) {
             notes.push(format!("Layout {} keeps its inner layers, because there is copper on them.", self.mine.layout_name(&id)));
@@ -561,7 +564,7 @@ impl Comparison {
         }
     }
 
-    /// Symbols and footprints one copy removed and nothing uses any more go.
+    /// Symbols, footprints and pictures one copy removed and nothing uses any more go.
     fn drop_unused(&self, p: &mut Project) {
         let mut symbols: BTreeSet<String> = BTreeSet::new();
         let mut footprints: BTreeSet<String> = BTreeSet::new();
@@ -573,6 +576,8 @@ impl Comparison {
         let both = |f: &dyn Fn(&Project) -> bool| f(&self.mine.project) && f(&self.theirs.project);
         p.symbols.retain(|id, _| symbols.contains(id) || both(&|p| p.symbols.contains_key(id)));
         p.footprints.retain(|id, _| footprints.contains(id) || both(&|p| p.footprints.contains_key(id)));
+        let shown: BTreeSet<String> = p.pictures_shown().map(String::from).collect();
+        p.pictures.retain(|id, _| shown.contains(id));
     }
 
     /// A judgement stands on its goal and its mechanisms. Without the goal it goes; without a

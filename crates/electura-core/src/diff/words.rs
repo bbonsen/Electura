@@ -197,6 +197,27 @@ fn moved(kind: Kind, old: &Value, new: &Value) -> String {
     out.join(" and ")
 }
 
+/// What became of the shape of a drawing on a sheet.
+fn redrawn(old: &Value, new: &Value) -> String {
+    // The shape seen from its first point: the same one somewhere else has only moved.
+    let apart = |v: &Value| {
+        let mut rest = v.as_object().cloned().unwrap_or_default();
+        let mut at: Vec<f64> = ["x", "y", "cx", "cy"].iter().filter_map(|k| rest.remove(*k)?.as_f64()).collect();
+        let points: Vec<Vec<f64>> = rest.remove("pts").and_then(|p| serde_json::from_value(p).ok()).unwrap_or_default();
+        let first = points.first().cloned().unwrap_or_default();
+        let seen: Vec<i64> = points.iter().flat_map(|p| p.iter().zip(&first).map(|(a, b)| ((a - b) * 1e3).round() as i64)).collect();
+        at.extend(first);
+        (at, seen, rest)
+    };
+    let (old, new) = (apart(old), apart(new));
+    match (old.0 == new.0, old.1 == new.1 && old.2 == new.2) {
+        (false, true) => "moved",
+        (true, false) => "drawn differently",
+        _ => "moved and drawn differently",
+    }
+    .into()
+}
+
 /// A property as the interface calls it.
 fn property_name(key: &str) -> &str {
     match key {
@@ -230,6 +251,11 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
         },
         (Kind::Block, "sheet") => "shows another sheet".into(),
         (Kind::Label, "kind") => "another kind of label".into(),
+        (Kind::Text, "text") if v(old)["text"] == v(new)["text"] => "looks different".into(),
+        (Kind::Text | Kind::SheetDrawing, "foreign") => "what is kept for other programs changed".into(),
+        (Kind::SheetDrawing, "shape") => redrawn(&v(old), &v(new)),
+        (Kind::SheetDrawing, "looks") => "looks different".into(),
+        (Kind::SheetDrawing, "words") => if v(old)["words"]["text"] == v(new)["words"]["text"] { "looks different".into() } else { format!("text \"{}\"", show(&v(new)["words"]["text"])) },
         (Kind::Text, "text") => format!("note \"{}\"", show(&v(new)["text"])),
         (Kind::Component, "free") => "now of the board only".into(),
         (Kind::Zone, "outline") => "another shape or layer".into(),
@@ -272,7 +298,7 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
             None => format!("net {} in no class", net_name(rest)),
         },
         (Kind::Board, "pair") => format!("differential pair {rest} {}", if new.is_some() { "set" } else { "removed" }),
-        (Kind::Board, "foreign") | (Kind::Component, "foreign") => "what is kept for other programs changed".into(),
+        (Kind::Board | Kind::Component | Kind::Configuration, "foreign") => "what is kept for other programs changed".into(),
         (Kind::Safety, "standard") => from_to("standard", "standard", old, new).replace("iso26262", "ISO 26262").replace("iec61508", "IEC 61508"),
         (Kind::Safety, "mission") => from_to(&spaced(rest), "", old, new),
         (Kind::Goal | Kind::Mechanism, _) => from_to(&spaced(head), head, old, new),
@@ -358,6 +384,7 @@ pub fn name_of(key: &Key, copy: &Copy) -> String {
             let short: String = text.chars().take(40).collect();
             format!("the note \"{}\"", if short.len() < text.len() { short.trim_end().to_string() + "…" } else { short })
         }
+        Kind::SheetDrawing => copy.project.sheet(&key.scope).and_then(|s| s.drawings.iter().find(|d| d.id == key.id)).map_or_else(|| "a drawing".into(), |d| d.name()),
         Kind::Ref => copy.refs.get(&format!("{}|{}", key.scope, key.id)).cloned().unwrap_or_else(|| "a part".into()),
         Kind::Board => format!("layout {}", copy.layout_name(&key.scope)),
         Kind::Component => format!("{} on the board", copy.flat.get(key).and_then(|f| f.get("ref")).and_then(|r| r["ref"].as_str()).unwrap_or("")),

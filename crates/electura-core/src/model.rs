@@ -116,6 +116,11 @@ impl Project {
         self.sheets.iter().find(|s| s.id == id)
     }
 
+    /// The names of the pictures that are on a sheet.
+    pub fn pictures_shown(&self) -> impl Iterator<Item = &str> {
+        self.sheets.iter().flat_map(|s| &s.drawings).filter_map(|d| if let crate::drawing::SheetShape::Picture { picture, .. } = &d.shape { Some(picture.as_str()) } else { None })
+    }
+
     pub fn sheet_mut(&mut self, id: &str) -> Option<&mut Sheet> {
         self.sheets.iter_mut().find(|s| s.id == id)
     }

@@ -177,6 +177,14 @@ pub fn find(project: &Project, query: &str, limit: usize) -> Found {
                 add(score, HitKind::Note, line.trim(), "note".into(), (t.x, t.y), &t.id, None);
             }
         }
+        for d in &sheet.drawings {
+            let words = d.words();
+            let Some((score, text)) = words.iter().filter_map(|w| Some((q.score(&[&w.text], &[])?, &w.text))).min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)) else { continue };
+            let line = text.lines().find(|l| q.words.iter().any(|w| l.to_lowercase().contains(w))).unwrap_or(text);
+            let [x1, y1, x2, y2] = d.bounds();
+            let what = if matches!(d.shape, crate::drawing::SheetShape::Table(_)) { "table" } else { "text box" };
+            add(score, HitKind::Note, line.trim(), what.into(), ((x1 + x2) / 2.0, (y1 + y2) / 2.0), &d.id, None);
+        }
     }
     out.sort_by(|a, b| (a.0, a.2.kind).cmp(&(b.0, b.2.kind)).then_with(|| natural_cmp(&a.2.text, &b.2.text)).then(a.1.cmp(&b.1)));
     let total = out.len();

@@ -1,6 +1,8 @@
 //! Proposals: what changed between two projects, and taking over all or some of it.
 
 use electura_core::proposal::{apply, between, Proposal};
+use electura_core::drawing::{SheetDrawing, SheetShape};
+use electura_core::picture::{Picture, PictureKind};
 use electura_core::*;
 
 fn part(id: &str, reference: &str, symbol: &str) -> Part {
@@ -41,6 +43,8 @@ fn everything_changed() -> Project {
     s.blocks.push(Block { id: "b1".into(), sheet: "s2".into(), name: "Sub".into(), ..Default::default() });
     s.flags.push(NoConnect { id: "f1".into(), ..Default::default() });
     s.texts.push(Text { id: "x1".into(), text: "note".into(), ..Default::default() });
+    s.drawings.push(SheetDrawing::new("d5", SheetShape::Picture { x: 0.0, y: 0.0, w: 9.0, h: 9.0, picture: "dot".into() }));
+    p.pictures.insert("dot".into(), Picture { kind: PictureKind::Png, data: "AAAA".into() });
     let mut sub = Sheet::new("s2", "Sub");
     sub.parts.push(part("p9", "C2", "sym:C"));
     p.sheets.push(sub);
@@ -88,6 +92,7 @@ fn a_change_says_what_it_is_about() {
     let text = |id: &str| p.changes.iter().find(|c| c.id == id).map(|c| (c.kind.as_str(), c.text.as_str()));
     assert_eq!(text("s:s1/p1"), Some(("remove", "Remove R1 on sheet Main")));
     assert_eq!(text("s:s1/p2"), Some(("change", "Change R2 10k on sheet Top")));
+    assert_eq!(text("s:s1/d5"), Some(("add", "Add a picture on sheet Top")));
     assert_eq!(text("c:R1"), Some(("change", "Change R1 on the board")));
     assert_eq!(text("v:v1"), Some(("add", "Add a via on GND")));
     assert_eq!(text("sheet:s2"), Some(("add", "Add sheet Sub")));

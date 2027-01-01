@@ -240,6 +240,32 @@ impl SheetDrawing {
         Pen { width: self.width, dash: self.dash, color: self.color.clone() }
     }
 
+    /// What it is, in a word or two.
+    pub fn kind(&self) -> &'static str {
+        match &self.shape {
+            SheetShape::Line { .. } | SheetShape::Curve { .. } => "line",
+            SheetShape::Rect { .. } => "rectangle",
+            SheetShape::Circle { .. } => "circle",
+            SheetShape::Arc { .. } => "arc",
+            SheetShape::Box { .. } => "text box",
+            SheetShape::Table(_) => "table",
+            SheetShape::Picture { .. } => "picture",
+        }
+    }
+
+    /// What to call it in a sentence: `a line`, `the text box "Inputs"`.
+    pub fn name(&self) -> String {
+        let text = self.words().iter().flat_map(|w| w.text.split_whitespace()).collect::<Vec<_>>().join(" ");
+        let short: String = text.chars().take(40).collect();
+        let kind = self.kind();
+        match short.len() {
+            0 if kind == "arc" => format!("an {kind}"),
+            0 => format!("a {kind}"),
+            n if n < text.len() => format!("the {kind} \"{}…\"", short.trim_end()),
+            _ => format!("the {kind} \"{short}\""),
+        }
+    }
+
     /// Everything that is written in it.
     pub fn words(&self) -> Vec<&Words> {
         match &self.shape {

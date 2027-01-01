@@ -57,6 +57,7 @@ pub fn tidy(p: &mut Project) {
         give_ids(&mut s.wires, |x| &mut x.id, &mut taken);
         give_ids(&mut s.flags, |x| &mut x.id, &mut taken);
         give_ids(&mut s.texts, |x| &mut x.id, &mut taken);
+        give_ids(&mut s.drawings, |x| &mut x.id, &mut taken);
     }
     if p.board.is_none() && p.layouts.is_empty() {
         return;
@@ -119,6 +120,7 @@ fn ids_on(s: &Sheet) -> HashMap<String, String> {
     out.extend(s.wires.iter().map(|x| (x.id.clone(), s.id.clone() + &text(x))));
     out.extend(s.flags.iter().map(|x| (x.id.clone(), s.id.clone() + &text(x))));
     out.extend(s.texts.iter().map(|x| (x.id.clone(), s.id.clone() + &text(x))));
+    out.extend(s.drawings.iter().map(|x| (x.id.clone(), s.id.clone() + &text(x))));
     out
 }
 
@@ -216,6 +218,7 @@ pub fn separate(base: &Project, mine: &Project, theirs: &mut Project) {
         s.labels.iter_mut().for_each(|x| swap(&mut x.id, &renamed));
         s.flags.iter_mut().for_each(|x| swap(&mut x.id, &renamed));
         s.texts.iter_mut().for_each(|x| swap(&mut x.id, &renamed));
+        s.drawings.iter_mut().for_each(|x| swap(&mut x.id, &renamed));
         for b in &mut s.blocks {
             swap(&mut b.id, &renamed);
             swap(&mut b.sheet, &renamed);
@@ -235,6 +238,9 @@ pub fn separate(base: &Project, mine: &Project, theirs: &mut Project) {
         swap(&mut c.id, &renamed);
         c.layout.iter_mut().for_each(|l| swap(l, &renamed));
         c.fitted = std::mem::take(&mut c.fitted).into_iter().map(|(s, f)| (source(&s), f)).collect();
+        for kept in c.foreign.values_mut() {
+            *kept = std::mem::take(kept).into_iter().map(|(s, t)| (source(&s), t)).collect();
+        }
     }
     if let Some(s) = &mut theirs.safety {
         separate_safety(s, &renamed);

@@ -11,6 +11,7 @@
 use crate::annotate::split_ref;
 use crate::bus;
 use crate::model::*;
+use crate::drawing::SheetShape;
 use crate::netlist::{analyze, instances, Analysis};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -172,14 +173,14 @@ fn last_id(p: &Project) -> u64 {
     ids.extend(p.configurations.iter().map(|c| c.id.as_str()));
     for s in &p.sheets {
         ids.extend(s.parts.iter().map(|x| x.id.as_str()).chain(s.wires.iter().map(|x| x.id.as_str())).chain(s.labels.iter().map(|x| x.id.as_str())));
-        ids.extend(s.blocks.iter().map(|x| x.id.as_str()).chain(s.flags.iter().map(|x| x.id.as_str())).chain(s.texts.iter().map(|x| x.id.as_str())));
+        ids.extend(s.blocks.iter().map(|x| x.id.as_str()).chain(s.flags.iter().map(|x| x.id.as_str())).chain(s.texts.iter().map(|x| x.id.as_str())).chain(s.drawings.iter().map(|x| x.id.as_str())));
     }
     for b in board {
         ids.extend(b.tracks.iter().map(|x| x.id.as_str()).chain(b.vias.iter().map(|x| x.id.as_str())).chain(b.zones.iter().map(|x| x.id.as_str())));
         ids.extend(b.keepouts.iter().map(|x| x.id.as_str()).chain(b.drawings.iter().map(|x| x.id.as_str())));
     }
     // What a layout or a configuration says of a part that is gone must not hold for a new one.
-    ids.extend(p.configurations.iter().flat_map(|c| c.fitted.keys()).chain(p.board.iter().chain(p.layouts.iter().map(|l| &l.board)).flat_map(|b| &b.omitted)).map(String::as_str));
+    ids.extend(p.configurations.iter().flat_map(|c| c.fitted.keys().chain(c.foreign.values().flat_map(|k| k.keys()))).chain(p.board.iter().chain(p.layouts.iter().map(|l| &l.board)).flat_map(|b| &b.omitted)).map(String::as_str));
     let number = |id: &str| id[id.trim_end_matches(|c: char| c.is_ascii_digit()).len()..].parse::<u64>().ok();
     ids.into_iter().filter_map(number).filter(|n| *n < u64::MAX / 2).max().unwrap_or(0)
 }
@@ -496,6 +497,11 @@ impl Editor<'_> {
             let lines = t.text.lines().count().max(1) as f64;
             let widest = t.text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
             Area { x1: t.x, y1: t.y - t.size, x2: t.x + widest * t.size * 0.6, y2: t.y + lines * t.size * 1.3 }
+        }));
+        // A line or a frame may well have a circuit in it; what is to be read or looked at may not.
+        out.extend(s.drawings.iter().filter(|d| matches!(d.shape, SheetShape::Box { .. } | SheetShape::Table(_) | SheetShape::Picture { .. })).map(|d| {
+            let [x1, y1, x2, y2] = d.bounds();
+            Area { x1, y1, x2, y2 }
         }));
         out
     }
@@ -1049,7 +1055,7 @@ impl Editor<'_> {
             } else {
                 let mut hit = false;
                 for s in &mut self.p.sheets {
-                    let count = |s: &Sheet| s.parts.len() + s.wires.len() + s.labels.len() + s.flags.len() + s.texts.len();
+                    let count = |s: &Sheet| s.parts.len() + s.wires.len() + s.labels.len() + s.flags.len() + s.texts.len() + s.drawings.len();
                     let n = count(s);
                     if s.blocks.iter().any(|b| b.id == *item) {
                         return Err("Blocks are removed by hand: a whole sheet hangs on them.".into());
@@ -1059,6 +1065,7 @@ impl Editor<'_> {
                     s.labels.retain(|x| x.id != *item);
                     s.flags.retain(|x| x.id != *item);
                     s.texts.retain(|x| x.id != *item);
+                    s.drawings.retain(|x| x.id != *item);
                     hit |= count(s) != n;
                 }
                 if !hit {

@@ -77,7 +77,7 @@ fn sound(p: &Project, json: &Value) -> Result<(), String> {
             return Err(format!("the symbol '{}' of the part {} is not there", part.symbol, part.reference));
         }
         let ids = s.parts.iter().map(|x| &x.id).chain(s.wires.iter().map(|x| &x.id)).chain(s.labels.iter().map(|x| &x.id));
-        once(ids.chain(s.blocks.iter().map(|x| &x.id)).chain(s.flags.iter().map(|x| &x.id)).chain(s.texts.iter().map(|x| &x.id)))?;
+        once(ids.chain(s.blocks.iter().map(|x| &x.id)).chain(s.flags.iter().map(|x| &x.id)).chain(s.texts.iter().map(|x| &x.id)).chain(s.drawings.iter().map(|x| &x.id)))?;
     }
     for b in p.board.iter().chain(p.layouts.iter().map(|l| &l.board)) {
         once(b.components.iter().map(|x| &x.reference))?;
