@@ -302,7 +302,7 @@ fn element(line: &str) -> Result<Element, String> {
             }
             (two(&w), What::Formula { current: what == "i", formula: expr::parse(&line[w[3].to..])? })
         }
-        'e' | 'g' | 'f' | 'h' => (two(&w), controlled(&w, letter, line)?),
+        'e'..='h' => (two(&w), controlled(&w, letter, line)?),
         'd' | 'q' | 'm' | 'j' | 's' | 'w' | 'z' => {
             let p = named(&mut w)?;
             while w.last().is_some_and(|x| ["off", "on"].contains(&x.text.to_lowercase().as_str())) {
