@@ -10,6 +10,7 @@ import { database, pack, unpack } from '../../kicad/store.js';
 import { onLibraries } from '../../kicad/index.js';
 import { setTeam, fetchSymbol, fetchFootprint } from '../../library.js';
 import { fromInput, readFiles } from './files.js';
+import * as web from './web.js';
 
 const tauri = globalThis.window?.__TAURI__?.core;
 const ask = (command, args) => tauri.invoke(command, args);
@@ -105,40 +106,47 @@ function pickFolder() {
   });
 }
 
-/** Errors of the desktop app that a token may help against, by their kind. */
-export const wantsToken = (err) => ['sign-in', 'not-found'].includes(err?.kind);
+/** Errors that a token may help against, by their kind. */
+export const wantsToken = (err) => ['sign-in', 'not-found', 'key'].includes(err?.kind);
 
 /**
  * Where a library is: what the user picked or agreed to, as { kind, place }; null when nothing. An
  * address is for the kinds that have one.
  */
 export async function locate(kind, address = '') {
+  if (kind === 'web') return web.locate(address);
   if (isDesktop) return address ? ask('team_address', { kind, address }) : ask('team_choose', { kind });
   const files = await pickFolder();
   return files && { kind, place: files.name, files };
 }
 
-/** Use the library that was located, when there are parts in it. Resolves to { changes }. */
-export async function use({ files, ...where }) {
-  const read = readFiles(files || await ask('team_files', { new: true }));
+/**
+ * Use the library that was located, when there are parts in it. Resolves to { changes }. `watch` is for a
+ * web service, which can take long: { progress(done, all), signal }.
+ */
+export async function use({ files, ...where }, watch) {
+  const read = where.kind === 'web' ? await web.readService(where.place, { ...watch, fresh: true }) : readFiles(files || await ask('team_files', { new: true }));
   if (isDesktop) await ask('team_keep');
   return { changes: await take(where, read) };
 }
 
-/** Keep a token for the place of a library, in the key store of the system. */
-export async function setToken({ place }, token) {
-  await ask('repo_sign_in', { url: place, token });
+/** Keep a token for the place of a library, in the key store of the system; in a browser in this page. */
+export async function setToken(where, token) {
+  if (where.kind === 'web') await web.setToken(where.place, token, where !== about);
+  else await ask('repo_sign_in', { url: where.place, token });
 }
 
 /**
  * Get the library anew from where it is. Resolves to { changes }, or to undefined when the user picked no
- * folder. When it cannot be reached, this throws and the last copy stays in use.
+ * folder. When it cannot be reached, this throws and the last copy stays in use. `watch` as for `use`.
  */
-export async function refresh() {
-  if (!isDesktop) { const where = await locate(about.kind); return where ? use(where) : undefined; }
+export async function refresh(watch) {
+  const { kind, place } = about;
+  if (!isDesktop && kind !== 'web') { const where = await locate(kind); return where ? use(where) : undefined; }
   try {
-    return { changes: await take({ kind: about.kind, place: about.place }, readFiles(await ask('team_files', { new: false }))) };
+    return { changes: await take({ kind, place }, kind === 'web' ? await web.readService(place, watch) : readFiles(await ask('team_files', { new: false }))) };
   } catch (err) {
+    if (err?.kind === 'stopped') throw err;
     trouble = String(err?.message || err);
     told();
     throw err;
@@ -148,6 +156,7 @@ export async function refresh() {
 /** Use no library any more. The copy is deleted; what is at its place stays. */
 export async function forget() {
   if (isDesktop) await ask('team_forget');
+  else if (about?.kind === 'web') web.forgetToken(about.place);
   await store.drop('state', ['about', 'library', 'drawings']);
   trouble = '';
   put(null, null, null);

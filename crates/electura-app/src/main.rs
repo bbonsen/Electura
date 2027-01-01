@@ -75,6 +75,8 @@ fn main() {
             teamlib::team_choose,
             teamlib::team_address,
             teamlib::team_files,
+            teamlib::team_request,
+            teamlib::team_token,
             teamlib::team_keep,
             teamlib::team_forget,
             git::repo_find,

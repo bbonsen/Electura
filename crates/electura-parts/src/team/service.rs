@@ -86,7 +86,7 @@ fn failed(message: impl Into<String>) -> Problem {
 pub fn read(ask: &Ask, status: u16, body: &str) -> Result<Answer, Problem> {
     match status {
         200 => {}
-        401 | 403 => return Err(Problem { kind: Kind::Key, message: "The service does not accept the token.".into(), retry_after: None }),
+        401 | 403 => return Err(Problem { kind: Kind::Key, message: "The service wants a token, or does not accept the one it has.".into(), retry_after: None }),
         429 => return Err(Problem { kind: Kind::Limit, message: "The service takes no more requests for now.".into(), retry_after: None }),
         404 if ask.what == What::Root => return Err(failed("There is no library at this address. It should be what KiCad calls root_url.")),
         s => return Err(failed(format!("The service answered with {s}."))),

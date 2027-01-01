@@ -5,12 +5,16 @@
 //! has found parts in it and says so ([`team_keep`]). What the files mean is for the core; the last copy
 //! of the library is kept by the page. Of a git repository there is a copy with the data of the app, for
 //! reading only.
+//!
+//! The token for a web service is in the key store of the system, by the address it was entered for. It is
+//! added to requests here, and those go nowhere but below that address.
 
 use crate::files::{file_name, fingerprint, walk};
 use crate::git::{self, Failure};
-use crate::{ask, keys::blocking};
+use crate::ask;
+use crate::keys::{blocking, origin, System, Vault};
 use electura_fab::base64;
-use electura_parts::team::folder::DATABASES;
+use electura_parts::team::{folder::DATABASES, service};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -34,6 +38,8 @@ enum Source {
     Git { url: String },
     /// An SQLite file, or the file by which KiCad finds one beside it.
     Database { path: PathBuf },
+    /// A web service in the format of KiCad's HTTP libraries, with the version at the end.
+    Web { url: String },
 }
 
 impl Source {
@@ -42,6 +48,16 @@ impl Source {
             Source::Folder { path } => Shown { kind: "folder", place: path.to_string_lossy().into_owned() },
             Source::Git { url } => Shown { kind: "git", place: url.clone() },
             Source::Database { path } => Shown { kind: "database", place: path.to_string_lossy().into_owned() },
+            Source::Web { url } => Shown { kind: "web", place: url.clone() },
+        }
+    }
+}
+
+impl Source {
+    fn origin(&self) -> Option<String> {
+        match self {
+            Source::Web { url } => origin(url).ok().map(|o| o.1),
+            _ => None,
         }
     }
 }
@@ -53,17 +69,45 @@ pub struct Shown {
     place: String,
 }
 
-#[derive(Default)]
 pub struct Team {
     /// A source that is being tried.
     next: Mutex<Option<Source>>,
     working: Mutex<()>,
+    service: Service,
+}
+
+impl Default for Team {
+    fn default() -> Self {
+        Team { next: Mutex::default(), working: Mutex::default(), service: Service::new(Box::new(System)) }
+    }
 }
 
 impl Team {
     fn next(&self) -> std::sync::MutexGuard<'_, Option<Source>> {
         self.next.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    /// Delete the token of a source that is left, unless one that stays is at the same address.
+    fn leave(&self, left: Option<Source>, stays: Option<&Source>) -> Result<(), String> {
+        match left {
+            Some(Source::Web { url }) if stays.and_then(Source::origin) != origin(&url).ok().map(|o| o.1) => self.service.set(&url, None),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Try a source. One that was tried before and did not come into use is left.
+async fn try_out(app: AppHandle, source: Source) -> Result<Shown, String> {
+    let (shown, file) = (source.shown(), kept_file(&app)?);
+    blocking(move || {
+        let team = app.state::<Team>();
+        let before = team.next().replace(source.clone());
+        if before.as_ref().and_then(Source::origin) != source.origin() {
+            team.leave(before, kept(&file).as_ref())?;
+        }
+        Ok(shown)
+    })
+    .await
 }
 
 fn kept_file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -129,9 +173,7 @@ pub async fn team_choose(app: AppHandle, kind: String) -> Result<Option<Shown>, 
     let Some(picked) = picked else { return Ok(None) };
     let path = picked.into_path().map_err(|e| e.to_string())?;
     let source = if kind == "folder" { Source::Folder { path } } else { Source::Database { path } };
-    let shown = source.shown();
-    *app.state::<Team>().next() = Some(source);
-    Ok(Some(shown))
+    try_out(app, source).await.map(Some)
 }
 
 /// Ask the user if the library may be fetched from an address. `None` when it may not.
@@ -144,35 +186,51 @@ pub async fn team_address(window: WebviewWindow, kind: String, address: String) 
             let question = format!("Fetch the library of your company or team from the git repository\n\n{url}\n\nElectura only reads it. It keeps a copy on this computer.");
             (Source::Git { url }, question)
         }
+        "web" => {
+            let url = service::address(&address)?;
+            let (_, origin) = origin(&url)?;
+            let question = format!("Fetch the library of your company or team from the web service\n\n{url}\n\nElectura does not know {origin}. Allow it only if you trust it. A token you enter for it goes there and nowhere else.");
+            (Source::Web { url }, question)
+        }
         _ => return Err("This is no kind of library.".into()),
     };
     if !ask::confirm(window, question).await {
         return Ok(None);
     }
-    let shown = source.shown();
-    *app.state::<Team>().next() = Some(source);
-    Ok(Some(shown))
+    try_out(app, source).await.map(Some)
 }
 
 /// Use the source that was tried from now on.
 #[tauri::command]
 pub async fn team_keep(app: AppHandle) -> Result<(), String> {
     let source = source(&app, true)?;
+    let before = kept(&kept_file(&app)?);
     keep(&kept_file(&app)?, &source)?;
     *app.state::<Team>().next() = None;
     let copies = copies(&app)?;
-    blocking(move || { tidy(&copies, Some(&source)); Ok(()) }).await
+    blocking(move || {
+        tidy(&copies, Some(&source));
+        app.state::<Team>().leave(before, Some(&source))
+    })
+    .await
 }
 
 /// Use no library any more. What is at its place stays as it is.
 #[tauri::command]
 pub async fn team_forget(app: AppHandle) -> Result<(), String> {
-    *app.state::<Team>().next() = None;
-    tidy(&copies(&app)?, None);
-    match std::fs::remove_file(kept_file(&app)?) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Could not forget the library: {e}")),
-        _ => Ok(()),
-    }
+    let (copies, file) = (copies(&app)?, kept_file(&app)?);
+    blocking(move || {
+        let team = app.state::<Team>();
+        let tried = team.next().take();
+        team.leave(tried, None)?;
+        team.leave(kept(&file), None)?;
+        tidy(&copies, None);
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Could not forget the library: {e}")),
+            _ => Ok(()),
+        }
+    })
+    .await
 }
 
 // ---- its files ------------------------------------------------------------------------------------------------
@@ -283,6 +341,7 @@ fn files(source: &Source, copies: &Path) -> Result<Files, Failure> {
             let name = url.trim_end_matches('/').rsplit(['/', ':']).next().unwrap_or_default().trim_end_matches(".git").to_string();
             Ok(in_folder(&into)?.named(name))
         }
+        Source::Web { .. } => Err("A web service has no files.".to_string().into()),
     }
 }
 
@@ -300,9 +359,206 @@ pub async fn team_files(app: AppHandle, new: bool) -> Result<Files, Failure> {
     .map_err(|e| e.to_string())?
 }
 
+// ---- a web service ----------------------------------------------------------------------------------------------
+
+/// Largest reply.
+const LARGEST_REPLY: u64 = 32_000_000;
+
+struct Service {
+    vault: Box<dyn Vault>,
+    /// The tokens that were looked up, by origin: a library can take thousands of requests.
+    tokens: Mutex<BTreeMap<String, Option<String>>>,
+    agent: ureq::Agent,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Reply {
+    status: u16,
+    body: String,
+}
+
+/// The address of something below `root`. The names in `path` come from the service.
+fn below(root: &str, path: &str) -> Result<url::Url, String> {
+    let bad = || "This address is not in the library.".to_string();
+    let (root, _) = origin(&format!("{}/", root.trim_end_matches('/')))?;
+    let plain = path.len() <= 1_000 && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.~%/".contains(&b));
+    let up = path.split('/').any(|step| !step.is_empty() && step.to_ascii_lowercase().replace("%2e", ".").bytes().all(|b| b == b'.'));
+    if !plain || up || path.starts_with('/') {
+        return Err(bad());
+    }
+    let url = root.join(path).map_err(|_| bad())?;
+    if url.origin() != root.origin() || !url.path().starts_with(root.path()) { Err(bad()) } else { Ok(url) }
+}
+
+impl Service {
+    fn new(vault: Box<dyn Vault>) -> Service {
+        Service { vault, tokens: Mutex::default(), agent: ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(60)).build() }
+    }
+
+    fn name(origin: &str) -> String {
+        format!("library {origin}")
+    }
+
+    fn token(&self, origin: &str) -> Result<Option<String>, String> {
+        let mut known = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(token) = known.get(origin) {
+            return Ok(token.clone());
+        }
+        let token = self.vault.get(&Service::name(origin))?;
+        known.insert(origin.into(), token.clone());
+        Ok(token)
+    }
+
+    /// Keep the token for the service at an address, or delete it.
+    fn set(&self, url: &str, token: Option<&str>) -> Result<(), String> {
+        let (_, origin) = origin(url)?;
+        let token = token.map(str::trim);
+        if token.is_some_and(|t| t.is_empty() || !t.chars().all(|c| c.is_ascii_graphic())) {
+            return Err("This is not a token: it is empty or has spaces or special characters in it.".into());
+        }
+        self.tokens.lock().unwrap_or_else(|e| e.into_inner()).remove(&origin);
+        match token {
+            Some(t) => self.vault.set(&Service::name(&origin), t),
+            None => self.vault.delete(&Service::name(&origin)),
+        }
+    }
+
+    fn get(&self, root: &str, path: &str) -> Result<Reply, Failure> {
+        let url = below(root, path)?;
+        let (at, token) = (url.origin().ascii_serialization(), self.token(&url.origin().ascii_serialization())?);
+        let mut call = self.agent.get(url.as_str()).set("user-agent", "Electura").set("accept", "application/json");
+        if let Some(t) = &token {
+            call = call.set("authorization", &format!("Token {t}"));
+        }
+        let response = match call.call() {
+            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+            Err(ureq::Error::Transport(t)) => return Err(Failure::new("offline", format!("{at} cannot be reached: {}.", t.kind()))),
+        };
+        let status = response.status();
+        if (300..400).contains(&status) {
+            return Err(format!("{at} points to another address. Give that one, if you trust it.").into());
+        }
+        let mut bytes = Vec::new();
+        if response.into_reader().take(LARGEST_REPLY + 1).read_to_end(&mut bytes).is_err() && status < 400 {
+            return Err(Failure::new("offline", format!("The reply of {at} broke off.")));
+        }
+        if bytes.len() as u64 > LARGEST_REPLY {
+            return Err(format!("A reply of {at} is too large to be read.").into());
+        }
+        let body = String::from_utf8_lossy(&bytes).into_owned();
+        Ok(Reply { status, body: token.map_or(body.clone(), |t| body.replace(&t, "[your token]")) })
+    }
+}
+
+/// The address of the web service that is in use or being tried.
+fn service_at(app: &AppHandle, new: bool) -> Result<String, String> {
+    match source(app, new)? {
+        Source::Web { url } => Ok(url),
+        _ => Err("This library is not in a web service.".into()),
+    }
+}
+
+/// Send a request that `team.service` or `team.readReply` named.
+#[tauri::command]
+pub async fn team_request(app: AppHandle, new: bool, path: String) -> Result<Reply, Failure> {
+    let root = service_at(&app, new)?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<Team>().service.get(&root, &path)).await.map_err(|e| e.to_string())?
+}
+
+/// Keep the token for the web service.
+#[tauri::command]
+pub async fn team_token(app: AppHandle, new: bool, token: String) -> Result<(), String> {
+    let root = service_at(&app, new)?;
+    blocking(move || app.state::<Team>().service.set(&root, Some(&token))).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    #[derive(Default, Clone)]
+    struct Memory(Arc<Mutex<BTreeMap<String, String>>>);
+    impl Vault for Memory {
+        fn get(&self, name: &str) -> Result<Option<String>, String> {
+            Ok(self.0.lock().unwrap().get(name).cloned())
+        }
+        fn set(&self, name: &str, secret: &str) -> Result<(), String> {
+            self.0.lock().unwrap().insert(name.into(), secret.into());
+            Ok(())
+        }
+        fn delete(&self, name: &str) -> Result<(), String> {
+            self.0.lock().unwrap().remove(name);
+            Ok(())
+        }
+    }
+
+    /// A service on this computer that gives these replies one after the other, and what it was asked.
+    fn answering(replies: &'static [&'static str]) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://127.0.0.1:{}/api/v1", listener.local_addr().unwrap().port());
+        let seen = std::thread::spawn(move || {
+            let answer = |reply: &str| {
+                let (mut s, _) = listener.accept().unwrap();
+                let head = BufReader::new(s.try_clone().unwrap()).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+                let _ = s.write_all(reply.as_bytes());
+                crate::net::hang_up(&s);
+                head.to_lowercase()
+            };
+            replies.iter().map(|r| answer(r)).collect()
+        });
+        (at, seen)
+    }
+
+    #[test]
+    fn the_token_goes_to_its_service_only_and_is_in_no_answer() {
+        let memory = Memory::default();
+        let s = Service::new(Box::new(memory.clone()));
+        let (at, seen) = answering(&[
+            "HTTP/1.1 401 Unauthorized\r\nconnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nyou said made-up-token",
+            "HTTP/1.1 302 Found\r\nlocation: https://example.com/\r\nconnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ncontent-length: 99\r\nconnection: close\r\n\r\n{",
+        ]);
+        assert_eq!(s.get(&at, "").unwrap().status, 401);
+        assert!(s.set(&at, Some("two words")).is_err() && s.set(&at, Some(" ")).is_err());
+        s.set(&at, Some(" made-up-token\n")).unwrap();
+        assert_eq!(memory.0.lock().unwrap().keys().cloned().collect::<Vec<_>>(), [format!("library {}", at.trim_end_matches("/api/v1"))]);
+        assert_eq!(s.get(&at, "parts/a%20b.json").unwrap(), Reply { status: 200, body: "you said [your token]".into() });
+        assert!(s.get(&at, "categories.json").unwrap_err().message.contains("another address"));
+        assert_eq!(s.get(&at, "categories.json").unwrap_err().kind, "offline");
+        let seen = seen.join().unwrap();
+        assert!(seen[0].starts_with("get /api/v1/ ") && !seen[0].contains("authorization"), "{}", seen[0]);
+        assert!(seen[1].starts_with("get /api/v1/parts/a%20b.json ") && seen[1].contains("authorization: token made-up-token"), "{}", seen[1]);
+        let gone = s.get(&at, "").unwrap_err();
+        assert!(gone.kind == "offline" && !gone.message.contains("made-up"), "{gone:?}");
+        s.set(&at, None).unwrap();
+        assert!(memory.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_token_goes_when_its_service_is_left() {
+        let memory = Memory::default();
+        let team = Team { next: Mutex::default(), working: Mutex::default(), service: Service::new(Box::new(memory.clone())) };
+        let web = |url: &str| Source::Web { url: url.into() };
+        team.service.set("https://a.example.com/v1", Some("made-up")).unwrap();
+        team.leave(Some(web("https://a.example.com/v1")), Some(&web("https://a.example.com/other/v1"))).unwrap();
+        assert_eq!(memory.0.lock().unwrap().len(), 1, "the other one at this address uses it too");
+        team.leave(Some(web("https://a.example.com/v1")), Some(&Source::Folder { path: "x".into() })).unwrap();
+        assert!(memory.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_name_from_the_service_leads_nowhere_else() {
+        let root = "https://parts.example.com/api/v1";
+        assert_eq!(below(root, "parts/category/1.json").unwrap().as_str(), "https://parts.example.com/api/v1/parts/category/1.json");
+        for bad in ["../v2/", "parts/../../x", "parts/%2e%2E/x", "/other", "//example.com/", "https://example.com/", "a?b=1", "a#b", "a\\b", "a b", "parts/%2e./x"] {
+            assert!(below(root, bad).is_err(), "{bad}");
+        }
+        assert!(below("http://parts.example.com/v1", "").is_err(), "a token is not sent where others can read it");
+    }
 
     struct Temp(PathBuf);
     impl Temp {

@@ -22,13 +22,20 @@ const KINDS = {
     title: 'A database', button: 'Choose the file…', from: 'from a database', desktop: true,
     about: 'An SQLite file with the parts in its tables, or the .kicad_dbl file by which KiCad uses one. For a database on a server put a web service before it.',
   },
+  web: {
+    title: 'A web service', button: 'Use it…', from: 'from a web service', address: 'https://parts.example.com/kicad-api/v1',
+    about: 'One in the format of KiCad’s HTTP libraries. The address is what KiCad calls root_url, with the version.',
+    token: 'You get the token from who runs the service.',
+  },
 };
 const kinds = () => Object.entries(KINDS).filter(([, k]) => isDesktop || !k.desktop);
 
 let dialog = null, busy = '', said = '';
-/** Addresses that were typed, by kind, and the library that waits for a token: { where, again(), refused }. */
+/** Addresses that were typed, by kind, and the library that waits for a token: { where, work, why }. */
 const typed = {};
 let waiting = null;
+/** Of a web service that is being read: stops it. */
+let stopper = null;
 
 const number = (n) => n.toLocaleString('en');
 const many = (n, word) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
@@ -54,10 +61,27 @@ async function run(text, work, done) {
     fail(err instanceof Error ? err : new Error(err?.message || String(err)));
   } finally {
     busy = '';
+    stopper = null;
     draw();
     redrawAll();
   }
 }
+
+/** For reading a web service: shows how far it is, and a button to stop. */
+function watch() {
+  stopper = new AbortController();
+  const text = busy;
+  draw();
+  return {
+    signal: stopper.signal,
+    progress(done, all) {
+      busy = `${text} ${number(done)} of ${number(all)} requests`;
+      const line = dialog?.querySelector('[role=status]');
+      if (line) line.textContent = busy;
+    },
+  };
+}
+const watched = (where) => (where.kind === 'web' ? watch() : undefined);
 
 /** Do what may be refused without a token; then the dialog asks for one, and `work` is done again with it. */
 async function signedIn(where, work) {
@@ -75,7 +99,7 @@ async function signedIn(where, work) {
 
 const use = (kind) => run('Reading the library…', async () => {
   const where = await model.locate(kind, KINDS[kind].address && (typed[kind] || '').trim());
-  return where ? signedIn(where, () => model.use(where)) : undefined;
+  return where ? signedIn(where, () => model.use(where, watched(where))) : undefined;
 }, ({ changes }) => (changes ? `Read again: ${changesInWords(changes)}.` : ''));
 
 const refreshed = ({ changes }) => {
@@ -84,7 +108,7 @@ const refreshed = ({ changes }) => {
   return text;
 };
 /** Get it anew; also from the panel and the menu. */
-export const refreshNow = () => run('Refreshing…', () => signedIn(model.inUse(), () => model.refresh()), refreshed);
+export const refreshNow = () => run('Refreshing…', () => signedIn(model.inUse(), () => model.refresh(watched(model.inUse()))), refreshed);
 
 const sendToken = (token) => {
   const { where, work } = waiting;
@@ -124,7 +148,7 @@ function tokenField() {
   const field = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Token', placeholder: 'Token', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') void sendToken(field.value); } });
   return [
     h('p', {}, h('strong', {}, why)), h('p', { class: 'teamlib-path' }, where.place),
-    h('p', { class: 'muted' }, `${KINDS[where.kind].token} It is kept in the key store of your system and goes only to this address.`),
+    h('p', { class: 'muted' }, `${KINDS[where.kind].token} It is kept ${isDesktop ? 'in the key store of your system' : 'in the memory of this page until you close it'} and goes only to this address.`),
     h('div', { class: 'teamlib-address' }, field, h('button', { class: 'primary', disabled: !!busy, onclick: () => void sendToken(field.value) }, 'Use this token'),
       h('button', { class: 'outline', disabled: !!busy, onclick: () => { waiting = null; draw(); } }, 'Not now')),
   ];
@@ -137,7 +161,7 @@ function offer() {
       h('div', {}, h('strong', {}, k.title), h('p', { class: 'muted' }, k.about),
         k.address ? h('input', { type: 'text', value: typed[kind] || '', placeholder: k.address, 'aria-label': `Address of ${k.title.toLowerCase()}`, spellcheck: false, oninput: (e) => { typed[kind] = e.target.value; }, onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') void use(kind); } }) : null),
       h('button', { class: 'outline', disabled: !!busy, onclick: () => (k.address && !(typed[kind] || '').trim() ? toast('Type its address first.') : use(kind)) }, k.button))),
-    isDesktop ? null : h('p', { class: 'muted' }, 'A browser forgets the folder when the page is closed: choose it again for a refresh. The desktop app remembers it, and can use a git repository or a database. In a browser, put an SQLite file in the folder.'),
+    isDesktop ? null : h('p', { class: 'muted' }, 'A browser forgets the folder when the page is closed: choose it again for a refresh. The desktop app remembers it, and can use a git repository or a database file. In a browser, put an SQLite file in the folder; a web service has to take requests from web pages.'),
     h('p', { class: 'muted' }, 'No library yet? Save the parts of the design that is open as a table, give them numbers, and put it in a folder. ',
       h('button', { class: 'outline small', onclick: () => void template().catch(fail) }, 'Save parts.csv…')),
   ];
@@ -152,8 +176,9 @@ export function draw() {
     h('div', { class: 'teamlib-body' }, waiting ? tokenField() : a ? inUse(a) : offer(), busy || said ? h('p', { role: 'status', class: busy ? 'muted' : 'teamlib-said' }, busy || said) : null),
     h('div', { class: 'dialog-foot' },
       a ? button('Stop using it…', () => void stop()) : null, h('span', { class: 'spacer' }),
+      stopper ? h('button', { class: 'outline', onclick: () => stopper?.abort() }, 'Stop') : null,
       h('button', { onclick: () => dialog.close() }, 'Close'),
-      a ? button(isDesktop ? 'Refresh' : 'Choose the folder again…', refreshNow, 'primary') : null),
+      a ? button(isDesktop || a.kind === 'web' ? 'Refresh' : 'Choose the folder again…', refreshNow, 'primary') : null),
   );
 }
 
