@@ -2,7 +2,7 @@
 // board while it runs, the result as a proposal, and a list of what stayed open with what is in the
 // way. The work is done by crates/electura-autoroute.
 
-import { register, style, openDialog, showPanel, refresh } from '../../shell.js';
+import { register, style, openDialog, showPanel, refresh, helpButton } from '../../shell.js';
 import { state, on, emit, setMode, selectBoard, findBoard, layoutInView } from '../../store.js';
 import { layoutSeen } from '../../view.js';
 import { h, toast, fail } from '../../ui.js';
@@ -114,7 +114,7 @@ function fill(dialog) {
         { value: false, label: 'Keep, change where needed' },
         { value: true, label: 'Lay them anew' },
       ], redo, (v) => { redo = v; })) : null),
-    h('div', { class: 'dialog-foot' }, h('span', { class: 'spacer' }),
+    h('div', { class: 'dialog-foot' }, helpButton('dialog/autoroute'), h('span', { class: 'spacer' }),
       h('button', { class: 'outline', onclick: () => dialog.close() }, 'Cancel'),
       h('button', { class: 'primary', onclick: go }, 'Route')),
   );
@@ -190,7 +190,7 @@ function goToBlocker(l, b) {
 function drawLeft(el) {
   if (!left.length) return void el.replaceChildren();
   el.replaceChildren(
-    h('div', {}, h('h3', {}, 'Still open'),
+    h('div', {}, h('h3', {}, 'Still open ', helpButton('panel/autoroute-left')),
       h('div', { class: 'sub' }, `${count(left.length, 'connection is', 'connections are')} not routed. ` + (stale ? 'The board has changed since: route again to see what is in the way now.' : left.some((l) => l.blockers.length)
         ? `Make room by moving a component or a track, or by changing the rules, and route again; or draw ${left.length === 1 ? 'it' : 'them'} by hand.`
         : 'Route again to go on with them.'))),

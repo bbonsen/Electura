@@ -2,7 +2,7 @@
 // routed one, in one step. Where a connection finds no way, components that are not locked are moved a
 // little. The work is done by crates/electura-core/src/cooptimise.rs with the placer and the router.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { state, on, layoutInView } from '../../store.js';
 import { layoutSeen } from '../../view.js';
 import { h, toast, fail } from '../../ui.js';
@@ -76,7 +76,7 @@ function fill(dialog) {
         { value: false, label: 'Keep, with the components they lead to' },
         { value: true, label: 'May be changed, unless locked' },
       ], change, (v) => { change = v; })) : null),
-    h('div', { class: 'dialog-foot' }, h('span', { class: 'spacer' }),
+    h('div', { class: 'dialog-foot' }, helpButton('dialog/autoboard'), h('span', { class: 'spacer' }),
       h('button', { class: 'outline', onclick: () => dialog.close() }, 'Cancel'),
       h('button', { class: 'primary', onclick: go }, 'Place and route')),
   );

@@ -2,7 +2,7 @@
 // components are in each other's way, and writes the STEP file. The shapes come from the core
 // (`solid.*`); camera.js, scene.js and render.js turn them into a picture.
 
-import { register, style, refresh, showPanel } from '../../shell.js';
+import { register, style, refresh, showPanel, helpButton } from '../../shell.js';
 import { state, on, setMode, setBoardTool, selectBoard, findBoard, replaceProject, layoutInView } from '../../store.js';
 import { h, icon, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
@@ -363,7 +363,7 @@ function onKey(e) {
   if (!now.open || e.defaultPrevented || document.querySelector('dialog[open]')) return;
   if (document.activeElement?.closest?.('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(k) || EDITING.has(k.toLowerCase())) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(k) || k === '?' || EDITING.has(k.toLowerCase())) return;
   // The tools of the board cannot be seen here, so their keys do nothing.
   e.stopImmediatePropagation();
   if (!SPECIAL[k]) return;
@@ -490,7 +490,7 @@ function drawPanel(el = document.getElementById('view3d-panel')) {
   const pickOne = (ref) => { if (findBoard(`c:${ref}`)) selectBoard([`c:${ref}`]); };
   const link = (ref, text = ref) => h('button', { class: 'view3d-link', onclick: () => pickOne(ref) }, text);
   el.replaceChildren(...[
-    h('section', {}, h('h3', {}, h('span', { class: 'badge ' + (collisions.length ? 'error' : 'ok') }, collisions.length || '✓'), collisions.length ? ` ${collisions.length === 1 ? 'Collision' : 'Collisions'}` : ' Nothing collides'),
+    h('section', {}, h('h3', {}, h('span', { class: 'badge ' + (collisions.length ? 'error' : 'ok') }, collisions.length || '✓'), collisions.length ? ` ${collisions.length === 1 ? 'Collision' : 'Collisions'}` : ' Nothing collides', helpButton('panel/view3d-panel')),
       collisions.map((c) => h('button', { class: 'view3d-finding', title: 'Go there', onclick: () => goTo(c) }, h('span', { class: 'dot error' }), h('span', {}, c.message)))),
     selection(),
     h('section', {}, h('h3', {}, 'Show'), SHOWN.map(([id, text]) => h('label', { class: 'view3d-show' },
@@ -515,6 +515,10 @@ register({
   ],
   tools: [{ id: 'view3d', mode: 'board', group: 'view3d', order: 90, icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.500 8-4.500 M12 12v9', tip: '3D view  ·  F3', choose: toggle, active: () => now.open }],
   panels: [{ id: 'view3d-panel', side: 'right', title: '3D', mode: 'board', when: () => now.open, on: ['change', 'selection'], draw: drawPanel }],
+  keys: [
+    ['1', 'From above'], ['2', 'From below'], ['3', 'At an angle'], ['ArrowLeft / ArrowRight / ArrowUp / ArrowDown', 'Turn the board'], ['+ / = / -', 'Nearer or further away'],
+    ['F', 'Fit to window'], ['Esc', 'Let go of the selection, then back to the drawing'],
+  ].map(([key, title]) => ({ key, title, group: 'In the 3D view', mode: 'board' })),
 });
 
 on('change', () => { update(); say(); });

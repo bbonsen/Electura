@@ -2,7 +2,7 @@
 // the same view with a choice per change. The commands `diff.*` of the core find the changes; the
 // project is only touched when the user presses the button, as one undo step.
 
-import { register, openDialog } from '../../shell.js';
+import { register, openDialog, helpButton } from '../../shell.js';
 import { wholeProject, replaceWhole, serialize } from '../../store.js';
 import { call } from '../../core.js';
 import { confirm } from '../../platform.js';
@@ -336,7 +336,7 @@ function mount(dialog) {
   };
   const legend = Object.entries(MARKS).map(([kind, [, text]]) => h('span', {}, markOf(kind), text));
   dialog.append(
-    h('div', { class: 'dialog-head' }, ui.title, h('span', { class: 'spacer' }), ui.place, ui.views, h('button', { class: 'icon', title: 'Fit to window', 'aria-label': 'Fit to window', onclick: () => viewer.fit() }, icon('fit'))),
+    h('div', { class: 'dialog-head' }, ui.title, h('span', { class: 'spacer' }), ui.place, ui.views, h('button', { class: 'icon', title: 'Fit to window', 'aria-label': 'Fit to window', onclick: () => viewer.fit() }, icon('fit')), helpButton('dialog/compare-versions')),
     h('div', { class: 'diff-body' }, ui.list, h('div', { class: 'diff-stage' }, canvas, h('div', { class: 'diff-legend' }, legend))),
     ui.foot);
   viewer = createViewer(canvas, {

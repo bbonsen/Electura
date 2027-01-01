@@ -2,7 +2,7 @@
 // drawn over the board while it runs, and the result as a proposal. The work is done by
 // crates/electura-place.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { state, on, layoutInView } from '../../store.js';
 import { layoutSeen } from '../../view.js';
 import { h, toast, fail } from '../../ui.js';
@@ -85,7 +85,7 @@ function fill(dialog) {
       field('Begin', radios('place-start', [{ value: 'fresh', label: 'With a new arrangement' }, { value: 'current', label: 'From where they are now' }], chosen.start, (v) => { chosen.start = v; })),
       field('Room for tracks', radios('place-room', ROOM.map(([value, label]) => ({ value, label })), chosen.room, (v) => { chosen.room = v; })),
       field('Variation', seed, 'Another number gives another arrangement, the same number the same one.')),
-    h('div', { class: 'dialog-foot' }, h('span', { class: 'spacer' }),
+    h('div', { class: 'dialog-foot' }, helpButton('dialog/place'), h('span', { class: 'spacer' }),
       h('button', { class: 'outline', onclick: () => dialog.close() }, 'Cancel'),
       h('button', { class: 'primary', onclick: go }, 'Place')),
   );

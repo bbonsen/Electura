@@ -2,7 +2,7 @@
 // host. Only the Push button sends anything. Whatever replaces the project is in a version by then or
 // can be undone.
 
-import { register, openDialog } from '../../shell.js';
+import { register, openDialog, helpButton } from '../../shell.js';
 import { state, emit, tabs, currentTab, showTab, openProject, setProject, replaceWhole, wholeProject, serialize, mutate, undo } from '../../store.js';
 import { call } from '../../core.js';
 import { confirm } from '../../platform.js';
@@ -431,7 +431,7 @@ function draw() {
   ui.body.replaceChildren(...content().flat(2).filter(Boolean));
   ui.body.scrollTop = top;
   ui.body.setAttribute('aria-busy', String(!!now.busy));
-  ui.foot.replaceChildren(...[h('span', { class: 'muted', role: 'status' }, now.busy || ''), h('span', { class: 'spacer' }),
+  ui.foot.replaceChildren(...[helpButton('dialog/repository'), h('span', { class: 'muted', role: 'status' }, now.busy || ''), h('span', { class: 'spacer' }),
     now.status ? h('button', { disabled: !!now.busy, onclick: () => doing('Unlinking…', async () => {
       if (!await confirm('Forget the link? The repository and its versions stay as they are.')) return;
       await repo('unlink', { path: path() });

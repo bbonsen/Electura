@@ -10,7 +10,8 @@ import { theme, drawSymbol, partColors, FONT } from '../render.js';
 import { tidy } from '../board/pads.js';
 import { footprintByName, catalog } from '../board/board.js';
 import * as S from './shapes.js';
-import { createFrame, findings, slug } from './frame.js';
+import { createFrame, findings, keysOf, slug } from './frame.js';
+import { register } from '../shell.js';
 import { openFootprintEditor } from './footprint.js';
 import { num, text, pick, check, common, section, buttons, button, fmt } from './fields.js';
 
@@ -292,23 +293,27 @@ async function save() {
 
 // ---- opening ------------------------------------------------------------------------------------------------------------------
 
+export const TOOLS = [
+  { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
+  { divider: true },
+  { id: 'pin', icon: 'pin', tip: 'Pin', key: 'P' },
+  { divider: true },
+  { id: 'line', icon: 'line', tip: 'Line', key: 'L' },
+  { id: 'rect', icon: 'rect', tip: 'Rectangle', key: 'B' },
+  { id: 'circle', icon: 'circle', tip: 'Circle', key: 'C' },
+  { id: 'arc', icon: 'arc', tip: 'Arc', key: 'A' },
+  { id: 'text', icon: 'text', tip: 'Text', key: 'T' },
+];
+register({ id: 'symbol-editor', keys: keysOf(TOOLS, 'In the symbol editor') });
+
 function build() {
   frame = createFrame({
+    id: 'symbol-editor',
     adapter, save, drawLeft, drawRight,
     zoom: { minZoom: 0.5, maxZoom: 80 },
     grid: 5,
     grids: [[1, 'Grid 1'], [2.5, 'Grid 2.5'], [5, 'Grid 5'], [10, 'Grid 10']],
-    tools: [
-      { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
-      { divider: true },
-      { id: 'pin', icon: 'pin', tip: 'Pin', key: 'P' },
-      { divider: true },
-      { id: 'line', icon: 'line', tip: 'Line', key: 'L' },
-      { id: 'rect', icon: 'rect', tip: 'Rectangle', key: 'B' },
-      { id: 'circle', icon: 'circle', tip: 'Circle', key: 'C' },
-      { id: 'arc', icon: 'arc', tip: 'Arc', key: 'A' },
-      { id: 'text', icon: 'text', tip: 'Text', key: 'T' },
-    ],
+    tools: TOOLS,
     hints: {
       select: 'Drag to move · drag around to select · R turns · X mirrors · hold Alt to leave the grid',
       pin: 'Click where the wire attaches, numbered on · R turns the pin · Esc when done',

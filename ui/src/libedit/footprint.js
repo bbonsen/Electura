@@ -10,7 +10,8 @@ import { colors, padPath, drawPadShape, drawHole, drawGraphics, drawPaste, strok
 import { FONT } from '../render.js';
 import { lineWidth, tidy, fitPolygons } from '../board/pads.js';
 import * as S from './shapes.js';
-import { createFrame, findings, slug } from './frame.js';
+import { createFrame, findings, keysOf, slug } from './frame.js';
+import { register } from '../shell.js';
 import { num, text, pick, check, common, MIXED, section, buttons, button, fmt } from './fields.js';
 
 const LAYERS = [['silk', 'Silkscreen'], ['fab', 'Part outline'], ['courtyard', 'Courtyard'], ['edge', 'Board cut-out']];
@@ -386,28 +387,32 @@ async function save() {
 
 // ---- opening -----------------------------------------------------------------------------------------------------------------
 
+export const TOOLS = [
+  { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
+  { divider: true },
+  { id: 'pad', icon: 'pad', tip: 'Pad', key: 'P' },
+  { id: 'polygon', icon: 'polygon', tip: 'Free-form pad', key: 'O' },
+  { id: 'hole', icon: 'hole', tip: 'Hole without copper', key: 'H' },
+  { divider: true },
+  { id: 'line', icon: 'line', tip: 'Line', key: 'L' },
+  { id: 'rect', icon: 'rect', tip: 'Rectangle', key: 'B' },
+  { id: 'circle', icon: 'circle', tip: 'Circle', key: 'C' },
+  { id: 'arc', icon: 'arc', tip: 'Arc', key: 'A' },
+];
+register({ id: 'footprint-editor', keys: keysOf(TOOLS, 'In the footprint editor') });
+
 function build() {
   const file = button('KiCad', () => showMenu(file, [
     { label: 'Open a .kicad_mod file…', action: importKicad },
     { label: 'Export as .kicad_mod…', action: exportKicad },
   ]), 'Open or export a KiCad footprint');
   frame = createFrame({
+    id: 'footprint-editor',
     adapter, save, drawLeft, drawRight, actions: [file],
     zoom: { minZoom: 2, maxZoom: 3000 },
     grid: 0.1,
     grids: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 0.635, 1.27, 2.54].map((g) => [g, `Grid ${g} mm`]),
-    tools: [
-      { id: 'select', icon: 'select', tip: 'Select and move', key: 'V' },
-      { divider: true },
-      { id: 'pad', icon: 'pad', tip: 'Pad', key: 'P' },
-      { id: 'polygon', icon: 'polygon', tip: 'Free-form pad', key: 'O' },
-      { id: 'hole', icon: 'hole', tip: 'Hole without copper', key: 'H' },
-      { divider: true },
-      { id: 'line', icon: 'line', tip: 'Line', key: 'L' },
-      { id: 'rect', icon: 'rect', tip: 'Rectangle', key: 'B' },
-      { id: 'circle', icon: 'circle', tip: 'Circle', key: 'C' },
-      { id: 'arc', icon: 'arc', tip: 'Arc', key: 'A' },
-    ],
+    tools: TOOLS,
     hints: {
       select: 'Drag to move · drag around to select · R turns · X mirrors · hold Alt to leave the grid',
       pad: 'Click to place pads, numbered on · they look like the last pad you changed · R turns · Esc when done',

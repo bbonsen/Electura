@@ -1,7 +1,7 @@
 // Heat: what the parts dissipate, how the board is cooled, the calculation, and what it says. The map is in
 // map.js with temperature.js, the work is done by crates/electura-sim (thermal.rs).
 
-import { refresh, showPanel } from '../../shell.js';
+import { refresh, showPanel, helpButton } from '../../shell.js';
 import { state, on, replaceProject } from '../../store.js';
 import { h, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
@@ -185,7 +185,7 @@ function resultView(r) {
       h('div', { class: 'analysis-headline' }, degrees(hottest.temperature), ' ', h('small', {}, 'at the warmest place')),
       h('p', {}, `${digits(hottest.temperature - options.air)} K above the air of ${digits(options.air)} °C; the board is at ${degrees(r.mean)} on average. ${from ? `It has to get rid of ${from}.` : 'Nothing on it gives heat.'}${power.aside > 0 ? ` Of that, ${withUnit(power.aside, 'W')} go straight from parts to the air.` : ''}`),
       shownLayers().length > 1 ? segment('Layer', shownLayers().map((l) => [l, M.layerName(l)]), state.pcb.layer, setLayer) : null),
-    findingsView(r),
+    findingsView(r, 'heat'),
     h('section', {},
       r.parts.length ? folded('parts', `Parts (${r.parts.length})`, table(['Part', 'Gives', ...(aside ? ['To the air'] : []), 'At its pads', 'Inside'], r.parts.map((p) => [
         link(p.ref, { ...p, items: ['c:' + p.ref] }), withUnit(p.power, 'W'), ...(aside ? [p.aside == null ? '–' : withUnit(p.aside, 'W')] : []), over(p.board, options.boardLimit), p.inside == null ? '–' : over(p.inside, options.partLimit)]))) : null,
@@ -205,7 +205,7 @@ function draw(el = panel) {
     coolingView(),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', disabled: now.running, dataset: { key: 'go' }, onclick: () => calculate() }, now.running ? 'Calculating…' : now.result ? 'Calculate again' : 'Calculate'),
-      h('button', { class: 'outline', onclick: close }, 'Close')),
+      h('button', { class: 'outline', onclick: close }, 'Close'), helpButton('panel/heat')),
     now.error ? h('div', { class: 'analysis-error', role: 'alert' }, now.error) : null,
     ...(now.result ? resultView(now.result) : []),
   ]);

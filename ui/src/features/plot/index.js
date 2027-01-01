@@ -1,7 +1,7 @@
 // The sheets on paper: choose the paper, fill in the title block, look at every page and save them as
 // PDF or SVG. The core draws the pages (`plot.*`); the preview is the SVG it would write.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { state, mutate, pathKey } from '../../store.js';
 import { call } from '../../core.js';
 import { saveDataFile, saveTextFile, saveTextFiles } from '../../platform.js';
@@ -129,7 +129,7 @@ function open() {
   now.page = 0;
   dialog.replaceChildren(
     h('div', { class: 'dialog-head' }, h('strong', { class: 'plot-title' }, 'Print the sheets'), h('span', { class: 'spacer' }),
-      h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close')),
+      h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'), helpButton('dialog/plot')),
     h('div', { class: 'plot-body' }, side()));
   openDialog('plot');
   update();

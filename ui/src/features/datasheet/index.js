@@ -5,7 +5,7 @@
 // which pages go where. What it answers is checked against the text (answer.js) and put into the same
 // draft (draft.js).
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { h, icon, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
 import { setTool, setMode } from '../../store.js';
@@ -544,7 +544,7 @@ function mount(el) {
   };
   els.paper = h('div', { class: 'paper' }, els.marks = h('div', { class: 'marks' }));
   els.view.append(els.paper);
-  el.append(h('div', { class: 'dialog-head' }, els.title, h('span', { class: 'grow' }), els.other, h('button', { class: 'plain', onclick: () => el.close() }, 'Close')), els.body, els.foot);
+  el.append(h('div', { class: 'dialog-head' }, els.title, h('span', { class: 'grow' }), els.other, h('button', { class: 'plain', onclick: () => el.close() }, 'Close'), helpButton('dialog/datasheet')), els.body, els.foot);
   el.addEventListener('dragover', (e) => e.preventDefault());
   el.addEventListener('drop', (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files || [])].find((x) => /\.pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) void openFile(f); else toast('Drop a PDF here.', 'error'); });
   el.addEventListener('close', () => now?.model?.busy?.abort());

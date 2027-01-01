@@ -2,7 +2,7 @@
 // sheets and the board show; the table sets every component against every configuration, and holds the
 // layouts. The commands `config.*` of the core do the work, always on the whole project.
 
-import { register, style, openDialog, refresh } from '../../shell.js';
+import { register, style, openDialog, refresh, helpButton } from '../../shell.js';
 import { state, on, configuration, layoutInView, showConfiguration, wholeProject, replaceWhole } from '../../store.js';
 import { withLibraryFootprints } from '../../board/board.js';
 import { call } from '../../core.js';
@@ -276,7 +276,7 @@ function draw() {
       none ? null : h('label', { class: 'config-only' }, h('input', { type: 'checkbox', checked: now.differences, onchange: (e) => { now.differences = e.target.checked; draw(); } }), 'Only differences'),
       h('span', { class: 'spacer' }),
       none ? null : h('button', { class: 'outline', onclick: () => add('config') }, 'Add a configuration…'),
-      h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close')),
+      h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'), helpButton('dialog/configurations')),
     h('div', { class: 'config-body' },
       h('div', { class: 'config-main' }, none
         ? h('div', { class: 'config-start' }, h('h3', {}, 'One schematic, several products'),

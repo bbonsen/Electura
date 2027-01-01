@@ -1,6 +1,6 @@
 // Left side: the sheet hierarchy and the net list. Bottom: the electrical check.
 
-import { register, style } from '../shell.js';
+import { register, style, helpButton } from '../shell.js';
 import { h, icon, showMenu } from '../ui.js';
 import { state, on, emit, sheetById, goTo, mutate, select, setTool, pathKey } from '../store.js';
 import { fitView, centerOn, requestDraw } from '../editor.js';
@@ -103,7 +103,7 @@ function drawIssues(list) {
       if (issue.x != null) centerOn(issue.x, issue.y);
       select(issue.items.filter(Boolean));
     },
-  }, h('span', { class: 'dot ' + issue.severity }), h('span', {}, issue.message), h('span', { class: 'where' }, names.get(issue.path) || issue.path))));
+  }, h('span', { class: 'dot ' + issue.severity }), h('span', {}, issue.message), h('span', { class: 'where' }, names.get(issue.path) || issue.path), helpButton(`finding/erc/${issue.code}`))));
   if (!a.issues.length) list.replaceChildren(h('div', { class: 'muted', style: 'padding:6px 8px' }, 'The electrical check runs as you draw. Nothing to fix.'));
 }
 

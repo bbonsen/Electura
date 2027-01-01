@@ -2,7 +2,7 @@
 // written, and save them. The core writes the files (`fab.*`); the preview shows what it reads back
 // from them, not what is on the board.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { state, mutate, replaceProject, setMode, showConfiguration } from '../../store.js';
 import { call } from '../../core.js';
 import { confirm, saveDataFile } from '../../platform.js';
@@ -125,7 +125,7 @@ function head() {
     p.services.length > 1 ? select('Service', service, p.services.map((s) => [s.id, s.name]), (id) => choose(`${p.id}/${id}`)) : null,
     configs.length ? select('Configuration', now.config, [...configs.map((c) => [c.id, c.name]), ...(configs.length > 1 ? [[ALL, 'All configurations']] : [])], (id) => { now.config = id; now.set = 0; update(); }) : null,
     h('span', { class: 'spacer' }),
-    h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'));
+    h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'), helpButton('dialog/fab'));
 }
 
 function checkList(set) {
@@ -134,8 +134,8 @@ function checkList(set) {
   const summary = errors ? `Do not order yet: ${count(errors, 'error')}` : warnings ? `No errors, ${count(warnings, 'warning')}` : 'Nothing found';
   return h('section', {},
     h('h3', {}, h('span', { class: 'badge ' + (errors ? 'error' : warnings ? 'warn' : 'ok') }, errors || warnings || '✓'), summary),
-    issues.map((i) => h(i.x == null ? 'div' : 'button', { class: 'fab-issue', title: i.x == null ? null : 'Show it on the board', onclick: i.x == null ? null : () => goTo(i) },
-      h('span', { class: 'dot ' + i.severity }), h('span', {}, i.message))),
+    issues.map((i) => h('div', { class: 'with-help' }, h(i.x == null ? 'div' : 'button', { class: 'fab-issue', title: i.x == null ? null : 'Show it on the board', onclick: i.x == null ? null : () => goTo(i) },
+      h('span', { class: 'dot ' + i.severity }), h('span', {}, i.message)), helpButton(`finding/fab/${i.code}`))),
     notes.map((n) => h('div', { class: 'fab-issue' }, h('span', { class: 'dot info' }), h('span', {}, n))));
 }
 

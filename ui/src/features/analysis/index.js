@@ -1,7 +1,7 @@
 // Voltage drop: which parts supply a net and which draw from it, the calculation, and what it says.
 // The map over the board is in map.js, the work is done by crates/electura-sim.
 
-import { register, style, refresh, showPanel } from '../../shell.js';
+import { register, style, refresh, showPanel, helpButton } from '../../shell.js';
 import { state, on, replaceProject, findBoard } from '../../store.js';
 import { h, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
@@ -211,7 +211,7 @@ function resultView(r) {
     h('section', {},
       segment('Map', Object.entries(QUANTITIES).map(([k, q]) => [k, q.label]), shownQuantity(), (q) => { setQuantity(q); draw(); }),
       shownLayers().length > 1 ? segment('Layer', shownLayers().map((l) => [l, M.layerName(l)]), state.pcb.layer, setLayer) : null),
-    findingsView(r),
+    findingsView(r, 'voltage'),
     h('section', {},
       folded('loads', `Loads (${reached.length})`, table(['Load', 'Draws', 'Gets', 'Loss'], reached.map((l) => [link(`${l.ref} pad ${l.pin}`, { ...l, items: ['c:' + l.ref] }), withUnit(l.current, 'A'), `${l.voltage.toFixed(3)} V`, withUnit(l.drop, 'V')]))),
       busiest.length ? folded('carriers', 'Tracks and vias that carry most', table(['', 'Carries', 'Sensible', 'Loss'], busiest.map((c) => [
@@ -236,7 +236,7 @@ function draw(el = panel) {
     optionsView(),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', disabled: now.running, dataset: { key: 'go' }, onclick: () => calculate() }, now.running ? 'Calculating…' : now.result ? 'Calculate again' : 'Calculate'),
-      h('button', { class: 'outline', onclick: close }, 'Close')),
+      h('button', { class: 'outline', onclick: close }, 'Close'), helpButton('panel/analysis')),
     now.error ? h('div', { class: 'analysis-error', role: 'alert' }, now.error) : null,
     ...(now.result ? resultView(now.result) : []),
   ]);

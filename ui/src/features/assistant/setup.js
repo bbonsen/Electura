@@ -2,6 +2,7 @@
 // model. The first request to a service, for its list of models, is made after the user has agreed.
 
 import { h, fail } from '../../ui.js';
+import { helpButton } from '../../shell.js';
 import { isDesktop, confirm } from '../../platform.js';
 import { ADAPTERS } from './adapters/index.js';
 import { PRESETS, presetOf, isLocal, originOf, checkUrl, currentService, lastUsed, useService, agree, agreed, disagree, disclosure } from './services.js';
@@ -16,7 +17,7 @@ export function mountSetup(dialog, done) {
   const body = h('div', { class: 'setup-body' });
   const foot = h('div', { class: 'dialog-foot' });
   dialog.append(
-    h('div', { class: 'dialog-head' }, h('strong', {}, 'Service and model for the assistant'), h('span', { class: 'grow' }), h('button', { class: 'plain', onclick: () => dialog.close() }, 'Close')),
+    h('div', { class: 'dialog-head' }, h('strong', {}, 'Service and model for the assistant'), h('span', { class: 'grow' }), h('button', { class: 'plain', onclick: () => dialog.close() }, 'Close'), helpButton('dialog/assistant-setup')),
     body, foot,
   );
   dialog.addEventListener('close', done);

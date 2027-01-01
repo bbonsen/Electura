@@ -63,6 +63,15 @@ const TOOLS = [
   { id: 'text', group: 'add', icon: 'text', tip: 'Note', key: 'T', hint: 'Click where the note should go' },
 ];
 
+/** What editor.js reads itself. Its tools have their key above. */
+const KEYS = [
+  ['R', 'Turn what is selected or being placed'], ['X', 'Flip left to right'], ['Y', 'Flip top to bottom'], ['Del / Backspace', 'Delete what is selected; while drawing a wire, take back a corner'],
+  ['Enter', 'End the wire; else edit the text of what is selected'], ['/', 'Take the other way around the corner of a wire'], ['Esc', 'One step back: the wire, the tool, the selection'],
+  ['U / Alt+ArrowUp', 'Up one sheet'], ['F', 'Fit to window'], ['+ / = / -', 'Zoom in or out'], ['Space', 'Hold and drag to move the sheet'],
+  ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z / Ctrl+Y', 'Redo'], ['Ctrl+A', 'Select all on this sheet'], ['Ctrl+C', 'Copy'], ['Ctrl+X', 'Cut'], ['Ctrl+V', 'Paste'], ['Ctrl+D', 'Duplicate'],
+  ['Ctrl+K', 'Add a part'],
+].map(([key, title]) => ({ key, title, mode: 'schematic' }));
+
 // ---- analysis: annotate shared sheets, run the check ----------------------------------------------
 
 function applyAnnotation(from) {
@@ -151,6 +160,7 @@ export function initSchematic({ save, open }) {
   register({
     id: 'schematic',
     tools: TOOLS.map((t) => ({ mode: 'schematic', ...t })),
+    keys: KEYS,
     menu: [{ menu: 'file', group: 'import', label: 'KiCad symbol library…', order: 1, action: () => openPicker() }],
     commands: [
       { id: 'annotate', mode: 'schematic', ...missing },

@@ -12,7 +12,7 @@
 //   read, save optional: as openTextFiles and saveTextFiles, for a program whose files are not text
 //   as         optional: what the library command calls the contents of a file, when that is not text
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { call } from '../../core.js';
 import * as platform from '../../platform.js';
 import * as lib from '../../library.js';
@@ -95,7 +95,7 @@ function fill(dialog, { title, summary, notes }) {
   dialog.replaceChildren(
     h('div', { class: 'dialog-head' }, h('strong', {}, title)),
     h('div', { class: 'formats-body' }, h('p', {}, summary), h('ul', {}, notes.map((n) => h('li', {}, n)))),
-    h('div', { class: 'dialog-foot' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close')),
+    h('div', { class: 'dialog-foot' }, helpButton('dialog/formats'), h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close')),
   );
 }
 

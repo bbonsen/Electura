@@ -1,7 +1,7 @@
 // The component picker: search the library, or look for a part at all suppliers at once, preview, place.
 // With `target` (references) it does not place: the part that is chosen is written into those parts.
 
-import { register, openDialog } from '../shell.js';
+import { register, openDialog, helpButton } from '../shell.js';
 import { nextFrame } from '../frame.js';
 import { h, icon, toast, fail } from '../ui.js';
 import { call } from '../core.js';
@@ -38,7 +38,7 @@ function mount(el) {
   els.results = h('div');
   els.detail = h('div', { class: 'detail' });
   dialog.append(
-    h('div', { class: 'dialog-head' }, els.modes, els.input),
+    h('div', { class: 'dialog-head' }, els.modes, els.input, helpButton('dialog/picker')),
     h('div', { class: 'picker-body' }, els.cats, els.results, els.detail),
     els.foot = h('div', { class: 'dialog-foot' }),
   );

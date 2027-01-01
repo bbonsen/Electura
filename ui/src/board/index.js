@@ -113,6 +113,17 @@ const TOOLS = [
   },
 ];
 
+/** What editor.js and route/tools.js read themselves. The tools have their key above. */
+const ROUTING = 'While routing';
+const KEYS = [
+  ['R / Shift+R', 'Turn what is selected or being placed, clockwise or back'], ['X', 'Move to the other side'], ['L', 'Lock or unlock'], ['Del / Backspace', 'Delete what is selected; while drawing a shape, take back a corner'],
+  ['Enter', 'Finish the shape'], ['Esc', 'One step back: the shape, the tool, the selection'], ['ArrowLeft / ArrowRight / ArrowUp / ArrowDown', 'Move by one grid step'],
+  ['1 … 9', 'Work on that copper layer'], ['PageDown / PageUp', 'Next or previous copper layer'], ['F', 'Fit to window'], ['+ / = / -', 'Zoom in or out'], ['Space', 'Hold and drag to move the board'],
+  ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z / Ctrl+Y', 'Redo'], ['Ctrl+A', 'Select all'],
+  ['V', 'Via, and on to the other side', ROUTING], ['/', 'Take the other way around the corner', ROUTING], ['Backspace / Del', 'Take back the last piece', ROUTING], ['Ctrl+Z', 'Take back the last piece', ROUTING],
+  ['Enter', 'Keep the track as it is', ROUTING], ['Esc', 'Drop the track', ROUTING],
+].map(([key, title, group]) => ({ key, title, group, mode: 'board' }));
+
 // ---- KiCad board files ----------------------------------------------------------------------------------
 
 async function importKicad() {
@@ -154,6 +165,7 @@ export function initBoardView({ save, open }) {
   register({
     id: 'board',
     tools: TOOLS.map((t) => ({ mode: 'board', ...t })),
+    keys: KEYS,
     menu: [
       { menu: 'file', group: 'import', label: 'KiCad board (replaces the board)…', action: importKicad },
       { menu: 'file', group: 'export', label: 'KiCad board (.kicad_pcb)', action: exportKicad },

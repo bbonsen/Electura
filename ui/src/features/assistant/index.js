@@ -8,7 +8,7 @@
 //   conversation.js  the loop of asking and doing
 //   setup.js         the dialog for service, key and model
 
-import { register, style, showPanel, openDialog } from '../../shell.js';
+import { register, style, showPanel, openDialog, helpButton } from '../../shell.js';
 import { state, on, goTo, currentSheet, currentTab } from '../../store.js';
 import { seenAs, layoutSeen } from '../../view.js';
 import { h, icon, toast } from '../../ui.js';
@@ -251,7 +251,7 @@ function mount(el) {
     e.stopPropagation(); // the drawing listens to single letters
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(ui.input.value); }
   });
-  el.append(h('div', { class: 'head' }, ui.service, ui.fresh), ui.log, h('div', { class: 'composer' }, ui.input, ui.send), h('div', { class: 'foot' }, ui.tokens));
+  el.append(h('div', { class: 'head' }, ui.service, ui.fresh, helpButton('panel/assistant')), ui.log, h('div', { class: 'composer' }, ui.input, ui.send), h('div', { class: 'foot' }, ui.tokens));
   draw();
 }
 

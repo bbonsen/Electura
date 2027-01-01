@@ -1,7 +1,7 @@
 // KiCad projects, net classes and footprint folders: what goes beyond a single schematic or board
 // file, which files.js and board/index.js take care of. The work is done by crates/electura-kicad.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { call } from '../../core.js';
 import * as platform from '../../platform.js';
 import * as lib from '../../library.js';
@@ -95,7 +95,7 @@ function fill(dialog, { title, body }) {
   dialog.replaceChildren(
     h('div', { class: 'dialog-head' }, h('strong', {}, title)),
     h('div', { class: 'kicad-body' }, body),
-    h('div', { class: 'dialog-foot' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close')),
+    h('div', { class: 'dialog-foot' }, helpButton('dialog/kicad'), h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close')),
   );
 }
 

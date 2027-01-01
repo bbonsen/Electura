@@ -8,7 +8,7 @@
 // which layout was in view: the proposal is about that one, whatever is on screen by now.
 
 import { call } from '../core.js';
-import { register, refresh, showPanel, style } from '../shell.js';
+import { register, refresh, showPanel, style, helpButton } from '../shell.js';
 import { state, on, replaceProject, setMode, goTo, sheetById, showLayout, layoutInView } from '../store.js';
 import { layoutSeen } from '../view.js';
 import { h, toast, fail } from '../ui.js';
@@ -128,7 +128,7 @@ function draw(el) {
       box, h('button', { class: 'plain', title: 'Show it in the drawing', onclick: () => goToChange(c) }, c.text));
   });
   el.replaceChildren(
-    h('div', {}, h('h3', {}, proposal.title), proposal.summary ? h('div', { class: 'sub' }, proposal.summary) : null),
+    h('div', {}, h('h3', {}, proposal.title, ' ', helpButton('panel/proposal')), proposal.summary ? h('div', { class: 'sub' }, proposal.summary) : null),
     h('div', { class: 'actions' }, button, h('button', { class: 'outline', onclick: () => close('rejected') }, 'Reject')),
     h('div', { class: 'section-title' }, all === 1 ? '1 change' : `${all} changes`,
       h('span', {}, h('button', { class: 'small', onclick: () => set(proposal.changes.map((c) => c.id)) }, 'All'), h('button', { class: 'small', onclick: () => set([]) }, 'None'))),
