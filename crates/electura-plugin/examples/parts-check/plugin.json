@@ -1,0 +1,9 @@
+{
+  "protocol": 1,
+  "id": "parts-check",
+  "name": "Ready to order",
+  "version": "1.0.0",
+  "about": "Checks that every fitted part has a footprint and a number to order it by. An example of a check of your own.",
+  "may": { "read": true },
+  "checks": [{ "id": "order", "title": "Parts can be ordered" }]
+}

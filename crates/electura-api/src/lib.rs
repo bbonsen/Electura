@@ -69,6 +69,7 @@ areas! {
     parts,
     fab,
     solid,
+    plugin,
     job,
 }
 
