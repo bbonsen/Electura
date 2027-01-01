@@ -68,7 +68,7 @@ export function scheduleBoardCheck() {
 }
 
 export function runBoardCheck() {
-  if (state.mode !== 'board') return;
+  if (state.mode !== 'board' || !state.project) return;
   if (inGesture()) return scheduleBoardCheck();
   const pcb = state.pcb;
   try {

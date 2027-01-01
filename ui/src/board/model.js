@@ -6,7 +6,7 @@ import { padExtent, onPad } from './pads.js';
 import { state } from '../store.js';
 import { useOf } from '../panels/fit.js';
 
-export const board = () => state.project.board || null;
+export const board = () => state.project?.board || null;
 export const footprintOf = (comp) => state.project.footprints?.[comp.footprint] || null;
 export const bottomLayer = (b = board()) => Math.max(1, b?.stackup?.copper?.length || 2) - 1;
 

@@ -246,8 +246,9 @@ function forgetBoard() {
 
 export const sheetById = (id) => state.project.sheets.find((s) => s.id === id);
 
-/** The sheet at a path of block ids, or null when the path no longer exists. */
+/** The sheet at a path of block ids, or null when the path no longer exists or no project is open. */
 export function sheetAt(path) {
+  if (!state.project) return null;
   let s = sheetById(state.project.root);
   for (const id of path) {
     const b = s?.blocks.find((x) => x.id === id);

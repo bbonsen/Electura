@@ -28,7 +28,8 @@ export const toWorld = (sx, sy) => [sx / view().k + view().x, sy / view().k + vi
 export const toScreen = (x, y) => [(x - view().x) * view().k, (y - view().y) * view().k];
 
 export function requestDraw() {
-  if (drawQueued || !canvas) return;
+  // While the window is starting there is no project yet; opening one asks for a drawing again.
+  if (drawQueued || !canvas || !state.project) return;
   drawQueued = true;
   nextFrame(() => {
     drawQueued = false;
@@ -669,6 +670,7 @@ function movePin(e) {
 }
 
 function onPointerDown(e) {
+  if (!state.project) return;
   canvas.focus();
   updateMouse(e);
   if (prompt) return;
@@ -716,6 +718,7 @@ function onPointerDown(e) {
 }
 
 function onPointerMove(e) {
+  if (!state.project) return;
   updateMouse(e);
   emit('pointer', mouse);
   if (!drag) {

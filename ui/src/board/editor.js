@@ -33,7 +33,7 @@ const active = () => state.mode === 'board';
 const px = () => 1 / view().k;
 
 export function requestBoardDraw() {
-  if (drawQueued || !canvas) return;
+  if (drawQueued || !canvas || !state.project) return;
   drawQueued = true;
   nextFrame(() => {
     drawQueued = false;
