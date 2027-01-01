@@ -18,53 +18,51 @@
 
 <p align="center">
   <a href="https://github.com/bbonsen/Electura/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/bbonsen/Electura/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-  <a href="https://github.com/bbonsen/Electura/releases"><img src="https://img.shields.io/github/v/release/bbonsen/Electura?include_prereleases&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/bbonsen/Electura/releases"><img src="https://img.shields.io/github/v/release/bbonsen/Electura?label=release" alt="Latest release" /></a>
   <a href="#licence"><img src="https://img.shields.io/badge/licence-Apache--2.0-4f8cff" alt="Licence: Apache-2.0" /></a>
 </p>
 
 ![The board editor: a climate sensor with a microcontroller, USB-C, CAN bus and pin headers, routed with round tracks and teardrops on two copper layers](docs/screenshots/board.jpg)
 
-> **Electura is a preview.** It goes from schematic to fabrication files, but no board designed with it has
+> **Electura is young.** It goes from schematic to fabrication files, but no board designed with it has
 > been made yet. Look at the files in your board house's own viewer before you order.
 
 ## Download
 
-Preview 0.1.0:
+Version 0.2.0:
 
-- **macOS 11 or newer:** the [disk image](https://github.com/bbonsen/Electura/releases/download/v0.1.0/Electura_0.1.0_universal.dmg), for Apple silicon and Intel.
-- **Windows 10 or 11:** the [installer](https://github.com/bbonsen/Electura/releases/download/v0.1.0/Electura_0.1.0_x64-setup.exe).
-- **Linux:** the [AppImage](https://github.com/bbonsen/Electura/releases/download/v0.1.0/Electura_0.1.0_amd64.AppImage), a [.deb](https://github.com/bbonsen/Electura/releases/download/v0.1.0/Electura_0.1.0_amd64.deb) for Debian and Ubuntu, or an [.rpm](https://github.com/bbonsen/Electura/releases/download/v0.1.0/Electura-0.1.0-1.x86_64.rpm) for Fedora and openSUSE.
-- **Command line and MCP server:** `electura-tools` for [macOS](https://github.com/bbonsen/Electura/releases/download/v0.1.0/electura-tools_0.1.0_macos.tar.gz), [Windows](https://github.com/bbonsen/Electura/releases/download/v0.1.0/electura-tools_0.1.0_windows-x64.zip) and [Linux](https://github.com/bbonsen/Electura/releases/download/v0.1.0/electura-tools_0.1.0_linux-x64.tar.gz).
+- **macOS 11 or newer:** the [disk image](https://github.com/bbonsen/Electura/releases/download/v0.2.0/Electura_0.2.0_universal.dmg), for Apple silicon and Intel.
+- **Windows 10 or 11:** the [installer](https://github.com/bbonsen/Electura/releases/download/v0.2.0/Electura_0.2.0_x64-setup.exe).
+- **Linux:** the [AppImage](https://github.com/bbonsen/Electura/releases/download/v0.2.0/Electura_0.2.0_amd64.AppImage), a [.deb](https://github.com/bbonsen/Electura/releases/download/v0.2.0/Electura_0.2.0_amd64.deb) for Debian and Ubuntu, or an [.rpm](https://github.com/bbonsen/Electura/releases/download/v0.2.0/Electura-0.2.0-1.x86_64.rpm) for Fedora and openSUSE.
+- **Command line and MCP server:** `electura-tools` for [macOS](https://github.com/bbonsen/Electura/releases/download/v0.2.0/electura-tools_0.2.0_macos.tar.gz), [Windows](https://github.com/bbonsen/Electura/releases/download/v0.2.0/electura-tools_0.2.0_windows-x64.zip) and [Linux](https://github.com/bbonsen/Electura/releases/download/v0.2.0/electura-tools_0.2.0_linux-x64.tar.gz).
 
-The installers are not signed yet, so your system warns you the first time. The
-[release notes](https://github.com/bbonsen/Electura/releases/tag/v0.1.0) say how to open the app anyway, and have the checksums.
+The installers are not signed, so your system warns you the first time. The
+[release notes](https://github.com/bbonsen/Electura/releases/tag/v0.2.0) say how to open the app anyway, and have the checksums.
 
 New here? [First steps](https://bbonsen.github.io/Electura/first-steps.html) takes you from the example to fabrication files in about a
 quarter of an hour.
 
 ## Features
 
-This is what the next release will have. Features marked ✦ are not in preview 0.1.0, which also has a smaller
-library (488 symbols and about 400 footprints).
-
 **Schematic**
 
 - **[Schematic editor](https://bbonsen.github.io/Electura/schematic.html):** wires that follow when you move a part, buses such as `D[0..7]`
-  and `I2C{SDA,SCL}`, and sub-sheets that you draw as a block and can use several times.
+  and `I2C{SDA,SCL}`, and sub-sheets that you draw as a block and can use several times. Lines,
+  frames, text boxes and pictures can lie behind the circuit.
 - **[Electrical check](https://bbonsen.github.io/Electura/electrical-check.html) while you draw:** unconnected pins, outputs that work
   against each other, supplies without power. Click a finding to go there.
 - **[Parts](https://bbonsen.github.io/Electura/parts.html):** 1,235 built-in symbols and 742 standard footprints, one search at LCSC / JLCPCB,
   Mouser and Digi-Key with stock and prices, and what a number of boards will cost.
 - **[Your own components](https://bbonsen.github.io/Electura/library.html):** editors for symbols and footprints, KiCad's libraries, and parts
   read from a datasheet PDF, each value next to the page it came from.
-- ✦ **[A library for your company or team](https://bbonsen.github.io/Electura/team-library.html):** approved parts with your own part numbers,
+- **[A library for your company or team](https://bbonsen.github.io/Electura/team-library.html):** approved parts with your own part numbers,
   from a shared folder, a git repository, a database or a web service.
 
 **Board**
 
 - **[Board editor](https://bbonsen.github.io/Electura/board.html):** made from the schematic and kept in step with it. Tracks push others
   aside; differential pairs, equal lengths, copper zones, and holes of any shape.
-- ✦ **Round tracks, teardrops and curved outlines**, which go to the fabrication files and to other programs as
+- **Round tracks, teardrops and curved outlines**, which go to the fabrication files and to other programs as
   true arcs.
 - **[Automatic placing and routing](https://bbonsen.github.io/Electura/placing-routing.html):** short connections, few crossings, room for
   tracks. What you lock stays, and you see the result before you accept it.
@@ -73,11 +71,11 @@ library (488 symbols and about 400 footprints).
   layout or parts.
 - **[3D view](https://bbonsen.github.io/Electura/view3d.html)** that marks parts in each other's way, and a STEP file for your enclosure.
 - **[Fabrication files](https://bbonsen.github.io/Electura/fabrication.html)** for JLCPCB, PCBWay, Eurocircuits and others: Gerber, drill,
-  parts list and placement, checked against the limits of the house. ✦ Or all in one IPC-2581 file.
+  parts list and placement, checked against the limits of the house. Or all in one IPC-2581 file.
 
 **Calculations**
 
-- ✦ **[Circuit simulation](https://bbonsen.github.io/Electura/simulation.html):** click on a wire to give it a signal, and on another to see
+- **[Circuit simulation](https://bbonsen.github.io/Electura/simulation.html):** click on a wire to give it a signal, and on another to see
   what happens there. It reads the SPICE models of part makers.
 - **[Voltage drop and heat](https://bbonsen.github.io/Electura/calculations.html):** maps of the board, what is the matter in words, and what
   would help.
@@ -85,15 +83,15 @@ library (488 symbols and about 400 footprints).
 
 **With others and other programs**
 
-- **[KiCad, Eagle and ✦ Altium](https://bbonsen.github.io/Electura/import-export.html):** whole designs in and out, and their libraries
+- **[KiCad, Eagle and Altium](https://bbonsen.github.io/Electura/import-export.html):** whole designs in and out, and their libraries
   in. The import lists what could not come along.
 - **[Versions and GitHub](https://bbonsen.github.io/Electura/versions.html):** compare two versions in words and in the drawing, merge the work
   of two people, and push when you say so.
 - **[An open assistant](https://bbonsen.github.io/Electura/assistant.html):** with the AI service of your choice or a model on your own
   computer. Changes come as a proposal. Other agents can work through the [MCP server](#connect-an-agent).
-- ✦ **[Plugins](https://bbonsen.github.io/Electura/plugins.html) and Python scripts:** you see what a plugin may do before you install it, and
+- **[Plugins](https://bbonsen.github.io/Electura/plugins.html) and Python scripts:** you see what a plugin may do before you install it, and
   it gets nothing more.
-- ✦ **Several projects at once,** each in a tab, and **[help](https://bbonsen.github.io/Electura/)** in the app (`?`) about what you are doing
+- **Several projects at once,** each in a tab, and **[help](https://bbonsen.github.io/Electura/)** in the app (`?`) about what you are doing
   at that moment.
 - **Command line:** check, place, route, calculate and make fabrication files without the app.
 
