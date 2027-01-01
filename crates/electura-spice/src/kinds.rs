@@ -233,6 +233,10 @@ pub fn recognise(c: &Component, s: &Symbol) -> Option<Kind> {
         return (every(&["P1", "P2", "S1", "S2"]) && n == 4).then_some(Kind::Transformer);
     }
     if ["Y", "XTAL"].contains(&p) || starts(&["CRYSTAL"]) || p == "X" && has("crystal") {
+        // One with a supply is a whole oscillator.
+        if pins.iter().any(|p| ["VCC", "VDD", "V+", "OUT"].contains(&p.as_str())) {
+            return None;
+        }
         return (!name.contains("RESONATOR") && (n == 2 || n == 4)).then_some(Kind::Crystal);
     }
     if ["SW", "S", "JP", "SJ", "SB"].contains(&p) || starts(&["SW_", "JUMPER", "SOLDERJUMPER"]) {
@@ -243,6 +247,10 @@ pub fn recognise(c: &Component, s: &Symbol) -> Option<Kind> {
     }
     if p == "D" || p == "LED" || p == "ZD" || p == "BR" {
         if pins.iter().any(|p| ["VDD", "VCC", "DIN"].contains(&p.as_str())) {
+            return None;
+        }
+        // It fires at its voltage and then lets go of it, as no diode does.
+        if has("diac") {
             return None;
         }
         if has("bridge") || (pin("~") || pin("AC")) && every(&["+", "-"]) {
@@ -301,7 +309,8 @@ pub const GND: &[&str] = &["GND", "VSS", "GROUND", "COM", "ADJ", "ADJUST"];
 
 /// The voltage of a regulator, from its name: `LM7805`, `AMS1117-3.3`, `LD1117S33`, `XC6206P332MR`.
 pub fn fixed_voltage(value: &str) -> Option<f64> {
-    let v = value.to_uppercase();
+    // What follows is the package, `LM317_TO-252`.
+    let v = value.split('_').next().unwrap_or_default().to_uppercase();
     for (series, sign) in [("79", -1.0), ("78", 1.0)] {
         if let Some(i) = v.find(series) {
             let rest = v[i + 2..].trim_start_matches(['L', 'M', 'N', 'T', 'H']);
@@ -365,6 +374,10 @@ mod tests {
         }
         assert_eq!(fixed_voltage("AMS1117-ADJ"), None);
         assert_eq!(fixed_voltage("LM317"), None);
+        for name in ["LM317_TO-252", "LM317_SOT-223", "LM337_TO-220"] {
+            assert_eq!(fixed_voltage(name), None, "{name}");
+        }
+        assert_eq!(fixed_voltage("NCP1117-5.0_TO-252"), Some(5.0));
         for (name, v) in [("BZX84C5V1", 5.1), ("5.1V", 5.1), ("12V", 12.0), ("BZX55C3V3", 3.3), ("15V0", 15.0)] {
             assert_eq!(zener_voltage(name), Some(v), "{name}");
         }
@@ -392,7 +405,7 @@ mod tests {
                 assert_eq!(kind(name), Some(want), "{name}");
             }
         }
-        for name in "ATmega328P-PU 74HC00 LM2596S-5.0 INA219 LM386 WS2812B Varistor Q_NIGBT_GCE Relay_SPDT Motor_DC Buzzer ESP32-WROOM-32 LM35 ULN2003A MT3608 MCP73831 7Segment_CA RotaryEncoder_Switch Resonator MOC3021 6N137 DS18B20 TMP36 D_Photo ACS712".split(' ') {
+        for name in "DB3 Oscillator_SMD Oscillator_DIP14 ATmega328P-PU 74HC00 LM2596S-5.0 INA219 LM386 WS2812B Varistor Q_NIGBT_GCE Relay_SPDT Motor_DC Buzzer ESP32-WROOM-32 LM35 ULN2003A MT3608 MCP73831 7Segment_CA RotaryEncoder_Switch Resonator MOC3021 6N137 DS18B20 TMP36 D_Photo ACS712".split(' ') {
             assert_eq!(kind(name), None, "{name}");
         }
     }
