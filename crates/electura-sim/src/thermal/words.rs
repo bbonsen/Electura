@@ -291,7 +291,7 @@ impl Facts<'_> {
         out.push(format!("The limits of {} °C for the board and {} °C inside parts are common values, not a standard: the datasheets decide.", digits(o.board_limit), digits(o.part_limit)));
         let narrow = w.nets.iter().flat_map(|n| board.tracks.iter().filter(move |t| t.net == n.name)).map(|t| t.width).fold(f64::INFINITY, f64::min);
         if narrow < 3.0 * self.smallest() {
-            out.push(format!("On a board of this size the calculation sees nothing smaller than {} mm, which is coarse for tracks of {} mm: their own warming comes out up to a tenth too small.", mm(self.smallest()), mm(narrow)));
+            out.push(format!("On a board of this size the calculation sees nothing smaller than {}, which is coarse for tracks of {}: their own warming comes out up to a tenth too small.", mm(self.smallest()), mm(narrow)));
         }
         out.push("How good this is: within 5 % where a formula gives the answer. Against published boards in still air, the rise of the chip came out: SOT-223 between 24 % too low and 26 % too high, SO-8 between 20 % too low and 8 % too high, SOT-23 1 to 3 % too low, a WSON with a pad beneath 2 to 21 % too high, TO-252 between 18 % too low and 34 % too high. One report on SOT-223 (TI SNVA036B) is not met, its values come out 21 to 38 % too high here; other measurements with the same areas of copper contradict it.".into());
         out.push("Which way it is off depends on the copper: with hardly any it mostly comes out too high, with large areas mostly too low, by up to a quarter, and once, for a TO-252 on four full planes, by 44 %. Leave a margin, and measure what matters.".into());
