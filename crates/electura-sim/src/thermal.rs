@@ -4,6 +4,7 @@
 //! thermal        what gives heat, the equations, and going back and forth between heat and current
 //! thermal::grid  the board as columns of small blocks
 //! thermal::air   what its surfaces give off
+//! thermal::housing  the way through the housing of a flat part
 //! thermal::words findings in words, the assumptions
 //! ```
 //!
@@ -18,6 +19,7 @@
 
 mod air;
 mod grid;
+mod housing;
 mod words;
 
 use crate::feeds::{parse, set_properties, write};
@@ -30,8 +32,10 @@ use electura_core::clip::{filled, to_nm, Inside, Piece, Scene};
 use electura_core::job::{Budget, Job, Progress};
 use electura_core::netlist::{natural_cmp, netlist, Netlist};
 use electura_core::pour::pour;
+use electura_core::solid::body;
 use electura_core::{shape, Board, PadKind, Project};
 use grid::{Fine, Grid};
+use housing::Housing;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -374,6 +378,8 @@ struct Entry {
     layer: usize,
     at: [f64; 2],
     way: Option<Way>,
+    /// The node of the chip with its housing. All heat then goes in there.
+    chip: Option<u32>,
 }
 
 /// The second way out of a part: from the chip through housing or heat sink to the air, in K/W, next to
@@ -423,6 +429,10 @@ struct Blocks {
     links: Vec<(u32, u32, f64)>,
     /// From nodes through parts to the air, in W/K.
     aside: Vec<(u32, f64)>,
+    /// Board in every column that gives heat to the air, in mm²: on the top, on the bottom.
+    open: Vec<[f64; 2]>,
+    /// Housings that are warm: surface in mm², and whether on the top side. Their nodes come after all others.
+    housings: Vec<(f64, bool)>,
     /// All conductors, layer by layer.
     copper: Vec<Vec<Piece>>,
 }
@@ -432,23 +442,32 @@ impl Blocks {
         column * self.levels.len() + level
     }
 
-    fn count(&self) -> usize {
+    /// Nodes of the board.
+    fn cells(&self) -> usize {
         self.grid.columns.len() * self.levels.len()
+    }
+
+    fn count(&self) -> usize {
+        self.cells() + self.housings.len()
     }
 
     fn node_at(&self, layer: usize, at: [f64; 2]) -> Option<usize> {
         Some(self.node(self.grid.column_at(at)?, *self.level_of.get(layer)?))
     }
 
-    /// Kelvin of rise that a face gives off, and the watts per kelvin more.
-    fn faces<'a>(&'a self, air: &'a Air, rise: &'a [f64]) -> impl Iterator<Item = (usize, bool, f64, f64)> + 'a {
+    /// All that gives heat to the air: its node, whether it is on the top side, and its area in m². First
+    /// both faces of every column, then the housings.
+    fn surfaces(&self) -> impl Iterator<Item = (usize, bool, f64)> + '_ {
         let last = self.levels.len() - 1;
-        self.grid.columns.iter().enumerate().flat_map(move |(c, column)| {
-            [(true, 0), (false, last)].map(|(up, level)| {
-                let node = self.node(c, level);
-                let (q, slope) = air.flux(up, rise[node]);
-                (node, up, q * column.area * 1e-6, slope * column.area * 1e-6)
-            })
+        let faces = self.open.iter().enumerate().flat_map(move |(c, open)| [(true, 0, open[0]), (false, last, open[1])].map(|(up, level, area)| (self.node(c, level), up, area * 1e-6)));
+        faces.chain(self.housings.iter().enumerate().map(|(i, &(area, up))| (self.cells() + i, up, area * 1e-6)))
+    }
+
+    /// What each of them gives off in watts, and the watts per kelvin more.
+    fn faces<'a>(&'a self, air: &'a Air, rise: &'a [f64]) -> impl Iterator<Item = (usize, bool, f64, f64)> + 'a {
+        self.surfaces().map(move |(node, up, area)| {
+            let (q, slope) = air.flux(up, rise[node]);
+            (node, up, q * area, slope * area)
         })
     }
 
@@ -510,6 +529,10 @@ const BREEZE: f64 = 1.0;
 /// Temperatures that change less than this, in kelvin, count as settled.
 const SETTLED: f64 = 0.02;
 const MOST_ROUNDS: usize = 40;
+/// From a chip to its pads in K/W where nothing is given: that of a chip on a slab of copper.
+const USUAL_RTH: f64 = 1.0;
+/// A chip with a housing is no closer to its pads than this, so that the equations can be solved.
+const LEAST_RTH: f64 = 0.02;
 /// Copper is not taken to be warmer than this, in °C: long before, the board is gone.
 const MOST_CELSIUS: f64 = 400.0;
 
@@ -646,6 +669,9 @@ impl HeatAnalyser {
                 out.extend(pad.outlines().into_iter().map(|shape| Fine { shape, size }));
             }
         }
+        for h in self.given.parts.iter().filter_map(|p| self.housing(p)) {
+            out.push(Fine { shape: h.shape, size: 0.5 / k });
+        }
         for v in self.board().vias.iter() {
             out.push(Fine { shape: Shape::circle(v.x, v.y, v.diameter / 2.0), size: 0.5 / k });
         }
@@ -684,7 +710,8 @@ impl HeatAnalyser {
         let grid = Grid::new(bounds, &self.outline, &fine, 2.0 / o.fineness, most);
         let level_of: Vec<usize> = (0..count).map(|l| levels.iter().position(|v| v.1 == Some(l)).expect("every layer has its level")).collect();
         let n = levels.len();
-        let mut b = Blocks { grid, levels, level_of, links: Vec::new(), aside: Vec::new(), copper };
+        let mut b = Blocks { grid, levels, level_of, links: Vec::new(), aside: Vec::new(), open: Vec::new(), housings: Vec::new(), copper };
+        b.open = b.grid.columns.iter().map(|c| [c.area; 2]).collect();
         let covered: Vec<Vec<f32>> = b.copper.iter().map(|pieces| b.grid.raster.of_pieces(pieces)).collect();
         let foil: Vec<f64> = board.stackup.copper.iter().map(|l| COPPER * l.thickness_um.max(0.0) * 1e-6).collect();
         let half = |i: usize| -> f64 {
@@ -740,6 +767,58 @@ impl HeatAnalyser {
         b
     }
 
+    /// The housing of a part that gives heat, where it is a way for the heat. What goes through which pin is
+    /// taken as it is given.
+    fn housing(&self, given: &HeatPart) -> Option<Housing> {
+        if given.power <= 0.0 || given.pins.len() > 1 {
+            return None;
+        }
+        let comp = self.board().components.iter().find(|c| c.reference == given.reference)?;
+        let props = self.netlist.components.iter().find(|c| c.reference == given.reference).map(|c| &c.props);
+        let height = props.and_then(|p| p.get(body::HEIGHT)).and_then(|t| body::read_height(t));
+        Housing::of(comp, self.project.footprints.get(&comp.footprint)?, height)
+    }
+
+    /// Put the housing of a part between its heat and the board: a node of its own, as warm as the chip.
+    fn house(&self, b: &mut Blocks, e: &mut Entry) {
+        let given = &self.given.parts[e.part];
+        let Some(h) = self.housing(given).filter(|_| !e.nodes.is_empty()) else { return };
+        let chip = b.count() as u32;
+        let raster = b.grid.raster;
+        // A heat sink or housing that was entered counts instead of the surface.
+        b.housings.push((if given.rair.is_some() { 0.0 } else { h.surface }, h.up));
+        e.chip = Some(chip);
+        let rth = given.rth.unwrap_or(USUAL_RTH).max(LEAST_RTH);
+        b.links.extend(e.nodes.iter().map(|&(n, share)| (n, chip, share / rth)));
+        let (face, level) = if h.up { (0, 0) } else { (1, b.levels.len() - 1) };
+        // Under the pads is solder and no gap.
+        let mut soldered: HashMap<usize, f64> = HashMap::new();
+        for p in self.pads.iter().filter(|p| p.reference == given.reference) {
+            let on: Vec<(usize, f64)> = p.outlines().iter().flat_map(|s| raster.of_shape(s)).filter(|&(pixel, _)| b.grid.of[pixel] != grid::NONE).collect();
+            let all: f64 = on.iter().map(|o| o.1).sum();
+            for (pixel, share) in on {
+                *soldered.entry(pixel).or_default() += share;
+                if !e.pads.contains(&p.number) {
+                    let node = b.node(b.grid.of[pixel] as usize, b.level_of[p.first_layer]) as u32;
+                    b.links.push((node, chip, Housing::lead(p) * share / all));
+                }
+            }
+        }
+        for (pixel, share) in raster.of_shape(&h.shape) {
+            let c = b.grid.of[pixel];
+            if c == grid::NONE {
+                continue;
+            }
+            let area = share * b.grid.board[pixel] as f64 * raster.pixel * raster.pixel;
+            let open = &mut b.open[c as usize][face];
+            *open = (*open - area).max(0.0);
+            let bare = (1.0 - soldered.get(&pixel).copied().unwrap_or(0.0)).max(0.0);
+            if bare > 0.0 {
+                b.links.push((b.node(c as usize, level) as u32, chip, h.under * area * bare * 1e-6));
+            }
+        }
+    }
+
     /// Where the heat of each part goes into the board.
     fn enter(&self, b: &Blocks) -> Vec<Entry> {
         let mut out = Vec::new();
@@ -747,7 +826,7 @@ impl HeatAnalyser {
             let pads: Vec<&PlacedPad> = self.pads.iter().filter(|p| p.reference == given.reference).collect();
             let groups = if given.pins.is_empty() { vec![(Vec::new(), 1.0)] } else { given.pins.clone() };
             let all: f64 = groups.iter().map(|g| g.1).sum::<f64>();
-            let mut entry = Entry { part, pads: Vec::new(), nodes: Vec::new(), layer: 0, at: [0.0; 2], way: given.rair.map(|rair| Way { rth: given.rth.unwrap_or(0.0), rair }) };
+            let mut entry = Entry { part, pads: Vec::new(), nodes: Vec::new(), layer: 0, at: [0.0; 2], way: given.rair.map(|rair| Way { rth: given.rth.unwrap_or(0.0), rair }), chip: None };
             let mut nodes: Vec<(u32, f64)> = Vec::new();
             let mut largest = -1.0;
             for (pins, watts) in &groups {
@@ -815,11 +894,17 @@ impl HeatAnalyser {
         self.given.parts[e.part].power * e.way.map_or(1.0, Way::share)
     }
 
+    /// The nodes the heat of a part goes into, with the watts.
+    fn into<'b>(&'b self, e: &'b Entry) -> impl Iterator<Item = (u32, f64)> + 'b {
+        let pads = e.nodes.iter().filter(|_| e.chip.is_none()).map(|&(n, share)| (n, share * self.for_pads(e)));
+        pads.chain(e.chip.map(|n| (n, self.given.parts[e.part].power)))
+    }
+
     /// Heat into every node.
     fn sources(&self, b: &Blocks) -> Vec<f64> {
         let mut q = vec![0.0; b.count()];
         for e in &self.entries {
-            e.nodes.iter().for_each(|&(n, share)| q[n as usize] += share * self.for_pads(e));
+            self.into(e).for_each(|(n, watts)| q[n as usize] += watts);
         }
         for (n, p) in self.nets.iter().flat_map(|n| &n.heat) {
             q[*n as usize] += p;
@@ -865,8 +950,15 @@ impl HeatAnalyser {
             }
             Stage::Cut(copper) => {
                 let mut b = self.blocks(copper);
-                self.entries = self.enter(&b);
-                b.aside = self.entries.iter().filter_map(|e| Some((e, e.way?.conductance()))).flat_map(|(e, g)| e.nodes.iter().map(move |&(n, share)| (n, share * g))).collect();
+                let mut entries = self.enter(&b);
+                entries.iter_mut().for_each(|e| self.house(&mut b, e));
+                for (e, way) in entries.iter().filter_map(|e| Some((e, e.way?))) {
+                    match e.chip {
+                        Some(chip) => b.aside.push((chip, 1.0 / way.rair)),
+                        None => b.aside.extend(e.nodes.iter().map(|&(n, share)| (n, share * way.conductance()))),
+                    }
+                }
+                self.entries = entries;
                 self.rise = vec![0.0; b.count()];
                 self.stage = Stage::Volts(Box::new(b), 0, None);
                 says(0.4, "Dividing the board".into())
@@ -923,15 +1015,10 @@ impl HeatAnalyser {
                 }
                 // Heat goes both ways alike: what one watt at the hottest place would do to each other place
                 // is what one watt there does to this one.
-                let hot = (0..b.count()).filter(|n| b.levels[n % b.levels.len()].1.is_some()).max_by(|&x, &y| self.rise[x].total_cmp(&self.rise[y]).then(y.cmp(&x))).expect("a board has copper layers");
+                let hot = (0..b.cells()).filter(|n| b.levels[n % b.levels.len()].1.is_some()).max_by(|&x, &y| self.rise[x].total_cmp(&self.rise[y]).then(y.cmp(&x))).expect("a board has copper layers");
                 let mut ground = vec![0.0; b.count()];
                 b.aside.iter().for_each(|&(n, g)| ground[n as usize] += g);
-                for (c, column) in b.grid.columns.iter().enumerate() {
-                    for (up, level) in [(true, 0), (false, b.levels.len() - 1)] {
-                        let n = b.node(c, level);
-                        ground[n] += self.air.coefficient(up, self.rise[n]) * column.area * 1e-6;
-                    }
-                }
+                b.surfaces().for_each(|(n, up, area)| ground[n] += self.air.coefficient(up, self.rise[n]) * area);
                 let mut one = vec![0.0; b.count()];
                 one[hot] = 1.0;
                 let solver = b.solver(ground, one, 1e-5);
@@ -993,9 +1080,9 @@ impl HeatAnalyser {
 
     /// What everything adds to the hottest place, given what one watt anywhere does to it.
     fn causes(&self, response: &[f64]) -> Vec<Cause> {
-        let of = |nodes: &[(u32, f64)]| nodes.iter().map(|&(n, w)| response[n as usize] * w).sum::<f64>();
-        let mut out: Vec<Cause> = self.entries.iter().map(|e| Cause { name: self.given.parts[e.part].reference.clone(), kind: "part", rise: of(&e.nodes) * self.for_pads(e) }).collect();
-        out.extend(self.nets.iter().map(|n| Cause { name: n.name.clone(), kind: "net", rise: of(&n.heat) }));
+        let of = |nodes: &mut dyn Iterator<Item = (u32, f64)>| nodes.map(|(n, w)| response[n as usize] * w).sum::<f64>();
+        let mut out: Vec<Cause> = self.entries.iter().map(|e| Cause { name: self.given.parts[e.part].reference.clone(), kind: "part", rise: of(&mut self.into(e)) }).collect();
+        out.extend(self.nets.iter().map(|n| Cause { name: n.name.clone(), kind: "net", rise: of(&mut n.heat.iter().copied()) }));
         out.retain(|c| c.rise > 0.0);
         out.sort_by(|a, b| b.rise.total_cmp(&a.rise).then_with(|| natural_cmp(&a.name, &b.name)));
         out
@@ -1028,8 +1115,9 @@ impl HeatAnalyser {
             .map(|e| {
                 let given = &self.given.parts[e.part];
                 let rise = e.nodes.iter().map(|&(n, share)| self.rise[n as usize] * share).sum::<f64>();
-                let aside = e.way.map(|w| given.power - self.for_pads(e) + rise * w.conductance());
-                let inside = given.rth.map(|r| air + rise + r * (given.power - aside.unwrap_or(0.0)));
+                let chip = e.chip.map(|n| self.rise[n as usize]);
+                let aside = e.way.map(|w| chip.map_or_else(|| given.power - self.for_pads(e) + rise * w.conductance(), |t| t / w.rair));
+                let inside = given.rth.map(|r| air + chip.unwrap_or_else(|| rise + r * (given.power - aside.unwrap_or(0.0))));
                 PartResult { reference: given.reference.clone(), power: given.power, pads: e.pads.clone(), board: air + rise, inside, rth: given.rth, aside, layer: e.layer, x: e.at[0], y: e.at[1] }
             })
             .collect();
@@ -1039,7 +1127,7 @@ impl HeatAnalyser {
         let (mut sum, mut area) = (0.0, 0.0);
         for (i, (node, up, q, _)) in b.faces(&self.air, &self.rise).enumerate() {
             *(if up { &mut power.top } else { &mut power.bottom }) += q;
-            let a = b.grid.columns[i / 2].area;
+            let a = b.grid.columns.get(i / 2).map_or(0.0, |c| c.area);
             sum += self.rise[node] * a;
             area += a;
         }

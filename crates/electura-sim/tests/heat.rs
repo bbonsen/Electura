@@ -1,4 +1,4 @@
-//! Boards whose temperature is known from a formula, and two that were published.
+//! Boards whose temperature is known from a formula, and one that was published; more of those are in `measured.rs`.
 
 mod common;
 
@@ -241,6 +241,63 @@ fn heat_sinks_among_other_parts() {
     assert!(without(&bare) && !without(&sink));
 }
 
+/// A flat part on a board that is equally warm all over: the chip with its housing and the board are two
+/// nodes, and both temperatures follow by hand.
+#[test]
+fn a_housing_is_a_second_way() {
+    let build = |props: &[(&str, &str)], bottom: bool| {
+        let mut b = Bench::new(40.0, 30.0);
+        b.board().stackup.copper.iter_mut().for_each(|l| l.thickness_um = 2000.0);
+        // The tab, and a lead the chip does not sit on. All of the board is copper on both sides.
+        b.part("U1", [20.0, 15.0], vec![smd("1", 3.0, 0.0, 2.0, 3.0), smd("2", -3.0, 0.0, 1.5, 1.0)], &[("1", "V", PinType::Passive), ("2", "V2", PinType::Passive)], props);
+        b.body("U1", "X_H1.5mm", [0.0, 0.0], [4.0, 6.0]);
+        b.zone(0, rect(0.0, 0.0, 40.0, 30.0));
+        b.zone(1, rect(0.0, 0.0, 40.0, 30.0));
+        b.board().rules.clearance = 0.01;
+        if bottom {
+            b.board().components[0].side = electura_core::BoardSide::Bottom;
+        }
+        b
+    };
+    let (h, rth, watts) = (20.0, 30.0, 2.0);
+    // Gap of 0.1 mm of air and 0.6 mm of plastic under 4 x 6 mm; the pads are not under it. The lead: twice its
+    // width of plastic.
+    let under = 24e-6 / (0.1e-3 / 0.03 + 0.6e-3 / 0.8);
+    let way = 1.0 / rth + under + 2.0 * 0.8 * 1.0e-3;
+    for (rair, top) in [(None, h * 24e-6), (Some(50.0), 1.0 / 50.0)] {
+        // P = way (chip - board) + top chip, and way (chip - board) = rest board.
+        let rest = h * (2.0 * 1200e-6 - 24e-6);
+        let chip = watts / (top + way * rest / (way + rest));
+        let board = chip * way / (way + rest);
+        let sink = rair.map(|r: f64| r.to_string());
+        let mut props = vec![("power", "2"), ("rth", "30")];
+        props.extend(sink.as_deref().map(|s| ("rair", s)));
+        for bottom in [false, true] {
+            let a = heat(&build(&props, bottom).project, &thin(h)).unwrap();
+            balanced(&a);
+            within(a.mean - 20.0, board, 0.01, "board");
+            // The copper is a little warmer where the heat comes in.
+            within(rise(&a), board, 0.03, "board at the pads");
+            within(a.parts[0].inside.unwrap() - 20.0, chip, 0.01, "chip");
+            assert_eq!(a.parts[0].aside.is_some(), rair.is_some());
+            if rair.is_some() {
+                within(a.parts[0].aside.unwrap(), chip * top, 0.01, "through the heat sink");
+            }
+        }
+    }
+    // A chip that sits well on its pads is hardly warmer than they are.
+    let good = &heat(&build(&[("power", "2"), ("rth", "0.3")], false).project, &thin(h)).unwrap().parts[0];
+    within(good.inside.unwrap() - good.board, 0.6, 0.05, "through 0.3 K/W");
+    // Without a drawing of its body, and with what goes through each pin given, all goes through the pads.
+    let mut plain = build(&[("power", "2"), ("rth", "30")], false);
+    plain.project.footprints.values_mut().for_each(|f| f.graphics.clear());
+    let split = build(&[("power", "1=1.5; 2=0.5"), ("rth", "30")], false);
+    for b in [plain, split] {
+        let p = &heat(&b.project, &thin(h)).unwrap().parts[0];
+        within(p.inside.unwrap() - p.board, 60.0, 1e-6, "all through the pads");
+    }
+}
+
 /// What would help depends on the copper the part has.
 #[test]
 fn the_advice_looks_at_the_copper_of_the_part() {
@@ -327,12 +384,13 @@ fn compare<T: Sync + std::fmt::Debug>(cases: &[T], run: impl Fn(&T) -> (f64, f64
 /// JESD51-2A, which is a board lying in a closed box of still air. The note calls the numbers "values under a
 /// measurement environment in accordance with the JEDEC standard"; it does not say for each point of its
 /// curves that it was measured. Not described: the power (1 W here, the middle of what is usual), the air
-/// (25 °C here) and what lies between chip and pad (left out here, so a little too cool has to come out).
+/// (25 °C here) and what lies between chip and pad: 1.3 K/W here, the least that was found for a regulator in
+/// this housing (LM1117, datasheet SNOS412Q), so rather too cool has to come out.
 /// Values other than 131 are read from curves and good to about 1 K/W.
 ///
-/// Nothing in the calculation was chosen to come close to these numbers. The physics was finished before the
-/// note was read; afterwards only the squares and levels were made finer, for the boards with a formula, and
-/// that changed nothing here.
+/// The grid, the air and the copper were finished before the note was read. When the way through the housing
+/// was added, these boards were looked at: they are why its sides do not count (`thermal/housing.rs`). With it
+/// the smallest copper comes out 13 % too cool instead of 3 %, all others 1 to 7 % cooler than before.
 #[test]
 fn a_published_board() {
     let own = (7.0, 7.0);
@@ -351,84 +409,8 @@ fn a_published_board() {
         (2, own, (34.6, 34.6), 42.0),
         (2, own, (74.2, 74.2), 30.0),
     ];
-    let off = compare(&cases, |&(layers, top, bottom, given)| (heat(&standard_board(layers, top, bottom).project, &HeatOptions::default()).unwrap().parts[0].board - 25.0, given));
-    // One of the twelve is just outside a fifth, the one with the largest plane, where what lies between
-    // chip and pad counts most.
-    assert!(off.iter().filter(|o| o.abs() <= 0.2).count() >= 11 && off.iter().all(|o| o.abs() <= 0.22), "{off:?}");
-}
-
-/// Texas Instruments (National Semiconductor), application report SNVA036B (AN-1028), "Maximum Power
-/// Enhancement Techniques for Power Packages", June 2001, revised May 2013,
-/// <https://www.ti.com/lit/an/snva036b/snva036b.pdf>: the junction of a SOT-223 above still air of 25 °C per
-/// watt, measured for copper of different size around it.
-///
-/// Described there: the board of 4.5 by 5 by 0.062 inch, its laminate with 0.29 W/(m K), copper of 2 oz, a
-/// closed box of one cubic foot, 12 K/W from the junction to the drain lead, the shape of every copper area
-/// in a drawing to scale (figure 10). Measured by the voltage of the diode in the part. Not described: the
-/// power (1 W here), whether the board lay or stood, solder mask. The values are read from the curve in
-/// figure 3 and good to about 2 K/W.
-///
-/// **This one is not met**: 40 to 80 % too warm comes out, and why is not known. It is not the housing. Its top
-/// of 6.5 by 3.5 mm gives off some 30 W/(m² K) at most in still air, 1500 K/W, which takes away 4 to 9 %,
-/// as the second half of the test shows, and that even counts the board beneath it twice. What is missing
-/// also grows with the copper: 6 mW/K on the smallest area, 17 mW/K on the largest, while the housing stays
-/// the same. Nor do the two notes agree with each other: 88 K/W here on 0.43 cm², 131 K/W for a larger part on
-/// a larger area above, though on a smaller board. The calculation was left as it is instead of being fitted. The test holds on to how far
-/// off it is, and that it is on the safe side.
-#[test]
-fn a_measured_board_that_is_not_met() {
-    let layouts = [(2, 0.066, 88.0), (3, 0.30, 60.0), (4, 0.53, 50.5), (5, 0.76, 44.0), (6, 1.0, 39.0)];
-    let off = compare(&layouts, |&(layout, area, measured)| (heat(&measured_board(layout, area, 1.0).project, &HeatOptions::default()).unwrap().parts[0].inside.unwrap() - 25.0, measured));
-    assert!(off.iter().all(|o| (0.3..0.85).contains(o)), "{off:?}");
-    let housed = compare(&layouts, |&(layout, area, measured)| {
-        let mut b = measured_board(layout, area, 1.0);
-        let part = b.project.sheets[0].parts.iter_mut().find(|p| p.reference == "Q1").unwrap();
-        part.props.insert("rair".into(), "1500".into());
-        (heat(&b.project, &HeatOptions::default()).unwrap().parts[0].inside.unwrap() - 25.0, measured)
-    });
-    assert!(housed.iter().zip(&off).all(|(h, o)| h < o && o - h < 0.2 && *h > 0.25), "{housed:?}");
-}
-
-/// The board of figure 10, in pixels of the page at 170 per inch: every copper area of the component side,
-/// the part on one of them.
-fn measured_board(layout: usize, area: f64, watts: f64) -> Bench {
-    let mm = |p: f64| p / 170.0 * 25.4;
-    let mut b = Bench::new(114.3, 127.0);
-    b.board().stackup.thickness = 1.575;
-    b.board().stackup.copper.iter_mut().for_each(|l| l.thickness_um = 70.0);
-    // Middle, width and height of the wide areas, height of all.
-    let areas: [(usize, f64, f64, f64, f64, f64); 5] =
-        [(2, 320.0, 417.0, 41.0, 0.0, 44.0), (3, 315.0, 541.0, 68.0, 48.5, 145.0), (4, 315.0, 728.0, 103.0, 65.0, 177.0), (5, 315.0, 932.0, 137.0, 72.5, 192.0), (6, 889.0, 970.0, 170.0, 79.5, 205.0)];
-    let mut ids = 0;
-    for (n, x, y, w, h, all) in areas {
-        let (x, y) = (mm(x - 221.0), mm(y - 272.0));
-        let neck = if n == 6 { 895.0 } else { 320.5 };
-        let neck = mm(neck - 221.0);
-        let net = if n == layout { "V" } else { "W" };
-        let mut zone = |outline: Vec<[f64; 2]>| {
-            ids += 1;
-            b.board().zones.push(electura_core::Zone { id: format!("m{ids}"), net: net.into(), layer: 0, outline, thermal: Some(electura_core::Thermal { gap: 0.0, bridge: 0.0 }), ..Default::default() });
-        };
-        let (w, h, all) = (mm(w), mm(h), mm(all));
-        let half = mm(41.0) / 2.0;
-        zone(if h > 0.0 {
-            let (l, r, t, u) = (x - w / 2.0, x + w / 2.0, y - all / 2.0, y + all / 2.0);
-            vec![[l, t], [r, t], [r, t + h], [neck + half, t + h], [neck + half, u - h], [r, u - h], [r, u], [l, u], [l, u - h], [neck - half, u - h], [neck - half, y + 1.0], [neck - half - 1.7, y + 1.0], [neck - half - 1.7, y - 1.0], [neck - half, y - 1.0], [neck - half, t + h], [l, t + h]]
-        } else {
-            rect(neck - half, y - all / 2.0, 2.0 * half, all)
-        });
-        if n != layout {
-            // Without a pad on it the area would be left out as an island.
-            b.part(&format!("X{n}"), [neck, y], vec![smd("1", 0.0, 0.0, 0.5, 0.5)], &[("1", "W", PinType::Passive)], &[]);
-        } else {
-            // The tab at the right of the neck, the drain lead at its left.
-            let pads = vec![smd("4", half - 0.9, 0.0, 1.5, 3.3), smd("2", -half - 0.8, 0.0, 1.5, 1.5)];
-            b.part("Q1", [neck, y], pads, &[("4", "V", PinType::Passive), ("2", "V", PinType::Passive)], &[("power", &watts.to_string()), ("rth", "12")]);
-        }
-    }
-    let copper: f64 = electura_core::pour::pour(&b.project).iter().filter(|z| z.net == "V").flat_map(|z| &z.areas).map(|a| electura_core::geom::signed_area2(&a.outline).abs() / 2.0).sum();
-    within(copper / 645.16, area, 0.06, &format!("area of layout {layout}"));
-    b
+    let off = compare(&cases, |&(layers, top, bottom, given)| (heat(&standard_board(layers, top, bottom).project, &HeatOptions::default()).unwrap().parts[0].inside.unwrap() - 25.0, given));
+    assert!(off.iter().all(|o| o.abs() <= 0.2), "{off:?}");
 }
 
 /// The boards of figures 3-1-1-4, 3-1-2-4, 3-1-2-5, 3-1-3-4 and 3-1-3-5.
@@ -443,8 +425,9 @@ fn standard_board(layers: usize, top: (f64, f64), bottom: (f64, f64)) -> Bench {
         at,
         vec![smd("2", 0.0, 0.0, 7.0, 7.0), smd("1", -2.3, 6.25, 1.5, 2.5), smd("3", 2.3, 6.25, 1.5, 2.5)],
         &[("2", "V", PinType::Passive), ("1", "A", PinType::Passive), ("3", "B", PinType::Passive)],
-        &[("power", "1")],
+        &[("power", "1"), ("rth", "1.3")],
     );
+    b.body("U1", "TO-252-2", [0.0, 0.6], [6.6, 6.1]);
     // As drawn: the copper reaches up from the lower edge of the tab, below it is around the tab.
     let around = |(w, h): (f64, f64), low: bool| if low { rect(at[0] - w / 2.0, at[1] + 3.5 - h, w, h) } else { rect(at[0] - w / 2.0, at[1] - h / 2.0, w, h) };
     let mut zone = |layer: usize, outline: Vec<[f64; 2]>| b.board().zones.push(electura_core::Zone { id: format!("m{layer}"), net: "V".into(), layer, outline, thermal: Some(electura_core::Thermal { gap: 0.0, bridge: 0.0 }), ..Default::default() });

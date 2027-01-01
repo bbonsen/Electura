@@ -777,9 +777,14 @@ Plated holes are links from layer to layer.
 * *What gives heat.* The property `power` of the fitted parts, through the pads it names; else through a
   pad much larger than those on other nets and what is on its net; else through all pads. And the loss in
   every net that has a source and a load.
-* *Past the board.* With the property `rair` a part has a second way out, from the chip through its housing
-  or heat sink to the air. The program does not guess it: the board counts as bare, so the tops of flat parts
-  are in the calculation already, and for others the housing decides.
+* *Through the housing* (`thermal/housing.rs`). A flat part whose body is drawn in its footprint has a node of
+  its own, chip and housing equally warm. From there heat goes through `rth` into its pads, through plastic and
+  the gap beneath to the board it covers, through plastic to its other leads, and from its top to the air; the
+  board it covers gives nothing to the air. The numbers are those of common materials. Where there is little
+  copper this takes up to a third off the rise, next to a large area up to a tenth. Without it: parts on pins,
+  higher than 5 mm or without a drawing of their body, and parts whose heat is given for several groups of pins.
+* *Past the board.* With the property `rair` a part has a way from the chip through a heat sink or a housing
+  that stands up to the air. The program does not guess it. It takes the place of the top of a flat housing.
 * *What takes it away.* Both faces: convection by textbook formulas for a plate of the size of the board,
   lying, standing or in moving air, and radiation. Or a number the user enters.
 * *Heat and current agree.* The voltages are solved for with the copper as warm as it gets, the
@@ -790,12 +795,33 @@ Plated holes are links from layer to layer.
 * *How good it is.* Boards with a formula for an answer match within 5 %: equally warm, a fin, a round pad
   in a plane, through laminate and holes, a track that warms itself. On large boards the squares are too
   coarse for tracks of 0.25 mm, whose own warming comes out up to a tenth too small; the result says so.
-  Two published boards were compared (`tests/heat.rs`), and nothing was adjusted to them. A TO-252 with
-  twelve patterns of copper (ROHM 64AN140E) comes out between 21 % too cool and 9 % too warm, eleven of the
-  twelve within 20 %; the note gives its curves for the surroundings of JESD51-2A and does not say of each
-  point that it was measured. A SOT-223 (TI SNVA036B), which was measured, comes out 40 to 80 % too warm,
-  and why is not known. It is not its housing: with a generous value for that it is still 35 to 61 % too warm,
-  and what is missing grows with the copper around the part. No published board with a heat sink was compared.
+  Published boards are compared in `tests/heat.rs` and `tests/measured.rs`, which name the documents and what
+  they leave open. Rise of the chip, calculated against published:
+
+  | Package | Boards | Difference | Source |
+  |---|---|---|---|
+  | SOT-223 | 6 | +1 to +26 %; +10 % or less but for the one without copper beyond the pad | TI SNOS412Q (LM1117) |
+  | SOT-223 | 4, kept aside | −24 to +14 % | Fairchild HUFA75307T3ST |
+  | SOT-223 | 5, **not met** | +21 to +38 % | TI SNVA036B |
+  | SO-8 | 4, kept aside | −20 to +8 % | Fairchild FDS5672 |
+  | SOT-23 | 2, kept aside | −3 and −1 % | TI SLVAE85A |
+  | WSON with a pad | 2, kept aside | +21 and +2 % | TI SLVAE85A |
+  | TO-252 | 12 | −18 to +4 % | ROHM 64AN140E |
+  | TO-252 | 5, kept aside | −1 to +34 %; +13 % or less but for the smallest copper | LM1117 |
+  | TO-252 | 2, kept aside | +9 %, and **−44 %** on four full planes | TI SLVAE85A |
+
+  *Kept aside* means calculated only when the model was finished. With little copper the result is mostly too
+  high, with large areas mostly too low, by up to a quarter; why is not known. Two things were assumed that
+  matter: the boards of the LM1117 have thin tracks to their leads, which its datasheet does not describe
+  (without them the smallest comes out 38 % too high, the others up to 15 %); and ROHM's part has 1.3 K/W from
+  chip to pads, which the note does not give (without it −22 to +3 %, and −21 to +9 % before the housing was
+  added, so those boards did not gain by it).
+
+  SNVA036B was at first the only SOT-223 compared, and came out 40 to 80 % too warm. Part of that was the
+  missing way through the housing. What is left is a contradiction between documents: for the same areas of
+  copper the maker's own datasheet has 40 to 70 % more, of which copper half as thick explains a part, and
+  Fairchild agrees with the datasheet. Heat that leaves by the size of the warm area instead of the board was
+  tried and dropped: it made ten of ROHM's twelve boards worse. No published board with a heat sink was compared.
 * *Not done.* A housing or heat sink whose resistance changes with temperature and moving air, enclosures,
   warming up over time, layers at unequal distances.
 

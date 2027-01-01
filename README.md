@@ -149,7 +149,7 @@ you the first time; the release notes say how to open the app anyway.
   board is cooled, and see its temperature on every layer as a map, with the values under the pointer. The
   loss in the copper counts as well, and the voltage drop is given for copper as warm as it gets. Findings
   in words: what gets hottest, which part or net it comes from, and what would help. Every result says what
-  it assumes and how far it was off on published boards; a small package came out clearly too warm there.
+  it assumes and how far it was off on published boards: mostly within a quarter.
 * **Circuit simulation** (*Tools → Simulate the circuit*) — what the circuit does, before there is a board.
   Click on a wire to give it a voltage or a signal, and on another to see what happens there: where it
   settles, over time as on an oscilloscope, with other values, or at each frequency. Graphs with two cursors,

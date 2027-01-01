@@ -178,8 +178,10 @@ impl Facts<'_> {
         let hot: Vec<&PartResult> = self.parts.iter().filter(|p| p.inside.is_some_and(|t| t > o.part_limit)).collect();
         for p in hot.iter().take(MOST) {
             let (inside, rth) = (p.inside.expect("filtered"), p.rth.unwrap_or(0.0));
-            let through = p.power - p.aside.unwrap_or(0.0);
-            let own = rth * through;
+            let own = inside - p.board;
+            // Through a housing less goes into the pads than the part turns into heat.
+            let housed = self.work.entries.iter().any(|e| e.chip.is_some() && self.work.given.parts[e.part].reference == p.reference);
+            let through = if housed { own / rth.max(LEAST_RTH) } else { p.power - p.aside.unwrap_or(0.0) };
             let better = if own > p.board - self.air() {
                 "Most of that arises within the part: a package with a lower thermal resistance or less dissipation would help."
             } else {
@@ -243,18 +245,31 @@ impl Facts<'_> {
         let layers: Vec<String> = board.stackup.copper.iter().enumerate().map(|(i, l)| format!("{} {} µm", layer_name(board, i), digits(l.thickness_um))).collect();
         out.push(format!("Copper conducts {} W/(m K), the board material {} along and {} through the board; FR-4 has 0.81 and 0.29. Copper: {}, at equal distances in {} mm. Holes are plated with {} µm and not filled.", digits(COPPER), digits(o.along), digits(o.through), layers.join(", "), digits(board.stackup.thickness), digits(o.plating)));
         if w.given.parts.iter().any(|p| p.power > 0.0) {
-            out.push("All heat of a part goes into the board through its pads: through a pad much larger than the others and what is on its net, else through all by their area. The board gives off heat as if it were bare, which stands for the tops of flat parts.".into());
+            let given: Vec<&Entry> = w.entries.iter().filter(|e| !e.nodes.is_empty() && w.given.parts[e.part].power > 0.0).collect();
+            let names = |housed: bool| -> Vec<String> { given.iter().filter(|e| e.chip.is_some() == housed).map(|e| w.given.parts[e.part].reference.clone()).collect() };
+            out.push("The heat of a part goes into the board through its pads: through a pad much larger than the others and what is on its net, else through all by their area.".into());
+            let (housed, plain) = (names(true), names(false));
+            if !housed.is_empty() {
+                out.push(format!("{} also {} heat through the housing: to the board beneath it, to the other leads and from its top to the air. For that the housing counts as warm as the chip, of a plastic with {} W/(m K), {} mm above the board.", some(&housed), if housed.len() == 1 { "gives" } else { "give" }, digits(housing::PLASTIC), digits(housing::GAP)));
+                let unknown: Vec<String> = given.iter().filter(|e| e.chip.is_some()).map(|e| &w.given.parts[e.part]).filter(|p| p.rth.is_none()).map(|p| p.reference.clone()).collect();
+                if !unknown.is_empty() {
+                    out.push(format!("What lies between chip and pads is not given for {} and counts as {} K/W. The less it is taken to be, the less goes through the housing.", some(&unknown), digits(USUAL_RTH)));
+                }
+            }
+            if !plain.is_empty() {
+                out.push(format!("For {} nothing goes through the housing: it is no flat part, its footprint has no drawing of the body, or its heat is given per pin. The board beneath counts as bare.", some(&plain)));
+            }
             let without: Vec<String> = w.given.parts.iter().filter(|p| p.power > 0.0 && p.rair.is_none()).map(|p| p.reference.clone()).collect();
             if !without.is_empty() {
                 out.push(format!("No other way out is given for {}: with a heat sink, or standing up from the board, {} much too warm here until the resistance from chip to air is entered.", some(&without), if without.len() == 1 { "it comes out" } else { "they come out" }));
             }
         }
         for p in w.given.parts.iter().filter(|p| p.rair.is_some()) {
-            let unknown = if p.rth.is_none() { " What lies between its chip and pads is not given and counts as nothing." } else { "" };
+            let unknown = if p.rth.is_none() && !w.entries.iter().any(|e| e.chip.is_some() && w.given.parts[e.part].reference == p.reference) { " What lies between its chip and pads is not given and counts as nothing." } else { "" };
             out.push(format!("{} also gives heat to the air past the board, through {} K/W as entered: housing or heat sink alone, whatever its temperature and however the air moves.{unknown}", p.reference, digits(p.rair.expect("filtered"))));
         }
         if self.parts.iter().any(|p| p.rth.is_some()) {
-            out.push("Inside a part it is as warm as its pads plus dissipation times thermal resistance. That has to be the resistance from the chip to the pads or the case beneath; the one from the chip to the air has a board in it already.".into());
+            out.push("Inside a part it is as warm as its pads plus what goes into them times thermal resistance. That has to be the resistance from the chip to the pads or the case beneath; the one from the chip to the air has a board in it already.".into());
         }
         let silent: Vec<String> = w.netlist.components.iter().filter(|c| !c.dnp && !w.given.parts.iter().any(|p| p.reference == c.reference && p.power > 0.0)).map(|c| c.reference.clone()).collect();
         if !silent.is_empty() {
@@ -278,7 +293,8 @@ impl Facts<'_> {
         if narrow < 3.0 * self.smallest() {
             out.push(format!("On a board of this size the calculation sees nothing smaller than {} mm, which is coarse for tracks of {} mm: their own warming comes out up to a tenth too small.", mm(self.smallest()), mm(narrow)));
         }
-        out.push("How good this is: within 5 % where a formula gives the answer. Against published boards, the rise of a TO-252 on twelve boards came out between 21 % too low and 9 % too high (ROHM 64AN140E), that of a small SOT-223 40 to 80 % too high (TI SNVA036B). Leave a margin, and measure what matters.".into());
+        out.push("How good this is: within 5 % where a formula gives the answer. Against published boards in still air, the rise of the chip came out: SOT-223 between 24 % too low and 26 % too high, SO-8 between 20 % too low and 8 % too high, SOT-23 1 to 3 % too low, a WSON with a pad beneath 2 to 21 % too high, TO-252 between 18 % too low and 34 % too high. One report on SOT-223 (TI SNVA036B) is not met, its values come out 21 to 38 % too high here; other measurements with the same areas of copper contradict it.".into());
+        out.push("Which way it is off depends on the copper: with hardly any it mostly comes out too high, with large areas mostly too low, by up to a quarter, and once, for a TO-252 on four full planes, by 44 %. Leave a margin, and measure what matters.".into());
         out
     }
 }

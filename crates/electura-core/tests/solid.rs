@@ -1,7 +1,7 @@
 //! Bodies, the mesh of a board and collisions, measured against sizes worked out by hand.
 
 use electura_core::netlist::netlist;
-use electura_core::solid::body::{body, read_height, Basis};
+use electura_core::solid::body::{body, drawn, read_height, Basis};
 use electura_core::solid::collide::collisions;
 use electura_core::solid::layers::{layers, Area, Hole, Plotted};
 use electura_core::solid::mesh::Mesh;
@@ -149,6 +149,20 @@ fn an_outline_of_loose_lines_is_put_together() {
 }
 
 /// Where a component stands in space agrees with where its footprint lies on the board.
+/// The box of a body is in the coordinates of the footprint, y down, and comes from its drawing only.
+#[test]
+fn the_box_of_a_body_comes_from_its_drawing() {
+    let mut fp = chip();
+    fp.graphics.clear();
+    assert!(drawn(&fp, None).is_none());
+    fp.graphics.push(FootprintGraphic::new("fab", Graphic::Rect { unit: 0, x: -1.0, y: 0.5, w: 3.0, h: 2.0, fill: Fill::default() }));
+    let (b, height) = drawn(&fp, Some(1.2)).unwrap();
+    for (v, wanted) in b.into_iter().zip([-1.0, 0.5, 2.0, 2.5]) {
+        near(v, wanted, 1e-9, "edge");
+    }
+    near(height, 1.2, 1e-9, "height");
+}
+
 #[test]
 fn a_body_stands_over_its_footprint_on_both_sides() {
     for side in [BoardSide::Top, BoardSide::Bottom] {
