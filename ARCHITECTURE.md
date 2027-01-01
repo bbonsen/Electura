@@ -168,13 +168,34 @@ IEC 61508.
 |---|---|---|
 | Project linked to a GitHub repository: commit, push, pull, branches, history, compare (desktop app; not in the browser build yet, and not yet tried with GitHub itself) | ◐ | `E1` |
 | KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
-| Eagle: schematic, board, library | ○ | `G1` |
-| Altium: schematic, board and project in and out, libraries in (commands and command line; no menu entry; not yet tried on files that Altium wrote, exports not opened in Altium) | ◐ | `G2` |
+| Eagle: schematic, board, library, in and out (the XML files of Eagle 6 and later; checked against KiCad's import, not yet opened in Eagle or Fusion) | ◐ | `G1` |
+| Altium: schematic, board and project in and out, libraries in (checked against KiCad's import and the nets Altium stored in nine public designs; exports not opened in Altium) | ◐ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
-### 2.13 Not planned
+### 2.13 Circuit simulation
 
-Circuit simulation (SPICE), electromagnetic field simulation, real-time editing by several people
+What the circuit does before there is a board, from the same schematic.
+
+| Feature | State | Package |
+|---|---|---|
+| Operating point, with the voltages and currents shown on the sheet | ○ | `S4` |
+| Signals over time, sweeps of a source or a value, and frequency response | ○ | `S4` |
+| Sources, probes and the settings of a run placed on the sheet and kept in the project | ○ | `S4` |
+| SPICE models: simple ones built in for the basic parts, those of a maker loaded from a file | ○ | `S4` |
+| Graphs with cursors, results as CSV, and the circuit as a SPICE netlist for other simulators | ○ | `S4` |
+| Says which parts have no model and what a run leaves out, rather than guessing | ○ | `S4` |
+
+### 2.14 Help
+
+| Feature | State | Package |
+|---|---|---|
+| A help window in the app, without internet: search, first steps, how to do each task, all keys | ○ | `H1` |
+| Help about what is in front of you: from a tool, a dialog, or a finding of a check | ○ | `H1` |
+| A short tour from an empty sheet to fabrication files | ○ | `H1` |
+
+### 2.15 Not planned
+
+Electromagnetic field simulation, real-time editing by several people
 at once, and an Electura cloud service. They are left out on purpose, so that the parts above get
 finished.
 
@@ -217,7 +238,7 @@ Electura/
 │   ├── electura-footprints/  standard packages, package wizard
 │   ├── electura-kicad/       KiCad, all file types
 │   ├── electura-easyeda/     LCSC / EasyEDA components
-│   ├── electura-eagle/       Eagle                                            planned  G1
+│   ├── electura-eagle/       Eagle: schematic, board, library, in and out
 │   ├── electura-altium/      Altium: compound file, records, sheets, boards, libraries
 │   ├── electura-parts/       LCSC, Mouser, Digi-Key, Octopart: requests, replies, costs
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths
@@ -225,6 +246,7 @@ Electura/
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop, current and heat
+│   ├── electura-spice/       circuit simulation                               planned  S4
 │   ├── electura-fmeda/       failure rates, failure modes, safety metrics, the report as a workbook
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
@@ -586,8 +608,9 @@ the file has, and counts and lengths have limits; the tests cut files off and ch
 * *The board* is linked by the unique ids of the parts, else by reference. Its nets take the names of the
   schematic, by where most of their pads are. A board without a schematic gets one made of boxes, because
   in Electura the schematic says what is connected.
-* *Judges:* KiCad's own importer for boards, and for sheets the nets that Altium wrote on the pads of the
-  board (`tests/samples.rs`). The sources for the formats are named in `src/lib.rs`; none of KiCad's code
+* *Judges*, on nine public designs and the files of AltiumSharp's tests (`tests/samples.rs`, which are not
+  in the repository): KiCad's own importer for boards and libraries, for sheets the nets that Altium wrote
+  on the pads of the board, and for libraries the lists of pins and pads that a script in Altium made. The sources for the formats are named in `src/lib.rs`; none of KiCad's code
   was used.
 
 **3D view** (`electura-core/src/solid.rs`, `ui/src/features/view3d`, `A3`). One shape does for
@@ -784,6 +807,20 @@ every request stands on its own, and serves clients of earlier revisions that be
 
 **Other formats** (`G1`, `G2`). A reader and a writer per format, each returning the project plus
 notes on everything that could not be carried over. Nothing is dropped silently.
+
+* **What the file states decides.** An Eagle file says what is connected by name; Electura looks at what
+  touches. The reader draws the lines as they are, takes out those that touch a foreign net, adds
+  labels where a net would fall apart, and then holds the net list it gets against the one in the file.
+* **Eagle's modules** become blocks with a sheet, with the names Eagle gives their parts (`AMP1:R3`, or
+  `R103` with an offset). On the way out a block becomes a module only when its parts have such names;
+  otherwise its sheet is written once for each place it is shown.
+* **What Electura does not show** (dimensions, texts on other layers, places of names, the original design
+  rules) stays in `foreign` of the footprint, board or component as it was, and goes back unchanged.
+* **A file is not trusted.** The XML reader is the crate's own: no entities but the five of XML, no
+  document type of the file, limits on size, depth and number of elements; then limits on sheets,
+  instances of modules and tracks. Old binary files are recognised and refused with the way out.
+* **In the interface** a format is one description in `ui/src/features/formats/`; the menu entries,
+  the questions and the list of notes are the same for all.
 
 ---
 

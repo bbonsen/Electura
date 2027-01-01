@@ -337,6 +337,7 @@ mod tests {
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let _ = s.write_all(reply.as_bytes());
+            crate::net::hang_up(&s);
             head + &String::from_utf8(body).unwrap()
         });
         (url, seen)

@@ -9,7 +9,7 @@
     "wasm": "sh scripts/build-wasm.sh",
     "web": "npm run wasm && node scripts/dev-server.mjs",
     "dev": "npm run wasm && tauri dev",
-    "build": "npm run wasm && tauri build",
+    "build": "npm run wasm && node scripts/ship.mjs && tauri build --config crates/electura-app/tauri.release.conf.json",
     "tauri": "tauri",
     "test": "node --test \"ui/tests/*.test.mjs\" && cargo test --workspace --exclude electura-app"
   },

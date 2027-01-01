@@ -70,6 +70,8 @@ pub(crate) fn prop_key(name: &str) -> String {
         "mpn" | "manufacturer part number" | "manufacturer_part_number" | "mfr part" | "mfr. part" | "mfr part #" | "part number" => {
             "mpn"
         }
+        "mouser" | "mouser part" | "mouser part number" | "mouser_part_number" | "mouser pn" | "mouser_pn" | "mouser #" => "mouser",
+        "digikey" | "digi-key" | "digikey part number" | "digi-key part number" | "digikey_part_number" | "digi-key_part_number" | "digikey pn" | "digikey_pn" | "digi-key pn" | "digi-key_pn" | "digikey #" => "digikey",
         "manufacturer" | "mfr" | "mfg" | "manufacturer_name" => "manufacturer",
         _ => return name.to_string(),
     };
@@ -83,6 +85,8 @@ pub(crate) fn kicad_field_name(key: &str) -> String {
         "footprint" => "Footprint",
         "datasheet" => "Datasheet",
         "lcsc" => "LCSC",
+        "mouser" => "Mouser",
+        "digikey" => "Digi-Key",
         "mpn" => "MPN",
         "manufacturer" => "Manufacturer",
         other => return other.to_string(),
@@ -198,6 +202,9 @@ mod tests {
         assert_eq!(ref_prefix("U?"), "U");
         assert_eq!(ref_prefix("#PWR045"), "#PWR");
         assert_eq!(prop_key("LCSC Part #"), "lcsc");
+        for key in ["lcsc", "mouser", "digikey", "mpn", "manufacturer", "datasheet", "footprint", "value"] {
+            assert_eq!(prop_key(&kicad_field_name(key)), key);
+        }
         assert_eq!(prop_key("Tolerance"), "Tolerance");
         assert_eq!(kicad_field_name("mpn"), "MPN");
     }

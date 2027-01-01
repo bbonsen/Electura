@@ -44,6 +44,8 @@ pub fn kicad_netlist(netlist: &Netlist, project_name: &str) -> String {
             }
             let name = match k.as_str() {
                 "lcsc" => "LCSC",
+                "mouser" => "Mouser",
+                "digikey" => "Digi-Key",
                 "mpn" => "MPN",
                 "manufacturer" => "Manufacturer",
                 "datasheet" => "Datasheet",

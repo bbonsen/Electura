@@ -608,7 +608,7 @@ impl Editor<'_> {
             value: value.clone().unwrap_or_else(|| sym.props.get("value").cloned().unwrap_or_else(|| sym.name.clone())),
             ..Default::default()
         };
-        for k in ["footprint", "lcsc", "mpn", "manufacturer", "datasheet"] {
+        for k in ["footprint", "lcsc", "mouser", "digikey", "mpn", "manufacturer", "datasheet", "height"] {
             if let Some(v) = sym.props.get(k).filter(|v| !v.is_empty()) {
                 part.props.insert(k.into(), v.clone());
             }

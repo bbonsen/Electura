@@ -197,6 +197,20 @@ fn moved(kind: Kind, old: &Value, new: &Value) -> String {
     out.join(" and ")
 }
 
+/// A property as the interface calls it.
+fn property_name(key: &str) -> &str {
+    match key {
+        "mpn" => "part number",
+        "lcsc" => "LCSC number",
+        "mouser" => "Mouser number",
+        "digikey" => "Digi-Key number",
+        "power" => "power in W",
+        "rth" => "K/W to its pads",
+        "rair" => "K/W to air",
+        other => other,
+    }
+}
+
 /// What changed in one facet.
 fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>, from: &Copy, to: &Copy) -> String {
     let (head, rest) = name.split_once('.').unwrap_or((name, ""));
@@ -205,7 +219,7 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
         (_, "place") => moved(kind, &v(old), &v(new)),
         (_, "locked") => if new.is_some() { "locked" } else { "unlocked" }.into(),
         (Kind::Part, "dnp") => if new.is_some() { "marked as not fitted" } else { "fitted again" }.into(),
-        (Kind::Part, "props") => from_to(match rest { "mpn" => "part number", "lcsc" => "LCSC number", other => other }, "", old, new),
+        (Kind::Part, "props") => from_to(property_name(rest), "", old, new),
         (Kind::Part, "ref") | (Kind::Component, "ref") => from_to("number", "ref", old, new),
         (Kind::Part, "symbol") => "another symbol or unit".into(),
         (Kind::Block, "size") => "resized".into(),
@@ -257,7 +271,7 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
             None => format!("net {} in no class", net_name(rest)),
         },
         (Kind::Board, "pair") => format!("differential pair {rest} {}", if new.is_some() { "set" } else { "removed" }),
-        (Kind::Board, "foreign") | (Kind::Component, "foreign") => "what is kept for KiCad changed".into(),
+        (Kind::Board, "foreign") | (Kind::Component, "foreign") => "what is kept for other programs changed".into(),
         (Kind::Safety, "standard") => from_to("standard", "standard", old, new).replace("iso26262", "ISO 26262").replace("iec61508", "IEC 61508"),
         (Kind::Safety, "mission") => from_to(&spaced(rest), "", old, new),
         (Kind::Goal | Kind::Mechanism, _) => from_to(&spaced(head), head, old, new),

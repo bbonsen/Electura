@@ -62,6 +62,7 @@ areas! {
     route,
     kicad,
     altium,
+    eagle,
     lcsc,
     parts,
     fab,

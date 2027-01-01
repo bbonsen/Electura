@@ -50,7 +50,8 @@ Each stage ends with something a user can do from start to finish.
 | **2 Let Electura do the work** | have the board placed and routed, keep what they lock, keep several configurations of one design, and ask the assistant | `A2` `A4` `C1` `C2` `D1` `D2` |
 | **3 Know that it works** | see voltage drop and heat, make an FMEDA for a safety application, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `S3` `C3` `D3` |
 | **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
-| **5 Release 1.0** | rely on what was tried by hand on a real board, and install a signed app that updates itself | `T1` `R1` |
+| **5 The next release** | find help inside the app, and simulate the circuit before making a board | `H1` `S4` |
+| **6 Release 1.0** | rely on what was tried by hand on a real board, and install a signed app that updates itself | `T1` `R1` |
 
 Stages set the priority, not the order of work: packages of later stages can start as soon as what
 they need is there.
@@ -76,6 +77,8 @@ they need is there.
                   ├── B2 KiCad, complete
                   ├── B3 part sources
                   ├── E1 GitHub
+                  ├── H1 help
+                  ├── S4 circuit simulation
                   └── G1 Eagle · G2 Altium                     all ──► T1 hands-on ──► R1 release
 ```
 
@@ -84,6 +87,7 @@ they need is there.
 | **0** | `P0`, `L1` | the footprint model is committed on `main` |
 | **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` `S3` | `P0` is merged |
 | **2** | `A2` `A3` `A4` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
+| **next release** | `H1` `S4` | now |
 | **3** | `T1`, then `R1` | stage 1 at least is merged; `R1` when `T1` is done |
 
 **How many at once.** Thirteen packages can run in wave 1; every result has to be reviewed and merged,
@@ -415,6 +419,36 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
   or someone who has them, to confirm formulas and limits; if possible one finished FMEDA to compare
   with.
 
+### S4 · Circuit simulation — size L
+
+* **Owns** a new crate `electura-spice`, `ui/src/features/simulation/`; fields for sources, probes, models
+  and the settings of a run in a small commit of its own first.
+* **Builds** the circuit from the netlist of a configuration; operating point, sweep, signals over time
+  and frequency response; resistors, capacitors, inductors, sources, diodes, bipolar and MOS transistors,
+  switches and a simple operational amplifier; reading `.model` and `.subckt` from a maker's file and
+  matching its pins with those of the symbol; graphs with cursors; voltages on the sheet; CSV; the
+  netlist for other simulators.
+* **Commands** `spice.check`, `spice.run` (a job that can be stopped), `spice.netlist`, `spice.readModel`;
+  `electura spice` in the CLI. The names `sim.*` stay with the voltage drop.
+* **Rules** a part without a model is named, never left out in silence; a run that finds no solution says
+  where it got stuck; models of makers are loaded by the user and not shipped, as their terms differ.
+* **Done when** circuits with a known answer (RC, RLC, rectifier, amplifier stage, oscillator) match their
+  formulas within 1 %; a set of circuits agrees with ngspice within 1 %; the 555 example blinks at the
+  frequency its note states; a part without a model and a circuit without ground give a finding that says
+  what to do.
+* **Decide first** a solver of our own, or ngspice built in. Proposed: our own, as it has to run in the
+  browser build and in the same core, with ngspice as the judge in the tests.
+
+### H1 · Help — size M
+
+* **Owns** `ui/src/features/help/`, `docs/help/`.
+* **Builds** pages in plain text files, shown in the app and on GitHub from the same source; search; a Help
+  menu and `?`; links from tools, dialogs and findings to their page; first steps with the example; a
+  list of keys made from the registry, so that it cannot be out of date; the version of the app.
+* **Done when** every menu entry, tool and check finding leads to a page, and a test fails when a new one
+  has none; it works without internet; someone who has never seen Electura gets from the example to
+  fabrication files with it. This is also the user's guide that `R1` asks for.
+
 ### T1 · Hands-on round — size M · needs stage 1
 
 Tests show that the parts work; this shows that a person can make a board with them.
@@ -456,6 +490,7 @@ Tests show that the parts work; this shows that a person can make a board with t
 | Which safety standard comes first, ISO 26262 or IEC 61508, and whether others follow, such as ISO 13849 for machines | `S3` |
 | Which board the hands-on round makes, and whether it is ordered | `T1` |
 | Signing accounts for macOS and Windows | `R1` |
+| Circuit simulation: a solver of our own (proposed), or ngspice built in | `S4` |
 
 ---
 
@@ -483,5 +518,7 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `E1` GitHub and comparing versions | done, on `main`; tried with local repositories and a local server that asks for a token, not with GitHub itself nor by hand in the desktop app; the browser build compares and merges files but has no repository | `claude/e1-github-098ae8` |
 | `D3` Parts from datasheets | done, on `main`; compared with ten datasheets by hand; a live model and the desktop app still to try | `claude/d3-datasheets-53709f` |
 | `B3` Part sources | done, on `main`; Mouser and Digi-Key tried against stand-ins in the browser build only, a real key and the desktop app still to try; Mouser's terms still to be read by a person; Octopart is built and tested on made-up replies but switched off, as Nexar's terms exclude competing software | `claude/b3-parts-ad2172` |
-| `G2` Altium | import and export built, not on `main`; tried on files made by its own tests, with KiCad judging the exported boards. Open: the comparison on public designs (written, waits for leave to download them), the entry in the File menu (waits for `G1` on `main`), and someone with Altium to open an exported file, which nobody has done | `claude/g2-altium-d38dd8` |
+| `G1` Eagle | done, on `main`; seven public designs come in with the nets their files state and the pad places KiCad's import finds, and go out and in again unchanged; not yet opened in Eagle or Fusion, nor used in the desktop app | `claude/g1-eagle-42c5c1` |
+| `G2` Altium | import and export built, with entries in the File menu; nine public designs come in with the nets Altium stored on their boards and the pads KiCad's import finds, and the libraries with the pins and pads Altium itself lists. Open: someone with Altium to open an exported file, which nobody has done; not used in the desktop app | `claude/g2-altium-d38dd8` |
+| `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for users and one for contributors | `main` |
 | all others | open | – |

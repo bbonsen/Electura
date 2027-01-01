@@ -65,34 +65,6 @@ pub(crate) fn default_layer_name(index: usize, count: usize) -> String {
     }
 }
 
-/// Points along the arc from `s` through `m` to `e`, both ends included, close enough together
-/// that the polyline strays less than 5 µm from the arc.
-pub(crate) fn arc_points(s: (f64, f64), m: (f64, f64), e: (f64, f64)) -> Vec<[f64; 2]> {
-    let Some(g) = crate::symbols::arc_through(s, m, e) else {
-        return vec![[s.0, s.1], [e.0, e.1]];
-    };
-    // `arc_through` gives the arc with increasing angle; it may run from `e` to `s`.
-    let at = |a: f64| (g.cx + g.r * a.to_radians().cos(), g.cy + g.r * a.to_radians().sin());
-    let first = at(g.a1);
-    let forward = (first.0 - s.0).hypot(first.1 - s.1) <= (first.0 - e.0).hypot(first.1 - e.1);
-    let sweep = g.a2 - g.a1;
-    let step = 2.0 * (1.0 - (0.005 / g.r).min(0.5)).acos().to_degrees();
-    let n = ((sweep / step.max(0.5)).ceil() as usize).clamp(2, 720);
-    let mut pts: Vec<[f64; 2]> = (0..=n)
-        .map(|i| {
-            let p = at(g.a1 + sweep * i as f64 / n as f64);
-            [p.0, p.1]
-        })
-        .collect();
-    if !forward {
-        pts.reverse();
-    }
-    // The ends are exactly the points the file gives, so that neighbours still meet.
-    pts[0] = [s.0, s.1];
-    pts[n] = [e.0, e.1];
-    pts
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,22 +77,5 @@ mod tests {
         assert_eq!(copper_layer_name(2, 4), "In2.Cu");
         assert_eq!(copper_layer_name(3, 4), "B.Cu");
         assert_eq!(copper_layer_name(0, 1), "F.Cu");
-    }
-
-    #[test]
-    fn arcs_become_polylines_that_keep_their_ends() {
-        // A quarter circle of radius 10 around the origin, from (10, 0) to (0, 10).
-        let h = 10.0 * std::f64::consts::FRAC_1_SQRT_2;
-        let pts = arc_points((10.0, 0.0), (h, h), (0.0, 10.0));
-        assert_eq!(pts.first(), Some(&[10.0, 0.0]));
-        assert_eq!(pts.last(), Some(&[0.0, 10.0]));
-        assert!(pts.len() > 8);
-        assert!(pts.iter().all(|p| (p[0].hypot(p[1]) - 10.0).abs() < 1e-6));
-        // In order: the angle grows along the way.
-        assert!(pts.windows(2).all(|w| w[1][1].atan2(w[1][0]) > w[0][1].atan2(w[0][0])));
-        // And the other way round.
-        let back = arc_points((0.0, 10.0), (h, h), (10.0, 0.0));
-        assert_eq!(back.first(), Some(&[0.0, 10.0]));
-        assert_eq!(back.len(), pts.len());
     }
 }

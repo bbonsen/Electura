@@ -52,6 +52,22 @@ fn a_power_led_on_the_supply() {
     assert!(all.changes.iter().all(|c| c.text.starts_with("Add")), "{:?}", all.changes);
 }
 
+/// The same as when the user places it: `placeClick` in `ui/src/editor.js`.
+#[test]
+fn a_part_takes_along_what_its_symbol_knows() {
+    let known = ["lcsc", "mouser", "digikey", "mpn", "manufacturer", "datasheet", "height"];
+    let mut p = example();
+    let led = &mut p.symbols.get_mut("builtin:LED").unwrap().props;
+    led.extend(known.iter().map(|k| (k.to_string(), format!("of {k}"))));
+    led.insert("keywords".into(), "led".into());
+    let (q, _) = run(&p, json!([{ "op": "add_part", "symbol": "builtin:LED", "pins": { "K": "GND" } }])).unwrap();
+    let d = q.sheets.iter().flat_map(|s| &s.parts).find(|p| p.reference == "D3").unwrap();
+    for k in known {
+        assert_eq!(d.props.get(k), Some(&format!("of {k}")));
+    }
+    assert!(!d.props.contains_key("keywords"));
+}
+
 #[test]
 fn a_second_part_is_drawn_in_line_with_the_first() {
     let (q, _) = run(&example(), power_led()).unwrap();

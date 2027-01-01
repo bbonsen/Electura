@@ -867,6 +867,7 @@ dependencies = [
  "electura-altium",
  "electura-autoroute",
  "electura-core",
+ "electura-eagle",
  "electura-easyeda",
  "electura-fab",
  "electura-fmeda",
@@ -923,6 +924,16 @@ name = "electura-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "electura-eagle"
+version = "0.1.0"
+dependencies = [
+ "electura-core",
+ "electura-footprints",
+ "electura-library",
  "serde_json",
 ]
 

@@ -3,10 +3,15 @@
 An open-source electronics CAD with a clean, quiet interface. Electura runs as a desktop app
 (Tauri) and in a browser, with one Rust core behind both.
 
-**Status: milestone 2, schematic capture and a first PCB editor with design rule check.**
-Parts from more services are among what is planned:
-[ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md) the
-way there, in work packages.
+**Status: preview.** It goes from schematic to fabrication files, but no board designed with it has been
+made yet. [ARCHITECTURE.md](ARCHITECTURE.md) describes the finished product and [ROADMAP.md](ROADMAP.md)
+the way there, in work packages.
+
+## Install
+
+Installers for macOS, Windows and Linux are under
+[Releases](https://github.com/bbonsen/Electura/releases). They are not signed yet, so your system warns
+you the first time; the release notes say how to open the app anyway.
 
 ## What works today
 
@@ -44,12 +49,17 @@ way there, in work packages.
   sub-sheets, board and further boards, design rules, net classes, differential pairs, and KiCad
   10's variants as configurations. What Electura has no counterpart for on a board is kept and goes
   back to KiCad unchanged; the import names it. Schematics, boards and netlists also one by one.
-* **Altium Designer** (command line and assistant for now, not yet in the File menu) — read a design
-  (`.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone, and libraries
-  (`.SchLib`, `.PcbLib`); write a project as such files. What cannot be carried over is listed. The import
-  has been tried on files made for its tests only, not yet on designs that Altium wrote. **Nobody has
-  opened an exported file in Altium Designer yet**; KiCad's importer reads the exported boards correctly.
-  Boards in Altium's text form and `.IntLib` files are not read.
+* **Eagle designs** (File ▸ Eagle schematic and board…) — open a `.sch` and its `.brd` of Autodesk Eagle 6
+  or newer as one project, with modules as sub-sheets, net classes, design rules and variants; add
+  `.lbr` libraries to yours; and write all three. What could not be carried over is listed. Files of
+  Eagle 5 and older have to be saved in a newer version first. The written files were checked with
+  KiCad's Eagle import, not yet in Eagle or Fusion.
+* **Altium designs** (File ▸ Altium schematic and board…) — open an Altium Designer project (choose the
+  `.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone; add `.SchLib`
+  and `.PcbLib` libraries to yours; and write a project as such files. What could not be carried over is
+  listed. Nine public designs come in with the nets and pads that Altium and KiCad have for them.
+  **Nobody has opened an exported file in Altium Designer yet**; KiCad's importer reads the exported
+  boards correctly. Boards in Altium's text form and `.IntLib` files are not read.
 * **Compare and merge** (File ▸ Compare with a file…, Merge another copy…) — what changed between two
   versions, in words and in the drawing, on every sheet and layout. When two people changed a copy each,
   you choose only where both changed the same thing.
@@ -143,10 +153,10 @@ way there, in work packages.
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
   diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
-  export-kicad-pcb | import-kicad-pcb | import-kicad-rules |
+  export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle |
   import-altium | export-altium`. `--config <name>` picks a board configuration.
 
-## Run it
+## Build it
 
 You need [Rust](https://rustup.rs) with the `wasm32-unknown-unknown` target and Node.js 22 or newer.
 
@@ -162,6 +172,12 @@ Desktop app:
 
 ```bash
 npm run dev
+```
+
+An installer for your own system, in `target/release/bundle`:
+
+```bash
+npm run build
 ```
 
 In a browser, at http://localhost:5173:
@@ -183,7 +199,8 @@ layouts** is the same circuit as three products.
 ## Connect an agent
 
 `electura-mcp` lets a program that works with a language model read, check and change a project over
-the [Model Context Protocol](https://modelcontextprotocol.io). Build it once:
+the [Model Context Protocol](https://modelcontextprotocol.io). It is in the
+`electura-tools` download of a [release](https://github.com/bbonsen/Electura/releases), or build it once:
 
 ```bash
 cargo build --release -p electura-mcp
@@ -268,7 +285,13 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-library` | Built-in symbols and the box-symbol generator |
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
-| `crates/electura-altium` | Altium Designer projects, sheets, boards and libraries |
+| `crates/electura-eagle` | Eagle schematics, boards and libraries |
+* **Altium designs** (File ▸ Altium schematic and board…) — open an Altium Designer project (choose the
+  `.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone; add `.SchLib`
+  and `.PcbLib` libraries to yours; and write a project as such files. What could not be carried over is
+  listed. Nine public designs come in with the nets and pads that Altium and KiCad have for them.
+  **Nobody has opened an exported file in Altium Designer yet**; KiCad's importer reads the exported
+  boards correctly. Boards in Altium's text form and `.IntLib` files are not read.
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-parts` | Part suppliers: requests, replies, prices, and what a design costs |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |

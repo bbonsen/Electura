@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::symbols::arc_through;
+use electura_core::trace::arc_through;
 use crate::board::export::{graphic_nodes, pad_layers, pad_nodes, text_property};
 use crate::board::r6;
 use crate::kept::{self, Place};
