@@ -81,9 +81,13 @@ impl Shelf {
     fn write_list(&self, list: &[Kept]) -> Result<(), String> {
         self.write("plugins.json", &serde_json::to_vec_pretty(list).unwrap_or_default())
     }
-    /// The id comes from a description that was checked: small letters, digits and hyphens.
+    /// The id comes from a description that was checked: small letters, digits and hyphens. With a word
+    /// before it, as Windows has no files of the name `con` or `nul`.
+    fn name(id: &str) -> String {
+        format!("plugin-{id}.wasm")
+    }
     fn file(&self, id: &str) -> PathBuf {
-        self.0.join(format!("{id}.wasm"))
+        self.0.join(Shelf::name(id))
     }
     fn kept(&self, id: &str) -> Option<Kept> {
         self.read().into_iter().find(|k| k.id == id)
@@ -119,7 +123,7 @@ impl Shelf {
         // The permissions of an earlier version end before its file is replaced.
         let mut list: Vec<Kept> = self.read().into_iter().filter(|k| k.id != m.id).collect();
         self.write_list(&list)?;
-        self.write(&format!("{}.wasm", m.id), &new.data)?;
+        self.write(&Shelf::name(&m.id), &new.data)?;
         list.push(Kept { id: m.id.clone(), version: m.version.clone(), may: m.may.clone(), enabled: true, source: new.source.clone(), address: new.address.clone() });
         self.write_list(&list)?;
         Ok(m.id.clone())
