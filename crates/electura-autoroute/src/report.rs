@@ -116,7 +116,7 @@ pub fn with_wires(r: &Router) -> (Project, BTreeSet<String>) {
     wires.sort_by_key(|w| (w.net, place(w)));
     let bottom = board.stackup.copper.len().max(1) - 1;
     for chain in chains(&wires) {
-        let track = Track { id: id("t"), net: r.g.nets[chain.net].name.clone(), layer: chain.layer, width: tidy([2.0 * chain.half, 0.0])[0], pts: chain.pts, locked: false, auto: true };
+        let track = Track { id: id("t"), net: r.g.nets[chain.net].name.clone(), layer: chain.layer, width: tidy([2.0 * chain.half, 0.0])[0], pts: chain.pts, auto: true, ..Default::default() };
         new.insert(format!("t:{}", track.id));
         board.tracks.push(track);
     }

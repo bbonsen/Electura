@@ -709,7 +709,7 @@ fn kicad_checks_the_exported_rules() {
     track("L4", 26.0, 35.0, 0.2);
     let r = &mut board.rules;
     (r.clearance, r.min_track_width, r.edge_clearance) = (0.21, 0.15, 0.35);
-    r.classes.insert("Power".into(), NetClass { nets: vec!["HO*".into()], clearance: Some(0.45), track_width: Some(0.4), current: None });
+    r.classes.insert("Power".into(), NetClass { nets: vec!["HO*".into()], clearance: Some(0.45), track_width: Some(0.4), ..Default::default() });
     r.lengths = vec![LengthRule { nets: vec!["L1".into(), "L2".into()], target: Some(30.0), tolerance: 1.0 }, LengthRule { nets: vec!["L3".into(), "L4".into()], target: None, tolerance: 2.0 }];
     // The class of the pair says nothing of clearance: that of the net's own class stays.
     r.pairs = vec![DiffPair { name: "Hot".into(), nets: ["HOT".into(), "B".into()], width: 0.2, gap: 0.3 }];

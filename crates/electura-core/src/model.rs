@@ -864,7 +864,7 @@ pub enum CornerCut {
     Chamfer(f64),
 }
 
-/// A side that is part of a circle.
+/// A side of a closed line, or a part of a track, that is part of a circle.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ArcSide {
@@ -935,6 +935,9 @@ pub struct DesignRules {
     /// Nets to match in length.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lengths: Vec<LengthRule>,
+    /// Teardrops of the nets whose class does not say anything else; not given: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teardrops: Option<Teardrops>,
 }
 
 impl Default for DesignRules {
@@ -955,7 +958,34 @@ impl Default for DesignRules {
             cutter: None,
             pairs: Vec::new(),
             lengths: Vec::new(),
+            teardrops: None,
         }
+    }
+}
+
+/// How a track gets wider where it meets a pad or a via. The copper itself is not in the file: it
+/// follows from the tracks and is made again whenever they change.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Teardrops {
+    /// None for the nets of this class.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub off: bool,
+    /// How far they reach from the pad, as a part of its smaller side, and at most in millimetres.
+    pub length: f64,
+    pub max_length: f64,
+    /// How wide they are at the pad, in the same way.
+    pub width: f64,
+    pub max_width: f64,
+    /// With hollow sides instead of straight ones.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub curved: bool,
+}
+
+impl Default for Teardrops {
+    /// What KiCad gives new boards.
+    fn default() -> Self {
+        Teardrops { off: false, length: 0.5, max_length: 1.0, width: 1.0, max_width: 2.0, curved: false }
     }
 }
 
@@ -995,6 +1025,9 @@ pub struct NetClass {
     /// Expected continuous current in amperes, used by the voltage-drop and thermal analysis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<f64>,
+    /// Teardrops of these nets; not given: as for the whole board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teardrops: Option<Teardrops>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1052,6 +1085,9 @@ pub struct Track {
     pub layer: usize,
     pub width: f64,
     pub pts: Vec<[f64; 2]>,
+    /// Parts that are not straight: `at` is the point where one begins, the next point is its end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arcs: Vec<ArcSide>,
     /// Locked tracks are kept as they are by the autorouter.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,

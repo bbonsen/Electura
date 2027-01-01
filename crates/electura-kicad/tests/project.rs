@@ -45,7 +45,7 @@ fn there_and_back(project: &Project) -> (Project, Vec<String>) {
 }
 
 fn class(nets: &[&str], clearance: Option<f64>, track_width: Option<f64>) -> NetClass {
-    NetClass { nets: nets.iter().map(|n| n.to_string()).collect(), clearance, track_width, current: None }
+    NetClass { nets: nets.iter().map(|n| n.to_string()).collect(), clearance, track_width, ..Default::default() }
 }
 
 #[test]

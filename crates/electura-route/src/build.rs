@@ -518,7 +518,7 @@ pub fn patch(w: &World, mark: usize) -> Patch {
             break;
         }
     }
-    let track = |id: String, item: &Item, pts: Vec<P>, auto: bool| Track { id, net: w.nets[item.net].name.clone(), layer: item.first, width: round(item.half * 2.0), pts: simplify(&pts), locked: false, auto };
+    let track = |id: String, item: &Item, pts: Vec<P>, auto: bool| Track { id, net: w.nets[item.net].name.clone(), layer: item.first, width: round(item.half * 2.0), pts: simplify(&pts), auto, ..Default::default() };
 
     // Lines of one track that still follow each other are one track again.
     let mut lines: Vec<(Id, Vec<P>, Vec<usize>)> = ways.keys().filter_map(|&id| w.get(id).line().map(|l| (id, l.pts.clone(), l.sources.clone()))).collect();
