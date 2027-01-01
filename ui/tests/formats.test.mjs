@@ -1,4 +1,4 @@
-// Designs of other programs through the File menu, with the real core: Eagle.
+// Designs of other programs through the File menu, with the real core: Eagle and Altium.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,7 +47,7 @@ const fixture = (name) => readFileSync(new URL('../../crates/electura-eagle/test
 const example = () => JSON.parse(readFileSync(new URL('../examples/blinky.electura', import.meta.url), 'utf8'));
 const nets = (project) => call('netlist', { project }).nets.map((n) => n.nodes.map((x) => `${x.ref}.${x.pin}`).sort().join(' ')).filter((n) => n.includes(' ')).sort();
 
-/** Choose a menu entry; `files`, as name -> text, are what the user picks and `saved` what was downloaded. */
+/** Choose a menu entry; `files`, as name -> text or bytes, are what the user picks and `saved` what was downloaded. */
 async function choose(label, files = {}) {
   const make = document.createElement, saved = {}, blobs = URL.createObjectURL;
   let last;
@@ -56,7 +56,7 @@ async function choose(label, files = {}) {
   document.createElement = (tag) => {
     const el = make(tag);
     if (tag === 'input') el.click = () => {
-      el.files = Object.entries(files).map(([name, text]) => ({ name, size: text.length, text: async () => text }));
+      el.files = Object.entries(files).map(([name, text]) => ({ name, size: text.length, text: async () => text, arrayBuffer: async () => text.buffer }));
       el.onchange?.();
     };
     if (tag === 'a') el.click = () => { saved[el.download] = last; };
@@ -69,7 +69,7 @@ async function choose(label, files = {}) {
     document.createElement = make;
     URL.createObjectURL = blobs;
   }
-  for (const [name, blob] of Object.entries(saved)) saved[name] = await blob.text();
+  for (const [name, blob] of Object.entries(saved)) saved[name] = blob.type === 'text/plain' ? await blob.text() : new Uint8Array(await blob.arrayBuffer());
   return saved;
 }
 
@@ -136,4 +136,30 @@ test('an old file is refused with the way out', { skip }, async () => {
   await choose('Eagle schematic and board…', { 'old.sch': '\u0010\u0000\ufffd' });
   assert.equal(state.project.name, example().name, 'the project stays');
   assert.throws(() => call('import.eagleProject', { files: { 'old.sch': '\u0010\u0000\ufffd' } }), /binary format of Eagle 5/);
+});
+
+test('a design goes to Altium and comes back the same', { skip }, async () => {
+  setProject(call('board.sync', { project: example() }).project);
+  const before = nets(state.project);
+  const files = await choose('Altium project (.PrjPcb');
+  assert.match($('formats').textContent, /Exported for Altium.*Keep them in one folder.*nobody has opened them in Altium Designer yet/);
+  $('formats').close();
+  assert.deepEqual(Object.keys(files).map((n) => n.split('.').pop()), ['PrjPcb', ...state.project.sheets.map(() => 'SchDoc'), 'PcbDoc']);
+  // What Altium's files begin with, in bytes: they did not go through text.
+  const sheet = files[Object.keys(files).find((n) => n.endsWith('.SchDoc'))];
+  assert.deepEqual([...sheet.slice(0, 4)], [0xd0, 0xcf, 0x11, 0xe0]);
+  const placed = state.project.board.components.map((c) => [c.ref, c.side || 'top', Math.round(c.rot || 0)]).sort();
+  await choose('Altium schematic and board…', files);
+  if ($('formats').open) $('formats').close();
+  assert.deepEqual(nets(state.project), before);
+  assert.deepEqual(state.project.board.components.map((c) => [c.ref, c.side || 'top', Math.round(c.rot || 0)]).sort(), placed);
+  assert.ok(state.dirty);
+});
+
+test('what is no Altium file is refused, and there is no entry to replace a board by one', { skip }, async () => {
+  setProject(example());
+  await choose('Altium schematic and board…', { 'a.SchDoc': new Uint8Array([1, 2, 3]) });
+  assert.equal(state.project.name, example().name, 'the project stays');
+  const labels = shell.menuItems('file').map((x) => x.label).filter((l) => l?.startsWith('Altium'));
+  assert.deepEqual(labels, ['Altium schematic and board…', 'Altium library…', 'Altium project (.PrjPcb, .SchDoc, .PcbDoc)']);
 });

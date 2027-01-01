@@ -54,6 +54,12 @@ you the first time; the release notes say how to open the app anyway.
   `.lbr` libraries to yours; and write all three. What could not be carried over is listed. Files of
   Eagle 5 and older have to be saved in a newer version first. The written files were checked with
   KiCad's Eagle import, not yet in Eagle or Fusion.
+* **Altium designs** (File ▸ Altium schematic and board…) — open an Altium Designer project (choose the
+  `.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone; add `.SchLib`
+  and `.PcbLib` libraries to yours; and write a project as such files. What could not be carried over is
+  listed. Nine public designs come in with the nets and pads that Altium and KiCad have for them.
+  **Nobody has opened an exported file in Altium Designer yet**; KiCad's importer reads the exported
+  boards correctly. Boards in Altium's text form and `.IntLib` files are not read.
 * **Compare and merge** (File ▸ Compare with a file…, Merge another copy…) — what changed between two
   versions, in words and in the drawing, on every sheet and layout. When two people changed a copy each,
   you choose only where both changed the same thing.
@@ -147,7 +153,8 @@ you the first time; the release notes say how to open the app anyway.
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
   diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
-  export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle`. `--config <name>` picks a board configuration.
+  export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle |
+  import-altium | export-altium`. `--config <name>` picks a board configuration.
 
 ## Build it
 
@@ -279,6 +286,12 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
 | `crates/electura-eagle` | Eagle schematics, boards and libraries |
+* **Altium designs** (File ▸ Altium schematic and board…) — open an Altium Designer project (choose the
+  `.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone; add `.SchLib`
+  and `.PcbLib` libraries to yours; and write a project as such files. What could not be carried over is
+  listed. Nine public designs come in with the nets and pads that Altium and KiCad have for them.
+  **Nobody has opened an exported file in Altium Designer yet**; KiCad's importer reads the exported
+  boards correctly. Boards in Altium's text form and `.IntLib` files are not read.
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-parts` | Part suppliers: requests, replies, prices, and what a design costs |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |

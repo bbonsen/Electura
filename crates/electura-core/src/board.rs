@@ -373,9 +373,18 @@ fn graphic_box(g: &Graphic, b: &mut [f64; 4]) {
             grow(b, *x, *y);
             grow(b, x + w, y + h);
         }
-        Graphic::Circle { cx, cy, r, .. } | Graphic::Arc { cx, cy, r, .. } => {
+        Graphic::Circle { cx, cy, r, .. } => {
             grow(b, cx - r, cy - r);
             grow(b, cx + r, cy + r);
+        }
+        // Both ends, and the outermost points of the circle that are between them.
+        Graphic::Arc { cx, cy, r, a1, a2, .. } => {
+            let sweep = if (a2 - a1).abs() >= 360.0 { 360.0 } else { (a2 - a1).rem_euclid(360.0) };
+            let between = [0.0, 90.0, 180.0, 270.0].into_iter().filter(|q: &f64| (q - a1).rem_euclid(360.0) <= sweep);
+            for a in between.chain([*a1, *a2]) {
+                let (s, c) = a.to_radians().sin_cos();
+                grow(b, cx + r * c, cy + r * s);
+            }
         }
         Graphic::Text { .. } => {}
     }
@@ -736,6 +745,19 @@ pub(crate) fn follow_nets(board: &mut Board, netlist: &Netlist, renamed: &BTreeM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_arc_is_as_large_as_what_is_drawn_of_it() {
+        let size = |a1, a2| {
+            let mut b = EMPTY_BOX;
+            graphic_box(&Graphic::Arc { cx: 0.0, cy: 0.0, r: 10.0, a1, a2, unit: 0 }, &mut b);
+            b.map(|v| (v * 1000.0).round() / 1000.0 + 0.0)
+        };
+        assert_eq!(size(-30.0, 30.0), [8.66, -5.0, 10.0, 5.0]);
+        assert_eq!(size(330.0, 30.0), [8.66, -5.0, 10.0, 5.0]);
+        assert_eq!(size(10.0, 190.0), [-10.0, -1.736, 9.848, 10.0]);
+        assert_eq!(size(0.0, 360.0), [-10.0, -10.0, 10.0, 10.0]);
+    }
 
     fn close(a: (f64, f64), b: (f64, f64)) -> bool {
         (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9

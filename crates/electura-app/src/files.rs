@@ -48,6 +48,13 @@ pub struct OutFile {
     text: String,
 }
 
+/// A file that is not text.
+#[derive(Serialize, Deserialize)]
+pub struct DataFile {
+    name: String,
+    data: Vec<u8>,
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -94,6 +101,22 @@ pub async fn open_text_files(app: tauri::AppHandle, description: String, extensi
     for p in picked {
         let path = p.into_path().map_err(|e| e.to_string())?;
         out.push(OpenedFile { name: file_name(&path), path: None, text: read_import(&path)? });
+    }
+    Ok(out)
+}
+
+/// Files of other programs that are not text.
+#[tauri::command]
+pub async fn open_data_files(app: tauri::AppHandle, description: String, extensions: Vec<String>) -> Result<Vec<DataFile>, String> {
+    let ext: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let Some(picked) = app.dialog().file().add_filter(description, &ext).blocking_pick_files() else {
+        return Ok(vec![]);
+    };
+    let mut out = Vec::new();
+    for p in picked {
+        let path = p.into_path().map_err(|e| e.to_string())?;
+        let data = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        out.push(DataFile { name: file_name(&path), data });
     }
     Ok(out)
 }
@@ -187,12 +210,25 @@ pub async fn save_text_files(app: tauri::AppHandle, files: Vec<OutFile>) -> Resu
         return Ok(0);
     };
     let dir = picked.into_path().map_err(|e| e.to_string())?;
-    for f in &files {
-        // Names come from the project file; never let one escape the chosen folder.
-        let safe = Path::new(&f.name).file_name().ok_or_else(|| format!("Bad file name: {}", f.name))?;
-        write(&dir.join(safe), &f.text)?;
-    }
+    files.iter().try_for_each(|f| write_into(&dir, &f.name, f.text.as_bytes()))?;
     Ok(files.len())
+}
+
+/// The same for files that are not text.
+#[tauri::command]
+pub async fn save_data_files(app: tauri::AppHandle, files: Vec<DataFile>) -> Result<usize, String> {
+    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(0);
+    };
+    let dir = picked.into_path().map_err(|e| e.to_string())?;
+    files.iter().try_for_each(|f| write_into(&dir, &f.name, &f.data))?;
+    Ok(files.len())
+}
+
+/// Names come from the project file; never let one escape the chosen folder.
+fn write_into(dir: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+    let safe = Path::new(name).file_name().ok_or_else(|| format!("Bad file name: {name}"))?;
+    write(&dir.join(safe), data)
 }
 
 #[cfg(test)]
@@ -207,6 +243,18 @@ mod tests {
         assert!(granted.has(a) && granted.knows(a, "x") && !granted.knows(a, "y"));
         granted.add(a, "y");
         assert!(granted.knows(a, "y") && !granted.knows(a, "x"));
+    }
+
+    #[test]
+    fn files_stay_in_the_folder_they_are_written_to() {
+        let dir = std::env::temp_dir().join(format!("electura-write-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        write_into(&dir.join("in"), "../a.SchDoc", &[0xd0, 0xcf, 0]).unwrap();
+        let found = std::fs::read(dir.join("in/a.SchDoc"));
+        let outside = dir.join("a.SchDoc").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((found.unwrap(), outside), (vec![0xd0, 0xcf, 0], false));
+        assert!(write_into(&dir, "..", b"").is_err());
     }
 
     #[test]

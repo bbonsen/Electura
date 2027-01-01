@@ -170,7 +170,7 @@ IEC 61508.
 | Project linked to a GitHub repository: commit, push, pull, branches, history, compare (desktop app; not in the browser build yet, and not yet tried with GitHub itself) | ◐ | `E1` |
 | KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
 | Eagle: schematic, board, library, in and out (the XML files of Eagle 6 and later; checked against KiCad's import, not yet opened in Eagle or Fusion) | ◐ | `G1` |
-| Altium: schematic, board, library | ○ | `G2` |
+| Altium: schematic, board and project in and out, libraries in (checked against KiCad's import and the nets Altium stored in nine public designs; exports not opened in Altium) | ◐ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
 ### 2.13 Circuit simulation
@@ -240,7 +240,7 @@ Electura/
 │   ├── electura-kicad/       KiCad, all file types
 │   ├── electura-easyeda/     LCSC / EasyEDA components
 │   ├── electura-eagle/       Eagle: schematic, board, library, in and out
-│   ├── electura-altium/      Altium                                           planned  G2
+│   ├── electura-altium/      Altium: compound file, records, sheets, boards, libraries
 │   ├── electura-parts/       LCSC, Mouser, Digi-Key, Octopart: requests, replies, costs
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths
 │   ├── electura-place/       automatic placement
@@ -596,6 +596,23 @@ from with the date and what could not be confirmed. The board goes in one archiv
 placement file stand beside it, because every house asks for them separately. The check before export
 looks at the copper of the zones itself, without knowing how zones are made. The preview reads the files that were written, with a reader that shares no code with
 the writers; the tests compare them with KiCad's through the same reader.
+
+**Altium** (`electura-altium`, `G2`). Altium's files are small file systems (Microsoft's compound file)
+with lists of properties and binary records in them. `cfb` reads and writes the container, `record` the
+records; above them `schematic`, `board`, `library` and `project` know what the records mean, and
+`export` writes them. The files are not trusted: every chain is followed for at most as many sectors as
+the file has, and counts and lengths have limits; the tests cut files off and change them at random.
+
+* *What is connected* follows the scope of names that the project file sets. Electura joins names in fewer
+  ways than Altium, so the import renames where two nets would become one. A channel (`Repeat`) is a
+  block for each time the sheet is there. References of such parts come from the board, which knows them.
+* *The board* is linked by the unique ids of the parts, else by reference. Its nets take the names of the
+  schematic, by where most of their pads are. A board without a schematic gets one made of boxes, because
+  in Electura the schematic says what is connected.
+* *Judges*, on nine public designs and the files of AltiumSharp's tests (`tests/samples.rs`, which are not
+  in the repository): KiCad's own importer for boards and libraries, for sheets the nets that Altium wrote
+  on the pads of the board, and for libraries the lists of pins and pads that a script in Altium made. The sources for the formats are named in `src/lib.rs`; none of KiCad's code
+  was used.
 
 **3D view** (`electura-core/src/solid.rs`, `ui/src/features/view3d`, `A3`). One shape does for
 everything: a flat outline with holes, drawn out along an axis. The same shapes become triangles to look

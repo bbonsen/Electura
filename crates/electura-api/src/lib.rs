@@ -61,6 +61,7 @@ areas! {
     autoboard,
     route,
     kicad,
+    altium,
     eagle,
     lcsc,
     parts,
