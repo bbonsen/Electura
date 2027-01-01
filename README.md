@@ -103,8 +103,11 @@ you the first time; the release notes say how to open the app anyway.
   * **Place and route in one go** (*Tools → Place and route*) — from components parked beside the board
     to a finished one. Where a track finds no way, components that are not locked move a little, no
     further than you allow. You see the result first, and one undo takes it back.
-  * **Board outline, cut-outs, slots and areas to keep free** — draw them, drag corners and edges,
-    or type a size.
+  * **Board outline, holes, slots, cut-outs and areas to keep free** — draw them, drag corners and edges,
+    or type a size. *Corners and holes* in the panel has them all.
+  * **Round and cut corners, curved sides** — a fillet or chamfer on one corner, some or all, and sides
+    that are arcs; drag the dot beside a corner or side, or type a number. They stay editable, and go to
+    the fabrication files, STEP, KiCad, Eagle and Altium as true arcs.
   * **Copper zones** — poured around everything else while you work, with thermal bridges,
     clearance and priority per zone; copper that reaches no pad is left out.
   * **Mounting holes, logos, text and lines** — on the board only; an update from the schematic
@@ -273,7 +276,7 @@ On the board (`F1` schematic, `F2` board):
 | `I` | Via | `L` | Lock or unlock |
 | `O` | Board outline | `1` `2` … | Work on that copper layer |
 | `Z` | Copper zone | Arrow keys | Nudge by one grid step |
-| `C` | Cut-out or slot | `H` | Mounting hole or logo |
+| `C` | Hole or cut-out: round, slot, rectangle, free | `H` | Mounting hole or logo |
 | `K` | Area to keep free | `T` / `D` | Text / line |
 | `Backspace` | Step back while routing | `Enter` | Finish a track or shape |
 | `/` while routing | Flip the corner | `Esc` | Drop the track |
