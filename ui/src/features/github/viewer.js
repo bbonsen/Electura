@@ -3,6 +3,7 @@
 
 import * as G from '../../geom.js';
 import * as M from '../../board/model.js';
+import { outlineOf, cutoutsOf } from '../../board/shape.js';
 import { theme, FONT, drawSymbol, drawLabel, labelBox, partTexts, partColors, textWidth } from '../../render.js';
 import { colors, layerColor, drawPadShape, drawHole, drawGraphics, strokeGraphic } from '../../board/render.js';
 import { nextFrame } from '../../frame.js';
@@ -237,25 +238,26 @@ const onBoard = {
 };
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const rings = (b) => [outlineOf(b), ...cutoutsOf(b)];
 
 function drawEdges(ctx, scene, px, css) {
   const { before, after, place, show } = scene;
   const old = boardOf(before, place.id), now = boardOf(after, place.id);
   const board = (show === 'before' ? old : now) || old;
-  const moved = old && now && !(same(old.outline || [], now.outline || []) && same(old.cutouts || [], now.cutouts || []));
+  const moved = old && now && !(same(rings(old), rings(now)));
   const edge = (b, color, dash) => {
     ctx.setLineDash(dash ? [6 * px, 4 * px] : []);
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * px;
-    for (const ring of [b.outline || [], ...(b.cutouts || [])]) if (ring.length > 2) { polygon(ctx, ring); ctx.stroke(); }
+    for (const ring of rings(b)) if (ring.length > 2) { polygon(ctx, ring); ctx.stroke(); }
     ctx.setLineDash([]);
   };
   if ((board?.outline || []).length > 2) {
-    polygon(ctx, board.outline);
+    polygon(ctx, outlineOf(board));
     ctx.fillStyle = colors.board;
     ctx.fill();
     ctx.fillStyle = colors.bg;
-    for (const cut of board.cutouts || []) { polygon(ctx, cut); ctx.fill(); }
+    for (const cut of cutoutsOf(board)) { polygon(ctx, cut); ctx.fill(); }
   }
   if (moved && show === 'both') edge(old, css('remove'), true);
   if (board) edge(board, moved ? css('change') : colors.edge);
@@ -333,8 +335,8 @@ export function createViewer(canvas, { onPick } = {}) {
     const board = scene.place.kind === 'board';
     const list = keys?.size ? scene.entries.filter((e) => keys.has(e.key)) : scene.entries;
     let box = join(list.map(entryBox));
-    const outline = board && !keys?.size && (boardOf(scene.after, scene.place.id) || boardOf(scene.before, scene.place.id))?.outline;
-    if (outline?.length) box = join([boxOf(outline), ...(box ? [box] : [])]);
+    const shown = board && !keys?.size && (boardOf(scene.after, scene.place.id) || boardOf(scene.before, scene.place.id));
+    if (shown?.outline?.length) box = join([boxOf(outlineOf(shown)), ...(box ? [box] : [])]);
     if (!box) return;
     const w = canvas.clientWidth || 600, h = canvas.clientHeight || 400;
     // A single thing is shown with what is around it.

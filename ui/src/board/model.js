@@ -140,17 +140,6 @@ export function moveDrawing(d, from, dx, dy) {
   else for (const [kx, ky] of [['x', 'y'], ['cx', 'cy']]) if (from[kx] != null) { d[kx] = tidy(from[kx] + dx); d[ky] = tidy(from[ky] + dy); }
 }
 
-/** The outline of a slot from `a` to `b` that a cutter of this diameter mills. */
-export function slotOutline(a, b, diameter) {
-  const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-  const STEPS = 12;
-  const half = (c, from) => Array.from({ length: STEPS + 1 }, (_, i) => {
-    const t = from + (Math.PI * i) / STEPS;
-    return [tidy(c[0] + (Math.cos(t) * diameter) / 2), tidy(c[1] + (Math.sin(t) * diameter) / 2)];
-  });
-  return [...half(b, angle - Math.PI / 2), ...half(a, angle + Math.PI / 2)];
-}
-
 export const keepoutOn = (k, layer) => !k.layers?.length || k.layers.includes(layer);
 
 /** What a zone got when the board was last checked: { areas, ... }, or null. */
@@ -275,7 +264,7 @@ export const DEFAULT_RULES = {
   minAnnularRing: 0.13, edgeClearance: 0.3, componentClearance: 0.25,
 };
 /** What holds for the rules a board need not have. */
-export const USUAL_RULES = { holeClearance: 0.25, silkClearance: 0 };
+export const USUAL_RULES = { holeClearance: 0.25, silkClearance: 0, cutter: 1 };
 /** How pads are joined to a zone that does not say it itself: pour::THERMAL in the core. */
 export const THERMAL = { gap: 0.5, bridge: 0.5 };
 

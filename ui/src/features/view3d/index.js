@@ -9,6 +9,7 @@ import { call } from '../../core.js';
 import { startJob } from '../../jobs.js';
 import { nextFrame } from '../../frame.js';
 import { saveTextFile } from '../../platform.js';
+import { outlineOf, cutoutsOf } from '../../board/shape.js';
 import { Camera, FROM } from './camera.js';
 import { around, boxOf, decode, pick } from './scene.js';
 import { Renderer } from './render.js';
@@ -83,8 +84,8 @@ function whole() {
 
 /** The box around the outline, y up: known before the board has been built. */
 function edges() {
-  const pts = board()?.outline || [];
-  if (pts.length < 3) return null;
+  if ((board()?.outline?.length || 0) < 3) return null;
+  const pts = outlineOf(board());
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => -p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
@@ -284,7 +285,7 @@ function goTo(c) {
 function under(e) {
   const r = ui.canvas.getBoundingClientRect();
   const b = board();
-  const solid = b && !now.hidden.has('board') && b.outline?.length > 2 ? { thickness: bodies().thickness, outline: b.outline, cutouts: b.cutouts || [] } : null;
+  const solid = b && !now.hidden.has('board') && b.outline?.length > 2 ? { thickness: bodies().thickness, outline: outlineOf(b), cutouts: cutoutsOf(b) } : null;
   const { parts, mesh } = bodies();
   return pick(camera.ray(e.clientX - r.left, e.clientY - r.top), now.hidden.has('parts') ? [] : parts, mesh, solid);
 }

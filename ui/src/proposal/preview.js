@@ -3,6 +3,7 @@
 
 import { currentSheet } from '../store.js';
 import * as M from '../board/model.js';
+import { outlineOf } from '../board/shape.js';
 import { labelBox, drawSymbol, partColors, theme } from '../render.js';
 import { partBox } from '../geom.js';
 
@@ -66,7 +67,7 @@ function drawBoardItem(ctx, { kind, item }, project, px) {
     const b = M.footprintBox(project.footprints?.[item.footprint]);
     return path(ctx, [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map((p) => M.compXf(item, p[0], p[1])), true);
   }
-  if (item.outline) return path(ctx, item.outline, true);
+  if (item.outline) return path(ctx, kind === 'outline' ? outlineOf(item) : item.outline, true);
   if (kind === 'vias') { ctx.beginPath(); ctx.arc(item.x, item.y, item.diameter / 2, 0, Math.PI * 2); return ctx.stroke(); }
   if (item.pts) path(ctx, item.pts, item.closed);
 }

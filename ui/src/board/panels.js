@@ -7,6 +7,8 @@ import { confirm } from '../platform.js';
 import { nextFrame } from '../frame.js';
 import { state, on, emit, mutate, findBoard, selectBoard, setBoardTool, setMode, goTo, select } from '../store.js';
 import * as M from './model.js';
+import { outlineOf } from './shape.js';
+import { rectOf, shapeSize, shapeFields, describe, cutterHint, SHAPE_TIPS } from './shape-panel.js';
 import { layerColor, colors, renderFootprintPreview } from './render.js';
 import {
   requestBoardDraw, centerOnBoard, setLayer, rotateBoardSelection, flipBoardSelection, lockBoardSelection, deleteBoardSelection,
@@ -386,11 +388,18 @@ function zoneView(key, z) {
   ];
 }
 
-function cutoutView(key, pts) {
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+const FIELDS = { numberField, selectField };
+
+function cutoutView(key) {
+  const { name, size } = describe(key);
+  const own = shapeFields(key, FIELDS);
   return [
-    h('div', {}, h('h3', {}, 'Cut-out'), h('div', { class: 'sub' }, `${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} mm, ${pts.length} corners`)),
-    h('div', { class: 'tips' }, 'A hole in the board. Copper keeps the same distance from it as from the board edge. ' + RESHAPE),
+    h('div', {}, h('h3', {}, name), h('div', { class: 'sub' }, size)),
+    h('div', { class: 'fields' }, shapeSize(key, FIELDS)),
+    own,
+    cutterHint(key, (label, fn) => actions(act(label, 'outline', fn))),
+    h('div', { class: 'muted shape-note' }, 'Milled out of the board. Copper keeps the same distance from it as from the board edge.'),
+    h('div', { class: 'muted shape-note' }, own.length ? SHAPE_TIPS : 'Drag the edge to move it, the squares to change its size.'),
     actions(act('Delete', 'trash', deleteBoardSelection, 'danger')),
   ];
 }
@@ -434,29 +443,48 @@ function drawingView(key, d) {
   ];
 }
 
-function outlineSize(b) {
-  const o = b.outline || [];
-  if (!o.length) return null;
-  const xs = o.map((p) => p[0]), ys = o.map((p) => p[1]);
-  const w = Math.max(...xs) - Math.min(...xs), ht = Math.max(...ys) - Math.min(...ys);
-  const rect = o.length === 4 && o.every((p) => (p[0] === Math.min(...xs) || p[0] === Math.max(...xs)) && (p[1] === Math.min(...ys) || p[1] === Math.max(...ys)));
-  return { w, h: ht, rect };
-}
-
 function sizeFields(b) {
-  const size = outlineSize(b) || { w: 0, h: 0, rect: true };
+  const pts = b.outline || [];
+  const rect = rectOf(pts) || (pts.length ? null : { w: 0, h: 0 });
+  const all = rect || boxOfOutline(b);
   return [
-    numberField('Width', size.w, (v) => setRectOutline(v, size.h || v), { unit: 'mm', min: 1 }),
-    numberField('Height', size.h, (v) => setRectOutline(size.w || v, v), { unit: 'mm', min: 1 }),
-    size.rect ? null : h('div', { class: 'muted', style: 'font-size:12px' }, 'The outline is not a rectangle: entering a size replaces it by one.'),
+    numberField('Width', all.w, (v) => setRectOutline(v, all.h || v), { unit: 'mm', min: 1 }),
+    numberField('Height', all.h, (v) => setRectOutline(all.w || v, v), { unit: 'mm', min: 1 }),
+    rect ? null : h('div', { class: 'muted shape-note' }, 'The outline is not a rectangle: entering a size replaces it by one.'),
   ];
 }
 
+function boxOfOutline(b) {
+  const pts = outlineOf(b), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
 function outlineView(b) {
+  const { name, size } = describe('outline');
   return [
-    h('div', {}, h('h3', {}, 'Board outline'), h('div', { class: 'sub' }, `${b.outline.length} corners`)),
+    h('div', {}, h('h3', {}, name), h('div', { class: 'sub' }, size)),
     h('div', { class: 'fields' }, sizeFields(b)),
-    h('div', { class: 'tips' }, 'Drag a corner or an edge to reshape. Double-click an edge to add a corner, Alt-click a corner to remove it. The outline tool draws a new shape.'),
+    shapeFields('outline', FIELDS),
+    h('div', { class: 'muted shape-note' }, SHAPE_TIPS),
+    h('div', { class: 'muted shape-note' }, 'The outline tool draws a new shape.'),
+  ];
+}
+
+/** The ways to change the shape of the board, where they are seen without knowing the tools. */
+function shapeView(b) {
+  if ((b.outline || []).length < 3) return [h('div', { class: 'section-title', style: 'margin:8px 0 0' }, 'Shape'), actions(act('Draw the outline', 'outline', () => setBoardTool('outline')))];
+  const cut = (label, shape, iconName) => act(label, iconName, () => setBoardTool('cutout', { shape }));
+  return [
+    h('div', { class: 'section-title', style: 'margin:8px 0 0' }, 'Corners and holes'),
+    actions(
+      act('Round or cut corners', 'outline', () => selectBoard(['outline'])),
+      act('Mounting hole', 'hole', () => openFreeChooser()),
+      cut('Round hole', 'round', 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z'),
+      cut('Slot', 'slot', 'M8 8h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8z'),
+      cut('Rectangle', 'rect', 'M5 7h14v10H5z'),
+      cut('Other cut-out', 'free', 'M5 6l9-1 5 7-6 7-8-3z'),
+    ),
+    h('div', { class: 'muted shape-note' }, 'A mounting hole is drilled and made for a screw. The others are milled, in any size.'),
   ];
 }
 
@@ -535,6 +563,7 @@ function boardView(b) {
       selectField('Copper layers', M.bottomLayer(b) + 1, [[2, '2 layers'], [4, '4 layers'], [6, '6 layers']], (v) => setLayerCount(+v)),
       numberField('Thickness', b.stackup?.thickness ?? 1.6, (v) => mutate((p) => { (p.board.stackup ||= { copper: [] }).thickness = v; }), { unit: 'mm', min: 0.1 }),
     ),
+    shapeView(b),
     h('div', { class: 'section-title', style: 'margin:8px 0 0' }, 'Design rules'),
     h('div', { class: 'fields' },
       ruleField('Clearance', 'clearance', 'Smallest gap between copper of different nets'),
@@ -546,6 +575,7 @@ function boardView(b) {
       ruleField('Annular ring', 'minAnnularRing', 'Smallest copper ring around a hole'),
       ruleField('To board edge', 'edgeClearance', 'Smallest distance between copper and the board edge'),
       ruleField('Between holes', 'holeClearance', 'Smallest distance between two holes, and between an unplated hole and copper'),
+      ruleField('Milling tool', 'cutter', 'Diameter of the tool that mills slots and cut-outs; their inner corners get half of it as radius'),
       ruleField('Silk to pads', 'silkClearance', 'Smallest distance between silkscreen and pads; 0 only finds ink on a pad'),
       ruleField('Between parts', 'componentClearance', 'Smallest distance between component courtyards'),
     ),
@@ -572,7 +602,7 @@ export function boardInspector() {
   if (items.length > 1) return multiView(items);
   const { key, kind, item } = items[0];
   return kind === 'component' ? componentView(key, item) : kind === 'track' ? trackView(key, item) : kind === 'via' ? viaView(key, item)
-    : kind === 'zone' ? zoneView(key, item) : kind === 'cutout' ? cutoutView(key, item) : kind === 'keepout' ? keepoutView(key, item)
+    : kind === 'zone' ? zoneView(key, item) : kind === 'cutout' ? cutoutView(key) : kind === 'keepout' ? keepoutView(key, item)
       : kind === 'drawing' ? drawingView(key, item) : outlineView(b);
 }
 

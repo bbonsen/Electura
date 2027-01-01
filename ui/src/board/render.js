@@ -4,6 +4,7 @@ import { state, findBoard } from '../store.js';
 import { drawOverlays } from '../shell.js';
 import { FONT } from '../render.js';
 import * as M from './model.js';
+import { MANY, isRing, ringAt, pointsOfRing, outlineOf, cutoutsOf, handles, pickedCorners, pickedSide, told } from './shape.js';
 import { lineWidth, pasteWindows } from './pads.js';
 
 /** Colours from the CSS custom properties `--pcb-*`. */
@@ -194,12 +195,48 @@ function trackPath(ctx, pts) {
   pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
 }
 
+/** What can be dragged of the selected outline or cut-out, and the corners the panel is about. */
+function drawHandles(ctx, key, ring, px) {
+  const corners = pickedCorners(key), side = pickedSide(key);
+  if (side !== null) {
+    trackPath(ctx, told(ring).sides[side].points);
+    ctx.save();
+    ctx.strokeStyle = colors.highlight;
+    ctx.lineWidth = 3 * px;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.lineWidth = 1.5 * px;
+  const list = handles(ring, px);
+  for (const h of list) {
+    // The number the panel has for the corner, on the other side of it than the dot.
+    if (h.type === 'cut' && ring.pts.length <= MANY) {
+      const p = ring.pts[h.index], far = Math.hypot(h.x - p[0], h.y - p[1]) || 1;
+      text(ctx, String(h.index + 1), p[0] - ((h.x - p[0]) / far) * 14 * px, p[1] - ((h.y - p[1]) / far) * 14 * px, 11 * px, corners.includes(h.index) ? colors.highlight : colors.text);
+    }
+    const lit = h.type === 'corner' && corners.includes(h.index);
+    ctx.beginPath();
+    if (h.type === 'cut' || h.type === 'bend') {
+      ctx.arc(h.x, h.y, 3.5 * px, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bg;
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      const r = (lit ? 5 : 3.5) * px;
+      ctx.fillStyle = lit ? colors.highlight : colors.select;
+      ctx.fillRect(h.x - r, h.y - r, 2 * r, 2 * r);
+    }
+  }
+  ctx.restore();
+}
+
 // ---- the board -----------------------------------------------------------------------------------
 
 /**
- * Paint the board. `overlay` = { tracks, vias, band, ghost, cursor } from the editor: the tracks and
- * vias as they would be while something is routed, the selection rectangle, a shape being drawn, the
- * snapped cursor.
+ * Paint the board. `overlay` = { tracks, vias, band, ghost, cursor, says } from the editor: the tracks
+ * and vias as they would be while something is routed, the selection rectangle, a shape being drawn, the
+ * snapped cursor, a size beside the pointer { x, y, text }.
  */
 export function renderBoard(canvas, overlay = {}) {
   const dpr = window.devicePixelRatio || 1;
@@ -220,11 +257,11 @@ export function renderBoard(canvas, overlay = {}) {
 
   // Board substrate first, so the grid sits on top of it.
   if (b?.outline?.length >= 3) {
-    polygon(ctx, b.outline);
+    polygon(ctx, outlineOf(b));
     ctx.fillStyle = colors.board;
     ctx.fill();
     ctx.fillStyle = colors.bg;
-    for (const cut of b.cutouts || []) { polygon(ctx, cut); ctx.fill(); }
+    for (const cut of cutoutsOf(b)) { polygon(ctx, cut); ctx.fill(); }
   }
 
   // Grid: millimetre dots, heavier every 5 mm, thinned out when zoomed far away.
@@ -440,11 +477,11 @@ export function renderBoard(canvas, overlay = {}) {
 
   // Board edge on top of the copper.
   if (b.outline?.length >= 3) {
-    polygon(ctx, b.outline);
+    polygon(ctx, outlineOf(b));
     ctx.strokeStyle = colors.edge;
     ctx.lineWidth = Math.max(0.12, 1.5 * px);
     ctx.stroke();
-    for (const cut of b.cutouts || []) { polygon(ctx, cut); ctx.stroke(); }
+    for (const cut of cutoutsOf(b)) { polygon(ctx, cut); ctx.stroke(); }
   }
 
   // Ratsnest: what still has to be connected.
@@ -467,11 +504,12 @@ export function renderBoard(canvas, overlay = {}) {
   ctx.strokeStyle = colors.select;
   ctx.lineWidth = Math.max(1.5 * px, 0.04);
   for (const key of sel) {
-    if (key === 'outline') {
-      polygon(ctx, b.outline);
+    if (isRing(key)) {
+      const ring = ringAt(b, key);
+      if (ring.pts.length < 2) continue;
+      polygon(ctx, pointsOfRing(ring));
       ctx.stroke();
-      ctx.fillStyle = colors.select;
-      for (const p of b.outline) ctx.fillRect(p[0] - 3.5 * px, p[1] - 3.5 * px, 7 * px, 7 * px);
+      if (sel.size === 1) drawHandles(ctx, key, ring, px);
       continue;
     }
     const id = key.slice(2);
@@ -554,6 +592,17 @@ export function renderBoard(canvas, overlay = {}) {
     ctx.setLineDash([5 * px, 4 * px]);
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+  if (overlay.says) {
+    const { x, y, text: says } = overlay.says;
+    const size = 12 * px;
+    ctx.font = `500 ${size}px ${FONT}`;
+    const wide = ctx.measureText(says).width;
+    ctx.fillStyle = colors.bg;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(x + 12 * px, y - 26 * px, wide + 10 * px, 18 * px);
+    ctx.globalAlpha = 1;
+    text(ctx, says, x + 17 * px, y - 17 * px, size, colors.text, 'left');
   }
   if (overlay.band) {
     const r = overlay.band;
