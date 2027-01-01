@@ -200,7 +200,11 @@ fn finish(info: &Info, key: &Key, result: Result<ureq::Response, ureq::Error>) -
     }
     let retry_after = response.header("retry-after").map(String::from);
     let mut bytes = Vec::new();
-    response.into_reader().take(MAX_BODY).read_to_end(&mut bytes).map_err(|_| format!("The reply of {} broke off.", info.name))?;
+    let read = response.into_reader().take(MAX_BODY).read_to_end(&mut bytes);
+    // Of a refusal the status says enough, also when its text breaks off.
+    if read.is_err() && status < 400 {
+        return Err(format!("The reply of {} broke off.", info.name));
+    }
     let mut body = String::from_utf8_lossy(&bytes).into_owned();
     for secret in [&key.secret, &key.id] {
         if !secret.is_empty() {
@@ -293,6 +297,7 @@ mod tests {
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
                 let _ = s.write_all(reply.as_bytes());
+                net::hang_up(&s);
                 head + &String::from_utf8(body).unwrap()
             };
             replies.iter().map(|r| answer(r)).collect()
@@ -384,6 +389,17 @@ mod tests {
         seen.join().unwrap();
         s.delete(dk).unwrap();
         assert!(ask().unwrap_err().contains("no key"));
+    }
+
+    #[test]
+    fn a_reply_that_breaks_off_is_an_error_and_a_refusal_stays_one() {
+        let (at, seen) = service(&["HTTP/1.1 200 OK\r\ncontent-length: 99\r\nconnection: close\r\n\r\n{\"half\":", "HTTP/1.1 503 Unavailable\r\ncontent-length: 99\r\nconnection: close\r\n\r\nback so"]);
+        let s = suppliers();
+        let r = Request { method: "GET".into(), url: String::new(), headers: vec![], body: None };
+        let ask = || s.send(info("lcsc"), Auth::None, at.parse().unwrap(), &r);
+        assert_eq!(ask().unwrap_err(), "The reply of LCSC broke off.");
+        assert_eq!(ask().unwrap().status, 503);
+        seen.join().unwrap();
     }
 
     #[test]

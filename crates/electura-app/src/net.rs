@@ -46,6 +46,17 @@ pub async fn http_get(url: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// End the connection of a server in a test in good order: say that nothing more comes and wait until
+/// the other side has hung up. A socket that is only dropped can reach the reader as "connection
+/// reset" on Windows, and with it the end of a reply that does not state its length.
+#[cfg(test)]
+pub fn hang_up(mut stream: &std::net::TcpStream) {
+    use std::io::Read;
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    while stream.read(&mut [0; 256]).is_ok_and(|n| n > 0) {}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
