@@ -9,7 +9,7 @@ use crate::project::ids;
 use crate::schematic::{clean, Instance, Known};
 use electura_core::board::pad_nets;
 use electura_core::geom::{point_in_polygon, signed_area2};
-use electura_core::netlist::netlist;
+use electura_core::netlist::{netlist, Netlist};
 use electura_core::{Board, BoardComponent, BoardSide, CopperLayer, Drawing, Footprint, Keepout, Pad, PadKind, PadShape, Project, Stackup, Via, Zone};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -183,6 +183,39 @@ fn keep(fp: Footprint, all: &mut BTreeMap<String, Footprint>, variants: &mut Vec
     base
 }
 
+/// Parts name the footprint without the number that tells variants of it apart. Give them the one
+/// that is on the board, or "Update board" would put another in its place.
+fn name_variants(project: &mut Project, list: &Netlist, components: &[BoardComponent], notes: &mut Notes) {
+    let on_board: HashMap<&str, &str> = components.iter().map(|c| (c.reference.as_str(), c.footprint.as_str())).collect();
+    let mut of_part: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for c in &list.components {
+        if let Some(fp) = on_board.get(c.reference.as_str()) {
+            for u in &c.units {
+                of_part.entry(&u.part).or_default().insert(fp);
+            }
+        }
+    }
+    for part in project.sheets.iter_mut().flat_map(|s| &mut s.parts) {
+        let Some(name) = part.props.get_mut("footprint") else { continue };
+        // A part of a sheet that is shown several times has one footprint for all of them.
+        let fp = of_part.get(part.id.as_str()).and_then(|f| f.first());
+        if let Some(fp) = fp.filter(|fp| fp.strip_prefix(name.as_str()).is_some_and(|n| n.starts_with('~'))) {
+            *name = fp.to_string();
+        }
+    }
+    let part_of: HashMap<&str, &str> = project.sheets.iter().flat_map(|s| &s.parts).filter_map(|p| Some((p.id.as_str(), p.props.get("footprint")?.as_str()))).collect();
+    let others: Vec<&str> = list
+        .components
+        .iter()
+        .filter(|c| {
+            let of_sheet = c.units.first().and_then(|u| part_of.get(u.part.as_str()));
+            on_board.get(c.reference.as_str()).zip(of_sheet).is_some_and(|(a, b)| a != b)
+        })
+        .map(|c| c.reference.as_str())
+        .collect();
+    notes.about("Components have another footprint on the board than in the schematic, and \"Update board\" gives them that of the schematic: ", &others, ".");
+}
+
 /// The id of the footprint of a component.
 pub fn footprint_id(pattern: &str) -> String {
     format!("altium:{}", clean(pattern))
@@ -278,6 +311,7 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
             ..Default::default()
         });
     }
+    name_variants(project, &list, &board.components, notes);
     notes.about("Components that shared a reference on the board were renamed: ", &renamed, ".");
     notes.about("Components have another reference on the board than in the schematic; that of the schematic (in brackets) counts: ", &other_names, ".");
     notes.about("Components on the board that are not in the schematic, so that their pads have no net: ", &strangers, ".");

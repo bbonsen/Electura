@@ -71,6 +71,10 @@ pub struct Text {
     pub text: String,
     pub is_designator: bool,
     pub is_comment: bool,
+    /// A font of the computer instead of Altium's own letters of lines.
+    pub font: bool,
+    /// Width and height of the text as Altium drew it.
+    pub extent: Option<[f64; 2]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -228,6 +232,8 @@ fn text(f: Fields, plain: String, wide: &HashMap<usize, String>) -> Option<Item>
         text,
         is_comment: f.u8(40).unwrap_or(0) != 0,
         is_designator: f.u8(41).unwrap_or(0) != 0,
+        font: f.u8(43) == Some(1),
+        extent: f.mm(123).zip(f.mm(127)).map(|(w, h)| [w, h]),
     });
     Some(Item { what, ..common(f)? })
 }

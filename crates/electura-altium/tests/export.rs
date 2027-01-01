@@ -117,3 +117,27 @@ fn keepouts_keep_their_kind() {
     let got: std::collections::BTreeSet<(i64, (bool, bool, bool))> = back.project.board.unwrap().keepouts.iter().map(|k| (k.outline.iter().map(|p| p[0].round() as i64).min().unwrap(), (k.vias, k.tracks, k.copper))).collect();
     assert_eq!(got.into_iter().map(|g| g.1).collect::<Vec<_>>(), kinds);
 }
+
+/// Two footprints of one name: the parts name the one they have on the board, so that bringing the
+/// board in step with the schematic leaves it as it is.
+#[test]
+fn updating_the_board_keeps_the_variant_of_a_footprint() {
+    let path = format!("{}/../../ui/examples/blinky.electura", env!("CARGO_MANIFEST_DIR"));
+    let mut project: Project = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut other = asym3();
+    other.id = "Other:ASYM-3".into();
+    other.pads[0].x -= 0.5;
+    for (i, part) in project.sheets.iter_mut().flat_map(|s| &mut s.parts).enumerate() {
+        part.props.insert("footprint".into(), if i % 2 == 0 { asym3().id } else { other.id.clone() });
+    }
+    for fp in [asym3(), other] {
+        project.footprints.insert(fp.id.clone(), fp);
+    }
+    electura_core::board::sync(&mut project, &|_| None);
+    let (_, mut back) = there_and_back(&project);
+    let before = back.project.board.clone().unwrap().components;
+    assert_eq!(before.iter().map(|c| c.footprint.as_str()).collect::<std::collections::BTreeSet<_>>().len(), 2);
+    let report = electura_core::board::sync(&mut back.project, &|_| None);
+    assert_eq!((report.added.len(), report.removed.len(), report.changed.len()), (0, 0, 0), "{report:?}");
+    assert_eq!(back.project.board.unwrap().components, before);
+}

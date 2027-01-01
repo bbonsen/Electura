@@ -207,13 +207,32 @@ pub fn drawing(what: &What, at: &dyn Fn(P) -> P, mirrored: bool) -> Option<(Grap
     })
 }
 
+/// Size of the letters of a text here, and how high it is in Altium. Letters here are 0.8 of their
+/// height wide. Those of a font are narrower, and its height is that of a whole line: the text
+/// gets the size at which it is as wide as in Altium.
+fn letters(t: &raw::Text, longest: usize) -> (f64, f64) {
+    if !t.font || longest == 0 {
+        return (t.height, t.height);
+    }
+    let seen = t.extent.filter(|e| e[0] > 0.0 && e[1] > 0.0 && e[0] < 2.0 * t.height * longest as f64 && e[1] < 2.0 * t.height);
+    match seen {
+        Some([w, h]) => ((w / (longest as f64 * 0.8)).clamp(t.height * 0.2, t.height), h),
+        None => (t.height * 0.7, t.height),
+    }
+}
+
 /// A text as a drawing.
 pub fn text(t: &raw::Text, at: &dyn Fn(P) -> P, notes: &mut Notes) -> Vec<Graphic> {
     let (s, c) = t.rot.to_radians().sin_cos();
-    // It starts at the lower left corner; texts here stand on the middle of their height.
-    let up = [-s * t.height / 2.0, -c * t.height / 2.0];
     let lines: Vec<&str> = t.text.lines().filter(|l| !l.trim().is_empty()).collect();
-    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64 * t.height * 0.8;
+    let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let (size, high) = letters(t, longest);
+    if t.font {
+        notes.simpler.add("texts in a font of the computer (letters of lines here, as wide)");
+    }
+    // It starts at the lower left corner; texts here stand on the middle of their height.
+    let up = [-s * high / 2.0, -c * high / 2.0];
+    let width = longest as f64 * size * 0.8;
     let turned = (t.rot.rem_euclid(180.0) - 90.0).abs() < 89.0;
     if turned && !lines.is_empty() {
         notes.simpler.add("turned texts on the board");
@@ -227,7 +246,7 @@ pub fn text(t: &raw::Text, at: &dyn Fn(P) -> P, notes: &mut Notes) -> Vec<Graphi
     lines
         .iter()
         .enumerate()
-        .map(|(i, l)| Graphic::Text { x: r6(place[0]), y: r6(place[1] + i as f64 * t.height * 1.5), text: l.trim_end().to_string(), size: r6(t.height), anchor: anchor.into(), unit: 0 })
+        .map(|(i, l)| Graphic::Text { x: r6(place[0]), y: r6(place[1] + i as f64 * size * 1.5), text: l.trim_end().to_string(), size: r6(size), anchor: anchor.into(), unit: 0 })
         .collect()
 }
 
@@ -391,5 +410,22 @@ pub fn outlines(what: &What) -> Vec<Vec<P>> {
         What::Fill { a, b, rot } => vec![turned_box(*a, *b, *rot)],
         What::Region(r) => vec![r.outline.clone()],
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_in_a_font_is_as_wide_as_in_altium() {
+        let t = |font, extent| raw::Text { height: 4.0, font, extent, ..Default::default() };
+        assert_eq!(letters(&t(false, Some([7.2, 2.1])), 6), (4.0, 4.0));
+        let (size, high) = letters(&t(true, Some([7.2, 2.1])), 6);
+        assert!((size - 1.5).abs() < 1e-9 && high == 2.1);
+        // Nothing of use in the file.
+        for extent in [None, Some([-1.0, 900.0])] {
+            assert!((letters(&t(true, extent), 6).0 - 2.8).abs() < 1e-9);
+        }
     }
 }

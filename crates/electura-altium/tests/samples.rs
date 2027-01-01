@@ -118,6 +118,8 @@ fn sheets_have_the_nets_of_their_board() {
             continue;
         }
         let alone = import_project(&[File { name: &b.0, data: &b.1 }], None).unwrap();
+        let sync = electura_core::board::sync(&mut p.clone(), &|_| None);
+        println!("    \"Update board\" would add {:?}, remove {:?}, change {:?}", sync.added, sync.removed, sync.changed);
         let known = |r: &str| p.sheets.is_empty() || electura_core::netlist::netlist(p).components.iter().any(|c| c.reference == r);
         let mut list: std::collections::BTreeMap<String, bool> = Default::default();
         let mut on_sheet = |r: &str| *list.entry(r.to_string()).or_insert_with(|| known(r));
