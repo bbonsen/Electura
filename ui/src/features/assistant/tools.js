@@ -180,7 +180,8 @@ export class Workbench {
 
   async searchLibrary({ query }) {
     await kicad.load().catch((err) => console.warn('KiCad’s libraries:', err));
-    let hits = library.search(String(query), null, 25);
+    // The library of a company is not for the service of the assistant.
+    let hits = library.search(String(query), null, 25, { approved: false });
     // To connect a part its pins have to be known; for the last ones the number has to do.
     hits = await Promise.all(hits.map((s, i) => (s.outline && i < 10 ? library.fetchSymbol(s.id).then((x) => ({ ...x, _lib: s._lib }), () => s) : s)));
     if (!hits.length) return 'Nothing by these words. Use fewer or more general ones.';

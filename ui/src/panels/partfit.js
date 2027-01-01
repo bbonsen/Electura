@@ -40,7 +40,7 @@ export function chosenFit(part) {
 export const chosenSymbol = (part) => lib.findSymbol(choiceOf(part).symbol) || null;
 
 const matching = {
-  symbol: (words) => lib.search(words, null, 40).filter((s) => !s.power).map((s) => ({ id: s.id, name: s.name, why: s._lib })),
+  symbol: (words) => lib.search(words, null, 40, { approved: false }).filter((s) => !s.power).map((s) => ({ id: s.id, name: s.name, why: s._lib })),
   footprint: (words) => {
     const all = words.toLowerCase().split(/\s+/).filter(Boolean);
     const own = [...lib.allFootprints(), ...catalog()], ids = new Set(own.map((f) => f.id));

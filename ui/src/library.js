@@ -19,6 +19,14 @@ const shelf = new Map();
 /** Record of the footprints that came by themselves; a library has one of its own, with its name behind it. */
 const FOOTPRINT_RECORD = '\u0000footprints';
 
+/**
+ * The approved parts of a company or team, while such a library is in use (features/teamlib): { name,
+ * entries, categories, symbol(id), footprint(id) }. Its entries are like those of KiCad's libraries, with
+ * the part itself in `sym.approved`; `footprint` gives one that the library has drawn itself, or null.
+ */
+let team = null;
+export const setTeam = (library) => { team = library; };
+
 export const LIB_LCSC = 'LCSC';
 export const LIB_MINE = 'My components';
 
@@ -80,39 +88,44 @@ export async function initLibrary() {
 
 /** What the category of a library of KiCad begins with, to tell it from one of the user's with its name. */
 const KICAD = 'kicad:';
+/** The same for the approved parts. */
+const TEAM = 'approved:';
 
-/** [{ id, name, count, user, kicad }]: built-in categories in library order, the user's libraries, KiCad's. */
+/** [{ id, name, count, user, kicad, team }]: the approved parts, built-in categories in library order, the user's libraries, KiCad's. */
 export function categories() {
   const out = new Map();
   for (const e of index) {
     if (!out.has(e.lib)) out.set(e.lib, { id: e.lib, name: e.lib, count: 0, user: userLibs.has(e.lib) });
     out.get(e.lib).count++;
   }
-  return [...out.values(), ...kicad.contents().libraries.map((l) => ({ ...l, id: KICAD + l.name, kicad: true }))];
+  return [...(team?.categories || []).map((c) => ({ ...c, id: TEAM + c.name, team: team.name })), ...out.values(), ...kicad.contents().libraries.map((l) => ({ ...l, id: KICAD + l.name, kicad: true }))];
 }
 
-export const libraryCount = () => index.length + kicad.contents().entries.length;
+export const libraryCount = () => (team?.entries.length || 0) + index.length + kicad.contents().entries.length;
 
 /**
- * Symbols matching every word of the query, best match first; of two that match alike, those of the app
- * and of the user come before KiCad's. Those of KiCad have `outline` set: facts, and no drawing yet.
+ * Symbols matching every word of the query, best match first; of two that match alike, approved parts
+ * come first, then those of the app and of the user, then KiCad's. Approved ones and those of KiCad have
+ * `outline` set: facts, and no drawing yet. `approved: false` leaves the approved parts out.
  */
-export function search(query, category = null, limit = 300) {
+export function search(query, category = null, limit = 300, { approved = true } = {}) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const q = words.join(' ');
   const theirs = category?.startsWith(KICAD) ? category.slice(KICAD.length) : null;
+  const ours = category?.startsWith(TEAM) ? category.slice(TEAM.length) : null;
   // Both lists are in their order already, so what matches alike needs no sorting.
-  const found = Array.from({ length: 8 }, () => []);
+  const found = Array.from({ length: 12 }, () => []);
   const look = (list, lib, later) => {
     for (const e of list) {
       if (lib && e.lib !== lib) continue;
       if (!words.every((w) => e.hay.includes(w))) continue;
       const rank = !q ? 0 : e.name === q ? 0 : e.name.startsWith(q) ? 1 : e.name.includes(words[0]) ? 2 : 3;
-      found[rank * 2 + later].push(e);
+      found[rank * 3 + later].push(e);
     }
   };
-  if (theirs === null) look(q ? ranked : index, category, 0);
-  if (!category || theirs !== null) look(kicad.contents().entries, theirs, 1);
+  if (approved && team && (!category || ours !== null)) look(team.entries, ours, 0);
+  if (theirs === null && ours === null) look(q ? ranked : index, category, 1);
+  if (!category || theirs !== null) look(kicad.contents().entries, theirs, 2);
   return found.flat().slice(0, limit).map((e) => ({ ...e.sym, _lib: e.lib }));
 }
 
@@ -123,8 +136,8 @@ export const ownSymbols = () => index.filter((e) => userLibs.has(e.lib)).map((e)
 export const isKicad = (sym) => !!sym.outline || (!!kicad.symbolNow(sym.id) && !index.some((e) => e.sym.id === sym.id));
 /** A symbol with its drawing that is at hand: of KiCad's only those that were fetched. */
 export const findSymbol = (id) => index.find((e) => e.sym.id === id)?.sym || kicad.symbolNow(id) || undefined;
-/** The same, also when it has to be read first. */
-export async function fetchSymbol(id) { return findSymbol(id) || kicad.symbol(id); }
+/** The same, also when it has to be read first. Of an approved part it is the symbol the library names for it. */
+export async function fetchSymbol(id) { return findSymbol(id) || (id.startsWith(TEAM) && team ? team.symbol(id) : kicad.symbol(id)); }
 
 /** Add or replace symbols in one of the user's libraries. */
 export async function addToLibrary(name, symbols) {
@@ -153,11 +166,11 @@ export async function removeSymbols(name, ids) {
 }
 
 /** A footprint that is at hand. */
-export const findFootprint = (id) => footprints.get(id) || kicad.footprintNow(id) || undefined;
+export const findFootprint = (id) => team?.footprint(id) || footprints.get(id) || kicad.footprintNow(id) || undefined;
 /** One of the user's own: drawn, imported, or come with a part. */
 export const ownFootprint = (id) => footprints.get(id);
 /** The same, also when it has to be read from KiCad's libraries first; null when there is none. */
-export async function fetchFootprint(id) { return footprints.get(id) || kicad.footprint(id); }
+export async function fetchFootprint(id) { return team?.footprint(id) || footprints.get(id) || kicad.footprint(id); }
 /** Footprints that came with imported parts (LCSC, KiCad), one's own and those of imported libraries. */
 export const allFootprints = () => [...footprints.values()];
 /** The library a footprint was imported with, or ''. */
