@@ -3,6 +3,7 @@
 //! Tracks of the board are cut where another track, a via or a pad meets them, and put together where
 //! two of the same kind meet end to end: what lies between two joints then moves as one piece.
 
+use crate::curve::*;
 use crate::figure::*;
 use crate::world::*;
 use electura_core::board::{bottom_layer, placed_pads, rules_for, PlacedPad, Shape};
@@ -28,6 +29,7 @@ struct Run {
     layer: usize,
     half: f64,
     pts: Vec<P>,
+    bows: Vec<Bow>,
     auto: bool,
     locked: bool,
     ends: [At; 2],
@@ -37,6 +39,7 @@ struct Run {
 
 struct Piece {
     pts: Vec<P>,
+    arcs: Vec<shape::Arc>,
     ends: [At; 2],
     sources: Vec<usize>,
     run: usize,
@@ -56,7 +59,7 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
 
     let mut area = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     let outline = shape::outline(board);
-    let points = outline.iter().copied().chain(pads.iter().map(|p| [p.x, p.y])).chain(board.tracks.iter().flat_map(|t| t.pts.iter().copied())).chain(board.vias.iter().map(|v| [v.x, v.y]));
+    let points = outline.iter().copied().chain(pads.iter().map(|p| [p.x, p.y])).chain(board.tracks.iter().flat_map(|t| t.points().into_owned())).chain(board.vias.iter().map(|v| [v.x, v.y]));
     for p in points.filter(|p| p.iter().all(|v| v.is_finite())) {
         area = join(area, [p[0], p[1], p[0], p[1]]);
     }
@@ -117,15 +120,20 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
     w.via_ids = board.vias.iter().map(|v| v.id.clone()).collect();
     let mut runs: Vec<Run> = Vec::with_capacity(board.tracks.len());
     for t in &board.tracks {
-        let mut pts: Vec<P> = Vec::with_capacity(t.pts.len());
-        for &p in &t.pts {
-            if pts.last().is_none_or(|&q| !same(p, q)) {
-                pts.push(p);
+        let (pts, bows) = if t.arcs.is_empty() {
+            let mut pts: Vec<P> = Vec::with_capacity(t.pts.len());
+            for &p in &t.pts {
+                if pts.last().is_none_or(|&q| !same(p, q)) {
+                    pts.push(p);
+                }
             }
-        }
+            (pts, Vec::new())
+        } else {
+            laid(&t.path().into_iter().filter(|p| !same(p.from(), p.to())).collect::<Vec<_>>())
+        };
         let half = t.width.max(0.0) / 2.0;
         let bounds = pts.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| join(b, [p[0], p[1], p[0], p[1]]));
-        runs.push(Run { net: w.net(&t.net, asks), layer: t.layer, half, pts, auto: t.auto, locked: t.locked, ends: [At::Open; 2], cuts: Vec::new(), bounds: grow(bounds, half) });
+        runs.push(Run { net: w.net(&t.net, asks), layer: t.layer, half, pts, bows, auto: t.auto, locked: t.locked, ends: [At::Open; 2], cuts: Vec::new(), bounds: grow(bounds, half) });
     }
     let via_nets: Vec<usize> = board.vias.iter().map(|v| w.net(&v.net, asks)).collect();
     let mut by_net: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
@@ -163,7 +171,8 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
         }
         for &(p, _) in pins.iter().filter(|p| p.1 == r.layer) {
             let (k, q, d) = nearest(&r.pts, p);
-            if d <= CLOSE {
+            // A point on an arc is not exactly on the lines that stand for it.
+            if d <= if r.bows.is_empty() { CLOSE } else { 2.0 * shape::ERROR } {
                 cuts.push((k, q, At::Stays));
             }
         }
@@ -272,7 +281,7 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
     // ---- pieces ----------------------------------------------------------------------------------
     let mut pieces: Vec<Option<Piece>> = Vec::new();
     for (i, r) in runs.iter_mut().enumerate().filter(|(_, r)| !r.locked && r.pts.len() >= 2) {
-        let pts = &r.pts;
+        let (pts, arcs) = (&r.pts, r.bows.iter().map(|b| b.arc).collect::<Vec<_>>());
         r.cuts.sort_by(|a, b| a.0.cmp(&b.0).then(dist(pts[a.0], a.1).total_cmp(&dist(pts[b.0], b.1))).then(rank(b.2).cmp(&rank(a.2))));
         let (mut line, mut from, mut next) = (vec![pts[0]], r.ends[0], 1);
         let last = pts[pts.len() - 1];
@@ -290,11 +299,11 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
             if !same(q, line[line.len() - 1]) {
                 line.push(q);
             }
-            pieces.push(Some(Piece { pts: std::mem::replace(&mut line, vec![q]), ends: [from, at], sources: vec![i], run: i }));
+            pieces.push(Some(Piece { pts: std::mem::replace(&mut line, vec![q]), arcs: arcs.clone(), ends: [from, at], sources: vec![i], run: i }));
             from = at;
         }
         line.extend(&pts[next..]);
-        pieces.push(Some(Piece { pts: line, ends: [from, r.ends[1]], sources: vec![i], run: i }));
+        pieces.push(Some(Piece { pts: line, arcs, ends: [from, r.ends[1]], sources: vec![i], run: i }));
     }
 
     // Put together what meets end to end.
@@ -315,17 +324,21 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
             continue;
         }
         let (Some(mut first), Some(mut second)) = (pieces[a].take(), pieces[b].take()) else { continue };
+        let turned = |arcs: &mut Vec<shape::Arc>| arcs.iter_mut().for_each(|a| *a = shape::Arc { from: a.to, to: a.from, angle: -a.angle, ..*a });
         if ea == 0 {
             first.pts.reverse();
+            turned(&mut first.arcs);
             first.ends.reverse();
             first.sources.reverse();
         }
         if eb == 1 {
             second.pts.reverse();
+            turned(&mut second.arcs);
             second.ends.reverse();
             second.sources.reverse();
         }
         first.pts.extend(&second.pts[1..]);
+        first.arcs.extend(second.arcs);
         for s in second.sources {
             if !first.sources.contains(&s) {
                 first.sources.push(s);
@@ -351,7 +364,7 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
 
     // ---- items -----------------------------------------------------------------------------------
     for r in runs.iter().enumerate().filter(|(_, r)| r.locked && r.pts.len() >= 2) {
-        let line = Line { pts: r.1.pts.clone(), ends: [None; 2], sources: vec![r.0], auto: r.1.auto };
+        let line = Line { pts: r.1.pts.clone(), bows: r.1.bows.clone(), radius: 0.0, ends: [None; 2], sources: vec![r.0], auto: r.1.auto };
         w.add(still(r.1.net, r.1.layer, r.1.layer, r.1.half, What::Line(line)));
     }
     let mut via_items = Vec::with_capacity(board.vias.len());
@@ -378,7 +391,8 @@ pub fn world(project: &Project, netlist: &Netlist, pins: &[(P, usize)]) -> Resul
                 _ => None,
             };
         }
-        let line = Line { pts: piece.pts, ends: dots, sources: piece.sources, auto: r.auto };
+        let (pts, bows) = if piece.arcs.is_empty() { (piece.pts, Vec::new()) } else { laid(&recover(&piece.pts, &piece.arcs)) };
+        let line = Line { pts, radius: usual(&bows), bows, ends: dots, sources: piece.sources, auto: r.auto };
         let id = w.add(Item { net: r.net, first: r.layer, last: r.layer, half: r.half, what: What::Line(line), fixed: false, new: false });
         for (e, dot) in dots.into_iter().enumerate() {
             let Some(d) = dot else { continue };
@@ -518,17 +532,20 @@ pub fn patch(w: &World, mark: usize) -> Patch {
             break;
         }
     }
-    let track = |id: String, item: &Item, pts: Vec<P>, auto: bool| Track { id, net: w.nets[item.net].name.clone(), layer: item.first, width: round(item.half * 2.0), pts: simplify(&pts), auto, ..Default::default() };
+    let track = |id: String, net: usize, layer: usize, half: f64, path: &[shape::Piece], auto: bool| {
+        let (pts, arcs) = shape::kept_of(&merged(path));
+        Track { id, net: w.nets[net].name.clone(), layer, width: round(half * 2.0), pts, arcs, auto, ..Default::default() }
+    };
 
     // Lines of one track that still follow each other are one track again.
-    let mut lines: Vec<(Id, Vec<P>, Vec<usize>)> = ways.keys().filter_map(|&id| w.get(id).line().map(|l| (id, l.pts.clone(), l.sources.clone()))).collect();
+    let mut lines: Vec<(Id, Vec<shape::Piece>, Vec<usize>)> = ways.keys().filter_map(|&id| w.get(id).line().map(|l| (id, l.path(), l.sources.clone()))).filter(|l| !l.1.is_empty()).collect();
     let mut i = 0;
     while i < lines.len() {
         let next = (0..lines.len()).find_map(|j| {
             if i == j || w.get(lines[i].0).half != w.get(lines[j].0).half || !lines[i].2.iter().any(|s| lines[j].2.contains(s)) {
                 return None;
             }
-            let ends = |k: usize| [lines[k].1[0], lines[k].1[lines[k].1.len() - 1]];
+            let ends = |k: usize| [lines[k].1[0].from(), lines[k].1[lines[k].1.len() - 1].to()];
             let (a, b) = (ends(i), ends(j));
             (0..2).flat_map(|e| (0..2).map(move |f| (e, f))).find(|&(e, f)| same(a[e], b[f])).map(|(e, f)| (j, e, f))
         });
@@ -541,12 +558,12 @@ pub fn patch(w: &World, mark: usize) -> Patch {
             i -= 1;
         }
         if e == 0 {
-            lines[i].1.reverse();
+            lines[i].1 = reversed(&lines[i].1);
         }
         if f == 1 {
-            more.reverse();
+            more = reversed(&more);
         }
-        lines[i].1.extend(&more[1..]);
+        lines[i].1.extend(more);
         for s in sources {
             if !lines[i].2.contains(&s) {
                 lines[i].2.push(s);
@@ -554,32 +571,32 @@ pub fn patch(w: &World, mark: usize) -> Patch {
         }
     }
     let mut used: BTreeSet<usize> = BTreeSet::new();
-    for (id, pts, sources) in lines {
+    for (id, path, sources) in lines {
         let item = w.get(id);
-        if length(&pts) <= TOUCH {
+        if path.iter().map(shape::Piece::length).sum::<f64>() <= TOUCH {
             continue;
         }
         let own = sources.iter().copied().find(|s| !used.contains(s));
         used.extend(own);
-        out.tracks.push(track(own.map_or(String::new(), |s| w.track_ids[s].clone()), item, pts, item.line().is_some_and(|l| l.auto)));
+        out.tracks.push(track(own.map_or(String::new(), |s| w.track_ids[s].clone()), item.net, item.first, item.half, &path, item.line().is_some_and(|l| l.auto)));
     }
     out.removed.extend(touched.iter().filter(|s| !used.contains(s)).map(|s| w.track_ids[*s].clone()));
 
     // What was drawn, put together where one stretch follows the other.
-    let mut drawn: Vec<(usize, usize, f64, Vec<P>)> = Vec::new();
+    let mut drawn: Vec<(usize, usize, f64, Vec<shape::Piece>)> = Vec::new();
     for id in fresh {
         let item = w.get(id);
         let Some(l) = item.line() else { continue };
-        let before = drawn.iter_mut().rev().find(|d| (d.0, d.1, d.2) == (item.net, item.first, item.half) && d.3.last().is_some_and(|q| same(*q, l.pts[0])));
+        let before = drawn.iter_mut().rev().find(|d| (d.0, d.1, d.2) == (item.net, item.first, item.half) && d.3.last().is_some_and(|q| same(q.to(), l.pts[0])));
         match before {
-            Some(d) => d.3.extend(&l.pts[1..]),
-            None => drawn.push((item.net, item.first, item.half, l.pts.clone())),
+            Some(d) => d.3.extend(l.path()),
+            None => drawn.push((item.net, item.first, item.half, l.path())),
         }
     }
-    for (net, layer, half, pts) in drawn {
-        let pts = simplify(&pts);
-        if pts.len() >= 2 {
-            out.tracks.push(Track { id: String::new(), net: w.nets[net].name.clone(), layer, width: round(half * 2.0), pts, ..Default::default() });
+    for (net, layer, half, path) in drawn {
+        let new = track(String::new(), net, layer, half, &path, false);
+        if new.pts.len() >= 2 {
+            out.tracks.push(new);
         }
     }
     out

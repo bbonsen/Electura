@@ -1,20 +1,24 @@
 //! Dragging what is there: a stretch of a track, a corner, a via, a place where tracks meet.
 
+use crate::curve::*;
 use crate::figure::*;
 use crate::path::Way;
 use crate::push::{follow, Stuck};
 use crate::session::*;
 use crate::world::*;
 use electura_core::netlist::Netlist;
+use electura_core::shape::{Arc, Piece};
 use electura_core::Project;
 use std::cell::Cell;
 
 /// Where something is held.
 #[derive(Clone, Debug)]
 pub(crate) enum Grip {
-    /// A stretch of a line, by its number: it goes along beside itself.
+    /// A stretch of a line, by its number where all its corners are sharp: it goes along beside itself.
     Side(Id, usize),
     Corner(Id, usize),
+    /// An arc of a line, by its number.
+    Bow(Id, usize),
     Dot(Id),
 }
 
@@ -48,16 +52,19 @@ impl Session {
             let l = s.w.get(id).line().expect("a line was found");
             let close = |q: P| dist(q, p) <= (half * 0.8).max(0.05);
             let last = l.pts.len() - 1;
+            let sharp = sharpen(&l.path(), &|_, _| true);
             if let Some(d) = l.ends[0].filter(|_| close(l.pts[0])).or(l.ends[1].filter(|_| close(l.pts[last]))).filter(|d| !s.w.get(*d).fixed) {
                 Grip::Dot(d)
-            } else if let Some(c) = (1..last).find(|&c| close(l.pts[c])) {
+            } else if let Some(b) = l.bows.iter().position(|b| b.at <= side && side < b.at + b.n) {
+                Grip::Bow(id, b)
+            } else if let Some(c) = (1..sharp.pts.len() - 1).find(|&c| close(sharp.pts[c])) {
                 Grip::Corner(id, c)
             } else {
-                Grip::Side(id, side)
+                Grip::Side(id, nearest(&sharp.pts, p).0)
             }
         };
         let held: Vec<Id> = match &grip {
-            Grip::Side(id, _) | Grip::Corner(id, _) => vec![*id],
+            Grip::Side(id, _) | Grip::Corner(id, _) | Grip::Bow(id, _) => vec![*id],
             Grip::Dot(id) => std::iter::once(*id).chain(s.w.get(*id).dot().into_iter().flat_map(|d| d.lines.iter().map(|l| l.0))).collect(),
         };
         for id in held {
@@ -72,19 +79,9 @@ impl Session {
     pub(crate) fn go_drag(&mut self, to: P, how: &How, grip: Grip) -> Result<Stand, Stuck> {
         let (mark, layer, from) = (self.here().mark, self.here().layer, self.here().at[0]);
         let work = Cell::new(WORK);
-        let stand = |at: P| Stand { mark, at: vec![at], layer, pair: None };
+        let stand = |at: P| Stand::new(mark, vec![at], layer);
         let free = how.mode == Mode::Free;
         self.negotiate(how.mode, &Default::default(), &work, &mut |s: &mut Session, solid: Solid, work: &Cell<usize>| {
-            // The ways to have it `part` of the way to the pointer.
-            let shifted = |part: f64| {
-                let by = [(to[0] - from[0]) * part, (to[1] - from[1]) * part];
-                let line = |id: Id| &s.w.get(id).line().expect("a line is dragged").pts;
-                match grip {
-                    Grip::Dot(_) => Vec::new(),
-                    Grip::Corner(id, c) => corner(line(id), c, by),
-                    Grip::Side(id, k) => side(line(id), k, by),
-                }
-            };
             let id = match grip {
                 Grip::Dot(id) => {
                     let item = s.w.get(id);
@@ -95,52 +92,108 @@ impl Session {
                     let place = if free { p } else { way.place(p, 6.0).ok_or_else(|| Stuck { root: None, by: way.blockers(p, p) })? };
                     return Ok(Laid { heads: vec![id], moved: Some((id, place)), stand: stand(place) });
                 }
-                Grip::Corner(id, _) | Grip::Side(id, _) => id,
+                Grip::Corner(id, _) | Grip::Side(id, _) | Grip::Bow(id, _) => id,
             };
-            let offers = shifted(1.0);
+            let line = s.w.get(id).line().expect("a line is dragged");
+            let sharp = sharpen(&line.path(), &|_, _| true);
             let probe = s.w.probes(id)[0].0;
             let way = Way { w: &s.w, probe, solid, work };
-            let clear = |offers: &[Vec<P>]| offers.iter().find(|o| way.all_free(o)).cloned();
-            let pts = if free {
+            // The ways to have it `part` of the way to the pointer.
+            let shifted = |part: f64| {
+                let by = [(to[0] - from[0]) * part, (to[1] - from[1]) * part];
+                let lines = match grip {
+                    Grip::Dot(_) => Vec::new(),
+                    Grip::Corner(_, c) => corner(&sharp.pts, c, by),
+                    Grip::Side(_, k) => side(&sharp.pts, k, by),
+                    Grip::Bow(_, b) => return vec![bow(line, &sharp, b, by)],
+                };
+                lines.iter().map(|pts| {
+                    // The corners that moved keep their radius.
+                    let wants: Vec<Want> = if pts.len() == sharp.pts.len() {
+                        (1..pts.len() - 1).zip(wanted(&sharp.pts, &sharp.wants, 0.0)).map(|(i, w)| Want { at: pts[i], ..w }).collect()
+                    } else {
+                        sharp.wants.clone()
+                    };
+                    rounded(pts, &wants, &sharp.rest, line.radius, &|a, b| free || way.free(a, b))
+                }).collect::<Vec<_>>()
+            };
+            let offers = shifted(1.0);
+            let clear = |offers: &[Rounded]| offers.iter().find(|o| way.all_free(&o.pts)).cloned();
+            let new = if free {
                 offers.first().cloned().unwrap_or_default()
-            } else if let Some(pts) = clear(&offers) {
-                pts
+            } else if let Some(new) = clear(&offers) {
+                new
             } else {
                 let mut found = Err(Vec::new());
-                for o in &offers {
-                    found = way.around(o);
+                for o in offers.iter().filter(|_| !matches!(grip, Grip::Bow(..))) {
+                    let sharp = sharpen(&path_of(&o.pts, &o.bows), &|a, b| way.free(a, b));
+                    found = way.around(&sharp.pts).map(|pts| {
+                        let pts = whole_corners(pts, &sharp.wants, line.radius, &|a, b| way.free(a, b));
+                        way.rounded(&pts, &sharp.wants, &sharp.rest, line.radius)
+                    });
                     if found.is_ok() {
                         break;
                     }
                 }
                 // Around what is in the way, or up to it: what stays nearest to the pointer.
                 let off = |pts: &[P]| nearest(pts, to).2;
-                if !found.as_ref().is_ok_and(|pts| off(pts) <= 2.0 * probe.half) {
+                if !found.as_ref().is_ok_and(|new| off(&new.pts) <= 2.0 * probe.half) {
                     let (mut near, mut far, mut best) = (0.0, 1.0, None);
                     for _ in 0..10 {
                         let part = (near + far) / 2.0;
                         match clear(&shifted(part)) {
-                            Some(pts) => (near, best) = (part, Some(pts)),
+                            Some(new) => (near, best) = (part, Some(new)),
                             None => far = part,
                         }
                     }
-                    if let Some(pts) = best.filter(|b| !found.as_ref().is_ok_and(|f| off(f) <= off(b))) {
-                        found = Ok(pts);
+                    if let Some(new) = best.filter(|b| !found.as_ref().is_ok_and(|f| off(&f.pts) <= off(&b.pts))) {
+                        found = Ok(new);
                     }
                 }
                 found.map_err(|by| Stuck { root: None, by })?
             };
-            if pts.len() < 2 {
+            if new.pts.len() < 2 {
                 return Err(Stuck::default());
             }
+            let mut stand = stand(to);
+            stand.least = least(&new.limited);
             let mut item = s.w.get(id).clone();
             if let What::Line(l) = &mut item.what {
-                (l.pts, l.auto) = (pts, false);
+                (l.pts, l.bows, l.auto) = (new.pts, new.bows, false);
             }
             s.w.set(id, Some(item));
-            Ok(Laid { heads: vec![id], moved: None, stand: stand(to) })
+            Ok(Laid { heads: vec![id], moved: None, stand })
         })
     }
+}
+
+/// A line with its arc number `b` taken along with the pointer: where it rounds off a corner it gets
+/// another radius, else its ends stay and it gets flatter or rounder.
+fn bow(line: &Line, sharp: &Sharp, b: usize, by: P) -> Rounded {
+    let path = line.path();
+    let arc = line.bows[b].arc;
+    let k = path.iter().position(|p| *p == Piece::Arc(arc)).expect("the arc is in its line");
+    // How close the two sides come to the arc as its tangents.
+    let corner = sharp.wants.iter().position(|w| w.arc == Some(arc)).filter(|_| {
+        let straight = |p: Option<&Piece>| matches!(p, Some(Piece::Line(_)));
+        straight(k.checked_sub(1).and_then(|i| path.get(i))) && straight(path.get(k + 1)) && sharp.pts.len() == path.len() + 1 - line.bows.len()
+    });
+    if let Some(c) = corner {
+        let at = sharp.wants[c].at;
+        let Some(u) = unit(at, arc.centre) else { return Rounded::default() };
+        // From the corner to the arc is this part of the radius.
+        let part = 1.0 / (arc.angle.to_radians().abs() / 2.0).cos() - 1.0;
+        let radius = (arc.radius + dot(by, u) / part).max(0.0);
+        let mut wants = sharp.wants.clone();
+        wants[c] = Want { at, radius: (radius * 1000.0).round() / 1000.0, arc: None };
+        return rounded(&sharp.pts, &wants, &sharp.rest, 0.0, &|_, _| true);
+    }
+    let through = tidy(add(arc.middle(), by, 1.0));
+    let new = Arc::through(arc.from, through, arc.to).map(|a| Piece::new(a.from, a.to, (a.angle.clamp(-330.0, 330.0) * 1e4).round() / 1e4));
+    let mut path = path;
+    path[k] = new.unwrap_or(Piece::Line([arc.from, arc.to]));
+    let (pts, bows) = laid(&path);
+    Rounded { pts, bows, ..Default::default() }
 }
 
 /// Ways to have corner `c` of a line somewhere else.

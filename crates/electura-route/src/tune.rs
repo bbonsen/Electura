@@ -1,14 +1,16 @@
 //! Making a track longer with meanders, until its net is as long as it has to be.
 //!
-//! A meander is a bump beside the track: out, along and back, with its corners cut. All are as high as
+//! A meander is a bump beside the track: out, along and back, with its corners cut or round. All are as high as
 //! each other as far as there is room, and exactly so high that the length comes out.
 
+use crate::curve::*;
 use crate::figure::*;
 use crate::push::Stuck;
 use crate::session::*;
 use crate::world::*;
 use electura_core::board::rules_for;
 use electura_core::netlist::Netlist;
+use electura_core::shape::Piece;
 use electura_core::Project;
 use serde::Deserialize;
 
@@ -44,9 +46,14 @@ struct Place {
 
 /// What cutting both sides of a corner off by 1 mm saves.
 const CUT: f64 = 2.0 - std::f64::consts::SQRT_2;
+/// What a round corner with a radius of 1 mm saves.
+const ROUND: f64 = 2.0 - std::f64::consts::FRAC_PI_2;
 
-/// What a bump of a height adds, its corners cut by `c`.
-fn adds(h: f64, c: f64) -> f64 {
+/// What a bump of a height adds, its corners cut by `c`, or round with that radius.
+fn adds(h: f64, c: f64, round: bool) -> f64 {
+    if round {
+        return 2.0 * h - 4.0 * ROUND * c.min(h / 2.0);
+    }
     if h >= 2.0 * c { 2.0 * h - 4.0 * CUT * c } else { 2.0 * (std::f64::consts::SQRT_2 - 1.0) * h }
 }
 
@@ -73,11 +80,11 @@ impl Session {
         Ok(s)
     }
 
-    pub(crate) fn go_tune(&mut self, to: P, m: Meander) -> Result<Stand, Stuck> {
+    pub(crate) fn go_tune(&mut self, to: P, how: &How, m: Meander) -> Result<Stand, Stuck> {
         let (mark, layer, from) = (self.here().mark, self.here().layer, self.here().at[0]);
-        let stand = |at: P| Stand { mark, at: vec![at], layer, pair: None };
+        let stand = |at: P| Stand::new(mark, vec![at], layer);
         let line = self.w.get(m.line).line().expect("a track is tuned").clone();
-        let pts = line.pts;
+        let (pts, bows) = (line.pts, line.bows);
         let along = |p: P| {
             let (k, q, _) = nearest(&pts, p);
             (k, dist(pts[k], q), q)
@@ -93,19 +100,21 @@ impl Session {
         }
         let half = self.w.get(m.line).half;
         let pitch = 2.0 * half + m.gap;
-        let cut = ((pitch * 0.3 * 1000.0).floor() / 1000.0).min(pitch / 2.0);
+        // Round corners are at most so large that two of them make half a circle.
+        let round = how.round() > 0.0;
+        let cut = if round { (how.round().min(pitch / 2.0) * 1000.0).floor() / 1000.0 } else { ((pitch * 0.3 * 1000.0).floor() / 1000.0).min(pitch / 2.0) };
         let most = m.wish.height.unwrap_or(2.0).max(0.0);
 
         let mut places: Vec<Place> = Vec::new();
         let mut have = 0.0;
-        'line: for k in a.0..=b.0 {
+        'line: for k in (a.0..=b.0).filter(|k| !bows.iter().any(|b| b.at <= *k && *k < b.at + b.n)) {
             let long = dist(pts[k], pts[k + 1]);
             let first = if k == a.0 { a.1 } else { 0.0 };
             let last = if k == b.0 { b.1 } else { long };
             let mut at = first.max(cut);
             let mut up = places.last().map_or(1.0, |p: &Place| -p.up);
             while at + pitch + cut <= last.min(long) + 1e-9 {
-                let room = |up: f64| self.room(m.line, &pts, k, at, up, pitch, cut, most);
+                let room = |up: f64| self.room(m.line, &pts, k, at, up, pitch, cut, round, most);
                 let (mut r, mut side) = (room(up), up);
                 if r < most {
                     let other = room(-up);
@@ -117,7 +126,7 @@ impl Session {
                     at += pitch / 2.0;
                     continue;
                 }
-                have += adds(r, cut);
+                have += adds(r, cut, round);
                 places.push(Place { side: k, at, up: side, room: r });
                 if have >= need {
                     break 'line;
@@ -131,7 +140,7 @@ impl Session {
             return Ok(stand(end));
         }
         // How high they have to be, all of them alike as far as there is room.
-        let sum = |h: f64| places.iter().map(|p| adds(p.room.min(h), cut)).sum::<f64>();
+        let sum = |h: f64| places.iter().map(|p| adds(p.room.min(h), cut, round)).sum::<f64>();
         let mut height = most;
         if have > need {
             let (mut low, mut high) = (0.0, most);
@@ -141,18 +150,39 @@ impl Session {
             }
             height = high;
         }
-        let mut out = vec![pts[0]];
-        for k in 0..pts.len() - 1 {
-            for p in places.iter().filter(|p| p.side == k) {
-                out.extend(bump(&pts, p, height.min(p.room), pitch, cut).into_iter().map(tidy));
+        let mut out: Vec<Piece> = Vec::new();
+        let mut line = vec![pts[0]];
+        let mut k = 0;
+        while k + 1 < pts.len() {
+            if let Some(b) = bows.iter().find(|b| b.at == k) {
+                out.extend(Piece::lines(&std::mem::take(&mut line), false));
+                out.push(Piece::Arc(b.arc));
+                k += b.n;
+                line.push(pts[k]);
+                continue;
             }
-            out.push(pts[k + 1]);
+            for p in places.iter().filter(|p| p.side == k) {
+                for piece in bump(&pts, p, height.min(p.room), pitch, cut, round) {
+                    match piece {
+                        Piece::Arc(_) => {
+                            line.push(piece.from());
+                            out.extend(Piece::lines(&std::mem::take(&mut line), false));
+                            out.push(piece);
+                            line.push(piece.to());
+                        }
+                        Piece::Line(l) => line.extend(l),
+                    }
+                }
+            }
+            k += 1;
+            line.push(pts[k]);
         }
-        let out = simplify(&out);
+        out.extend(Piece::lines(&line, false));
+        let (out, arcs) = laid(&merged(&out.into_iter().filter(|p| !same(p.from(), p.to())).collect::<Vec<_>>()));
         let before = self.w.touching(m.line);
         let mut item = self.w.get(m.line).clone();
         if let What::Line(l) = &mut item.what {
-            (l.pts, l.auto) = (out, false);
+            (l.pts, l.bows, l.auto) = (out, arcs, false);
         }
         self.w.set(m.line, Some(item));
         let mut by = Vec::new();
@@ -167,14 +197,14 @@ impl Session {
 
     /// How high a bump may be at a place.
     #[allow(clippy::too_many_arguments)]
-    fn room(&self, line: Id, pts: &[P], side: usize, at: f64, up: f64, pitch: f64, cut: f64, most: f64) -> f64 {
+    fn room(&self, line: Id, pts: &[P], side: usize, at: f64, up: f64, pitch: f64, cut: f64, round: bool, most: f64) -> f64 {
         let probe = self.w.probes(line)[0].0;
         let own = 2.0 * probe.half + (pitch - 2.0 * probe.half) * 0.5;
         // Out of 12 heights the highest that is free together with all below it.
         let mut best = 0.0;
         for step in 1..=12 {
             let h = most * f64::from(step) / 12.0;
-            let way = bump(pts, &Place { side, at, up, room: h }, h, pitch, cut);
+            let way = laid(&bump(pts, &Place { side, at, up, room: h }, h, pitch, cut, round)).0;
             let free = way.windows(2).all(|s| {
                 let clear = self.w.free(&probe, s[0], s[1], &|_| true) && !self.w.joins(line, s[0], s[1]);
                 clear && pts.windows(2).enumerate().all(|(i, o)| i == side || segment_distance(s[0], s[1], o[0], o[1]) >= own)
@@ -188,16 +218,33 @@ impl Session {
     }
 }
 
-/// The corners of a bump that begins `at` along a stretch.
-fn bump(pts: &[P], p: &Place, h: f64, pitch: f64, cut: f64) -> Vec<P> {
+/// A bump that begins `at` along a stretch.
+fn bump(pts: &[P], p: &Place, h: f64, pitch: f64, cut: f64, round: bool) -> Vec<Piece> {
     let u = unit(pts[p.side], pts[p.side + 1]).unwrap_or([1.0, 0.0]);
     let n = [-u[1] * p.up, u[0] * p.up];
-    let place = |x: f64, y: f64| add(add(pts[p.side], u, p.at + x), n, y);
+    let place = |x: f64, y: f64| tidy(add(add(pts[p.side], u, p.at + x), n, y));
+    if round {
+        let c = cut.min(h / 2.0);
+        let corners = [
+            [place(-c, 0.0), place(0.0, c)],
+            [place(0.0, h - c), place(c, h)],
+            [place(pitch - c, h), place(pitch, h - c)],
+            [place(pitch, c), place(pitch + c, 0.0)],
+        ];
+        let mut out: Vec<Piece> = Vec::new();
+        for ([from, to], turn) in corners.into_iter().zip([1.0, -1.0, -1.0, 1.0]) {
+            if let Some(last) = out.last().map(Piece::to).filter(|l| !same(*l, from)) {
+                out.push(Piece::Line([last, from]));
+            }
+            out.push(Piece::new(from, to, 90.0 * turn * p.up));
+        }
+        return out;
+    }
     if h < 2.0 * cut {
         let c = h / 2.0;
-        return vec![place(-c, 0.0), place(c, h), place(pitch - c, h), place(pitch + c, 0.0)];
+        return Piece::lines(&[place(-c, 0.0), place(c, h), place(pitch - c, h), place(pitch + c, 0.0)], false);
     }
-    vec![
+    let corners = [
         place(-cut, 0.0),
         place(0.0, cut),
         place(0.0, h - cut),
@@ -206,7 +253,8 @@ fn bump(pts: &[P], p: &Place, h: f64, pitch: f64, cut: f64) -> Vec<P> {
         place(pitch, h - cut),
         place(pitch, cut),
         place(pitch + cut, 0.0),
-    ]
+    ];
+    Piece::lines(&corners, false)
 }
 
 #[cfg(test)]
@@ -216,11 +264,16 @@ mod tests {
     #[test]
     fn a_bump_adds_what_is_counted_for_it() {
         let pts = [[0.0, 0.0], [10.0, 0.0]];
-        for h in [0.01, 0.2, 0.36, 0.5, 1.7] {
-            let mut way = vec![pts[0]];
-            way.extend(bump(&pts, &Place { side: 0, at: 3.0, up: 1.0, room: 9.0 }, h, 0.6, 0.18));
-            way.push(pts[1]);
-            assert!((length(&way) - 10.0 - adds(h, 0.18)).abs() < 1e-9, "{h}");
+        for (h, round) in [0.01, 0.2, 0.36, 0.5, 1.7].into_iter().flat_map(|h| [(h, false), (h, true)]) {
+            for up in [1.0, -1.0] {
+                let way = bump(&pts, &Place { side: 0, at: 3.0, up, room: 9.0 }, h, 0.6, 0.18, round);
+                let (from, to) = (way[0].from(), way[way.len() - 1].to());
+                let long = way.iter().map(Piece::length).sum::<f64>() - dist(from, to);
+                assert!((long - adds(h, 0.18, round)).abs() < 1e-5, "{h} {round}");
+                assert!(way.windows(2).all(|w| w[0].to() == w[1].from()));
+                // Round corners bulge into the bump, not out of it.
+                assert!(laid(&way).0.iter().all(|p| p[1] * up > -1e-5 && p[1] * up < h + 1e-5 && p[0] > 2.8 && p[0] < 3.8), "{way:?}");
+            }
         }
     }
 }

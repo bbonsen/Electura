@@ -9,17 +9,21 @@
 //! is shown was checked as a whole before: outlines and ways are only offers.
 
 mod build;
+mod curve;
 mod drag;
 mod figure;
 mod pair;
 mod path;
 mod push;
+mod round;
 mod session;
 mod tune;
 mod world;
 
 pub use build::Patch;
+pub use curve::Limited;
 pub use figure::{Posture, P};
+pub use round::{round, Round};
 pub use session::{Begin, Blocked, How, Mode, Session, Step};
 pub use tune::Wish;
 pub use world::Named;

@@ -19,6 +19,8 @@ const MICRON: f64 = 1e-3;
 pub enum Figure {
     Line(P, P),
     Area(Arc<[P]>),
+    /// Lines one after the other: a part of an arc.
+    Bow(Arc<[P]>),
 }
 
 impl Figure {
@@ -34,7 +36,7 @@ impl Figure {
     pub fn points(&self) -> impl Iterator<Item = P> + '_ {
         let (line, area) = match self {
             Figure::Line(a, b) => (Some([*a, *b]), None),
-            Figure::Area(pts) => (None, Some(pts)),
+            Figure::Area(pts) | Figure::Bow(pts) => (None, Some(pts)),
         };
         line.into_iter().flatten().chain(area.into_iter().flat_map(|a| a.iter().copied()))
     }
@@ -43,6 +45,7 @@ impl Figure {
     pub fn distance(&self, a: P, b: P) -> f64 {
         match self {
             Figure::Line(c, d) => segment_distance(a, b, *c, *d),
+            Figure::Bow(pts) => pts.windows(2).map(|s| segment_distance(a, b, s[0], s[1])).fold(f64::INFINITY, f64::min),
             Figure::Area(pts) => {
                 if point_in_polygon(a, pts) {
                     return 0.0;
@@ -218,7 +221,8 @@ pub fn around(figure: &Figure, reach: f64) -> Vec<P> {
     let sides: Vec<(P, P)> = match figure {
         Figure::Line(a, b) if same(*a, *b) => Vec::new(),
         Figure::Line(a, b) => vec![(*a, *b), (*b, *a)],
-        Figure::Area(pts) => (0..pts.len()).map(|i| (pts[i], pts[(i + 1) % pts.len()])).collect(),
+        // The line between its ends closes a part of an arc.
+        Figure::Area(pts) | Figure::Bow(pts) => (0..pts.len()).map(|i| (pts[i], pts[(i + 1) % pts.len()])).collect(),
     };
     for (a, b) in sides {
         let Some(u) = unit(a, b) else { continue };

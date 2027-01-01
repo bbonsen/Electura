@@ -3,7 +3,9 @@
 //! What moves is kept as [`Line`]s (track from one joint to the next) and [`Dot`]s (vias, and joints
 //! of tracks). Every change is written down, so that a step of the pointer can be taken back at once.
 
+use crate::curve::*;
 use crate::figure::*;
+use electura_core::shape::Piece;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -21,12 +23,31 @@ pub struct Net {
 /// A track between two joints.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
+    /// Its middle; an arc is there as the points the design rule check measures to.
     pub pts: Vec<P>,
+    pub bows: Vec<Bow>,
+    /// The radius that new corners get.
+    pub radius: f64,
     /// The dot at each end, which takes the end along when it moves. None: the end stays.
     pub ends: [Option<Id>; 2],
     /// The tracks of the board it is made of, by their place in the list.
     pub sources: Vec<usize>,
     pub auto: bool,
+}
+
+impl Line {
+    pub fn path(&self) -> Vec<Piece> {
+        path_of(&self.pts, &self.bows)
+    }
+
+    pub fn length(&self) -> f64 {
+        long(&self.pts, &self.bows)
+    }
+
+    /// Whether its corners are to be looked after.
+    pub fn round(&self) -> bool {
+        !self.bows.is_empty() || self.radius > 0.0
+    }
 }
 
 /// A via, or a joint of tracks when it has no drill.
@@ -87,7 +108,21 @@ impl Item {
     fn figures(&self) -> Vec<Figure> {
         match &self.what {
             What::Pad(_, f) | What::Hole(_, f, _) | What::Edge(f) | What::Cutout(f) | What::Keepout { figure: f, .. } => vec![f.clone()],
-            What::Line(l) => l.pts.windows(2).map(|s| Figure::Line(s[0], s[1])).collect(),
+            What::Line(l) => {
+                let mut out = Vec::with_capacity(l.pts.len());
+                let mut i = 0;
+                let lines = |out: &mut Vec<Figure>, from: usize, to: usize| out.extend(l.pts[from..=to].windows(2).map(|s| Figure::Line(s[0], s[1])));
+                for b in &l.bows {
+                    lines(&mut out, i, b.at);
+                    // An arc in a few parts, not in all its short lines: those would be many to look at,
+                    // and to find ways around.
+                    let count = (b.arc.angle.abs() / 50.0).ceil().clamp(1.0, b.n as f64) as usize;
+                    out.extend((0..count).map(|k| Figure::Bow(l.pts[b.at + b.n * k / count..=b.at + b.n * (k + 1) / count].into())));
+                    i = b.at + b.n;
+                }
+                lines(&mut out, i, l.pts.len() - 1);
+                out
+            }
             // The copper of a joint is that of its tracks.
             What::Dot(d) if d.drill <= 0.0 => Vec::new(),
             What::Dot(d) => vec![Figure::Line(d.p, d.p)],
@@ -325,10 +360,10 @@ impl World {
         std::mem::replace(&mut self.items[id], item)
     }
 
-    pub fn reshape(&mut self, id: Id, pts: Vec<P>) {
+    pub fn reshape(&mut self, id: Id, pts: Vec<P>, bows: Vec<Bow>) {
         let mut item = self.get(id).clone();
         if let What::Line(l) = &mut item.what {
-            l.pts = pts;
+            (l.pts, l.bows) = (pts, bows);
         }
         self.set(id, Some(item));
     }
@@ -509,6 +544,7 @@ impl World {
                 }
                 let d = match &f {
                     Figure::Line(a, b) => e.figure.distance(*a, *b),
+                    Figure::Bow(pts) => pts.windows(2).map(|s| e.figure.distance(s[0], s[1])).fold(f64::INFINITY, f64::min),
                     Figure::Area(_) => return,
                 };
                 if d <= item.half + other.half + TOUCH {
