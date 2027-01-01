@@ -13,6 +13,7 @@ pub const VERBS: &[Verb] = &[Verb {
     name: "fab",
     usage: &[
         ("<project> [house[/service]] [--config name | --all] [-o directory] [--anyway]", "Check the board and write its fabrication files; with errors only with --anyway"),
+        ("<project> --ipc2581 [house[/service]] [--config name | --all] [-o directory] [--anyway]", "The same as one IPC-2581 file with board, nets, parts list and placement"),
         ("--list", "The board houses it knows, with their services"),
     ],
     run,
@@ -51,7 +52,7 @@ fn run(args: &Args) -> Outcome {
     }
     let project = args.project()?;
     let config = args.config.as_ref().or(args.positional.get(2)).map(|c| config_id(&project, c)).transpose()?;
-    let request = json!({ "project": project, "preset": args.positional.get(1), "config": config, "all": args.has("--all"), "date": now() });
+    let request = json!({ "project": project, "preset": args.positional.get(1), "config": config, "all": args.has("--all"), "date": now(), "format": if args.has("--ipc2581") { "ipc2581" } else { "gerber" } });
     let reply = call("fab.export", &request)?;
     let sets = reply["sets"].as_array().cloned().unwrap_or_default();
     let mut failed = false;

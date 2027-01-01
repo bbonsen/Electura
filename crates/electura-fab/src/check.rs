@@ -305,10 +305,6 @@ pub fn check(project: &Project, netlist: &Netlist, plot: &Plot, pours: &[PouredZ
     limits(project, netlist, preset, service, &mut out);
     parts(project, netlist, preset, &mut out);
 
-    let left_out: Vec<String> = netlist.components.iter().filter(|c| c.dnp).map(|c| c.reference.clone()).collect();
-    if !left_out.is_empty() {
-        out.notes.push(format!("Not fitted, and so not in the parts list and the placement file: {}.", list(&left_out, 12)));
-    }
     if !plot.unnamed.is_empty() {
         out.notes.push(format!("No room on the silkscreen for the {} of {}.", if plot.unnamed.len() == 1 { "name" } else { "names" }, list(&plot.unnamed, 12)));
     }

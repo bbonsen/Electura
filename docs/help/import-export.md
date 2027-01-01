@@ -83,5 +83,5 @@ Print the PDF from any PDF reader at its actual size.
 ## Lists and 3D
 
 * [Parts lists](parts.md#parts-lists): CSV for a spreadsheet or for JLCPCB
-* [Fabrication files](fabrication.md): Gerber, drill files and placement
+* [Fabrication files](fabrication.md): Gerber, drill files and placement, or IPC-2581
 * [STEP](view3d.md#for-an-enclosure): the board as solids, for an enclosure

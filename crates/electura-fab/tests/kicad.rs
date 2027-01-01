@@ -438,6 +438,30 @@ fn a_real_pour_comes_out_as_it_went_in() {
     }
 }
 
+/// The same holes and slots in both, to a micrometre, which is what KiCad writes.
+fn same_holes(ours: &Image, theirs: &Image, shift: [f64; 2], what: &str) {
+    // Two ends and a diameter, a round hole with both ends in one place.
+    let ends = |i: &Image, shift: [f64; 2]| -> Vec<[f64; 5]> {
+        let mut all: Vec<[f64; 5]> = i.items.iter().map(|item| match moved(&item.form, shift) {
+            Form::Dot { x, y, r } => [x, y, x, y, r * 2.0],
+            Form::Line { a, b, r } => [a[0], a[1], b[0], b[1], r * 2.0],
+            Form::Area { .. } => panic!("an area among the holes"),
+        }).collect();
+        all.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        all
+    };
+    let same = |a: &[f64; 5], b: &[f64; 5]| {
+        let near = |n: [usize; 5]| (0..5).all(|i| (a[i] - b[n[i]]).abs() < 0.0015);
+        near([0, 1, 2, 3, 4]) || near([2, 3, 0, 1, 4])
+    };
+    assert_eq!(ours.items.len(), theirs.items.len(), "{what}");
+    let mut rest = ends(theirs, shift);
+    for hole in ends(ours, [0.0, 0.0]) {
+        let at = rest.iter().position(|t| same(&hole, t)).unwrap_or_else(|| panic!("{what}: {hole:?} is not in KiCad's file; left there: {rest:?}"));
+        rest.swap_remove(at);
+    }
+}
+
 #[test]
 #[ignore]
 fn holes_and_slots_are_the_same_as_in_kicads_drill_files() {
@@ -446,21 +470,6 @@ fn holes_and_slots_are_the_same_as_in_kicads_drill_files() {
         let out = files.dir.join("drill");
         std::fs::create_dir_all(&out).unwrap();
         kicad(&["pcb", "export", "drill", "--excellon-separate-th", "-o", &format!("{}/", out.display()), files.board.to_str().unwrap()]);
-        // Two ends and a diameter, a round hole with both ends in one place.
-        let ends = |i: &Image, shift: [f64; 2]| -> Vec<[f64; 5]> {
-            let mut all: Vec<[f64; 5]> = i.items.iter().map(|item| match moved(&item.form, shift) {
-                Form::Dot { x, y, r } => [x, y, x, y, r * 2.0],
-                Form::Line { a, b, r } => [a[0], a[1], b[0], b[1], r * 2.0],
-                Form::Area { .. } => panic!("an area in a drill file"),
-            }).collect();
-            all.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            all
-        };
-        // KiCad writes micrometres.
-        let same = |a: &[f64; 5], b: &[f64; 5]| {
-            let near = |n: [usize; 5]| (0..5).all(|i| (a[i] - b[n[i]]).abs() < 0.0015);
-            near([0, 1, 2, 3, 4]) || near([2, 3, 0, 1, 4])
-        };
         let theirs: BTreeMap<Vec<String>, Image> =
             std::fs::read_dir(&out).unwrap().flatten().map(|f| read_file(&f.path())).filter(|i| !i.items.is_empty()).map(|i| (i.attributes["FileFunction"][..3].to_vec(), i)).collect();
         let ours = drill::files(&files.plot.holes);
@@ -470,12 +479,7 @@ fn holes_and_slots_are_the_same_as_in_kicads_drill_files() {
             let theirs = &theirs[&function];
             for format in [DrillFormat::Excellon, DrillFormat::Xnc] {
                 let ours = read(&drill::write(&file, &header(&files.plot, files.layers), format)).unwrap();
-                assert_eq!(ours.items.len(), theirs.items.len(), "{}", board.name);
-                let mut rest = ends(theirs, files.shift);
-                for hole in ends(&ours, [0.0, 0.0]) {
-                    let at = rest.iter().position(|t| same(&hole, t)).unwrap_or_else(|| panic!("{}, {function:?}: {hole:?} is not in KiCad's file; left there: {rest:?}", board.name));
-                    rest.swap_remove(at);
-                }
+                same_holes(&ours, theirs, files.shift, &format!("{}, {function:?}", board.name));
             }
             println!("{}: {} {} holes and slots agree", board.name, theirs.items.len(), function.join(","));
         }
@@ -556,4 +560,124 @@ fn the_test_net_list_agrees_with_kicads() {
         println!("{}: {total} records on {} nets agree", board.name, same.len());
         assert!(total > 20);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// IPC-2581
+
+/// The boards above, one with an outline of arcs, cut-outs and a zone, and every configuration of
+/// the example that has several.
+fn boards_for_ipc2581() -> Vec<Board> {
+    use electura_core::shape::{Drawn, Edit};
+    let mut all = boards();
+    let mut project = routed_example();
+    let board = project.board.as_mut().unwrap();
+    let mut outline = Drawn { pts: board.outline.clone(), ..Default::default() };
+    outline.edit(&Edit::Fillet { corners: Some(vec![0, 1]), radius: Some(3.0), to: None, step: None }).unwrap();
+    outline.edit(&Edit::Chamfer { corners: Some(vec![2]), length: Some(2.0), to: None, step: None }).unwrap();
+    outline.edit(&Edit::Arc { side: 3, angle: Some(-40.0), radius: None, to: None, step: None }).unwrap();
+    board.set_outline(outline);
+    board.add_cutout(Drawn::circle([46.0, 36.0], 4.0));
+    board.add_cutout(Drawn::slot([30.0, 38.5], [38.0, 38.5], 1.5));
+    all.push(Board { name: "arcs, cut-outs and a zone", pours: pour(&project), project });
+    let several: Project = serde_json::from_str(include_str!("../../../ui/examples/configurations.electura")).unwrap();
+    for (c, name) in several.configurations.iter().zip(["configuration 1", "configuration 2", "configuration 3"]) {
+        let project = electura_core::config::resolve(&several, &c.id).unwrap();
+        all.push(Board { name, pours: pour(&project), project });
+    }
+    assert_eq!(all.len(), 7);
+    all
+}
+
+#[test]
+#[ignore]
+fn ipc2581_is_the_same_as_kicads() {
+    let boards = boards_for_ipc2581();
+    let unfitted: usize = std::thread::scope(|s| {
+        let all: Vec<_> = boards.iter().enumerate().map(|(n, board)| s.spawn(move || compare_ipc2581(board, &format!("ipc2581-{n}")))).collect();
+        all.into_iter().map(|t| t.join().unwrap()).sum()
+    });
+    assert!(unfitted > 2, "parts that are not fitted are among those compared");
+}
+
+/// Copper, mask, paste, holes, outline, components and nets of one board. Returns how many parts are
+/// not fitted.
+fn compare_ipc2581(board: &Board, dir: &str) -> usize {
+    use electura_fab::ipc2581::{self, read::Reading};
+    let files = export(board, dir);
+    let out = files.dir.join("board.xml");
+    kicad(&["pcb", "export", "ipc2581", "--version", "C", "-o", out.to_str().unwrap(), files.board.to_str().unwrap()]);
+    let ours = ipc2581::write(&board.project, &netlist(&board.project), &files.plot, &header(&files.plot, files.layers)).unwrap();
+    std::fs::write(files.dir.join("ours.xml"), &ours).unwrap();
+    let (ours, theirs) = (ipc2581::read::read(&ours).unwrap(), ipc2581::read::read(&std::fs::read_to_string(&out).unwrap()).unwrap());
+    for (name, image) in ours.layers.iter().chain(&theirs.layers) {
+        assert!(image.notes.is_empty(), "{}, {name}: {:?}", board.name, image.notes);
+    }
+    let by_function = |r: &Reading| -> BTreeMap<String, Image> { r.layers.iter().map(|(_, i)| (i.attributes["FileFunction"].join(","), i.clone())).collect() };
+    let (a, b) = (by_function(&ours), by_function(&theirs));
+    // The other layers of KiCad's file have no counterpart here, and both print names in their own font.
+    let compared = |f: &String| ["Copper", "Soldermask", "Paste", "Profile", "Plated", "NonPlated"].contains(&f.split(',').next().unwrap());
+    let keys = |m: &BTreeMap<String, Image>| m.keys().filter(|f| compared(f)).cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&a), keys(&b), "{}", board.name);
+    for function in keys(&a) {
+        let (mut ours, mut theirs) = (a[&function].clone(), b[&function].clone());
+        if function.contains("Plated") {
+            same_holes(&ours, &theirs, files.shift, &format!("{}, {function}", board.name));
+            println!("{:26} {function:18} {} holes and slots agree", board.name, ours.items.len());
+            continue;
+        }
+        if function.starts_with("Profile") {
+            for item in ours.items.iter_mut().chain(&mut theirs.items) {
+                if let Form::Line { r, .. } = &mut item.form {
+                    *r = 0.02;
+                }
+            }
+        }
+        let d = difference(&ours, &theirs, files.shift);
+        println!("{:26} {function:18} {:.3} mm², KiCad {:.3} mm²; cells apart: {} + {}", board.name, d.ours, d.theirs, d.extra, d.missing);
+        assert!(d.ours > 1.0, "{function}: there is something to compare");
+        // Round a rectangular pad KiCad's IPC-2581 opens the mask with sharp corners, its Gerber files and
+        // ours with round ones: a hair less, and nothing more.
+        let corners = if function.starts_with("Soldermask") { 100 } else { 0 };
+        assert!(d.extra == 0 && d.missing <= corners, "{}, {function}: {} + {} differ near {:?}", board.name, d.extra, d.missing, d.at);
+        let away = difference(&ours, &theirs, [files.shift[0] + 0.03, files.shift[1]]);
+        assert!(away.extra > 20, "{function}: a layer out of place shows");
+    }
+
+    // Every layer is what the Gerber file of the same board has, which is compared with KiCad's above.
+    for layer in files.plot.layers.iter().filter(|l| !l.objects.is_empty() && l.kind != LayerKind::Outline) {
+        let gerber = read(&gerber::write(layer, &header(&files.plot, files.layers))).unwrap();
+        let d = difference(&a[&gerber.attributes["FileFunction"].join(",")], &gerber, [0.0, 0.0]);
+        assert_eq!((d.extra, d.missing), (0, 0), "{}, {:?}: not as in Gerber near {:?}", board.name, layer.kind, d.at);
+    }
+
+    // Components by reference; those of ours are all in KiCad's, which has the holes of the board too.
+    let near = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0] - files.shift[0]).abs() < 2e-3 && (p[1] - q[1] - files.shift[1]).abs() < 2e-3;
+    let free = board.project.board.as_ref().unwrap().components.iter().filter(|c| c.free).count();
+    assert!(ours.parts.len() > 5);
+    assert_eq!(ours.parts.len() + free, theirs.parts.len(), "{}", board.name);
+    for part in &ours.parts {
+        let other = theirs.parts.iter().find(|p| p.reference == part.reference).unwrap_or_else(|| panic!("{}: KiCad has no {}", board.name, part.reference));
+        let turn = (part.rotation - other.rotation).rem_euclid(360.0);
+        assert!(near(part.origin, other.origin) && turn.min(360.0 - turn) < 1e-3, "{}: {part:?} and {other:?}", board.name);
+        assert_eq!((part.bottom, part.fitted, &part.value), (other.bottom, other.fitted, &other.value), "{}: {}", board.name, part.reference);
+        // KiCad lists holes without copper and windows in the paste as pins too, as NPTH5 and PAD3.
+        assert_eq!(part.pins.len(), other.pins.iter().filter(|p| !p.0.is_empty() && !p.0.starts_with("NPTH") && !p.0.starts_with("PAD")).count(), "{}: {}", board.name, part.reference);
+        for (number, at) in &part.pins {
+            assert!(other.pins.iter().any(|(n, q)| n == number && near(*at, *q)), "{}: pin {number} of {} is elsewhere", board.name, part.reference);
+        }
+    }
+
+    // Nets may be called differently; the same pins are together.
+    let groups = |r: &Reading| -> std::collections::BTreeSet<Vec<(String, String)>> {
+        r.nets.iter().filter(|(name, pins)| !name.is_empty() && pins.len() > 1).map(|(_, pins)| {
+            let mut pins: Vec<_> = pins.iter().filter(|p| ours.parts.iter().any(|q| q.reference == p.0)).cloned().collect();
+            pins.sort();
+            pins
+        }).collect()
+    };
+    assert_eq!(groups(&ours), groups(&theirs), "{}", board.name);
+    let unfitted = ours.parts.iter().filter(|p| !p.fitted).count();
+    println!("{:26} {} components, {unfitted} of them not fitted, and {} nets agree", board.name, ours.parts.len(), groups(&ours).len());
+    unfitted
 }

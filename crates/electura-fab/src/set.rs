@@ -2,14 +2,14 @@
 
 use electura_core::board::{bottom_layer, placed_pads};
 use electura_core::bom;
-use electura_core::netlist::netlist;
+use electura_core::netlist::{netlist, Netlist};
 use electura_core::{pour, BoardSide, Project};
 use serde_json::json;
 
 use crate::check::{self, Report};
 use crate::plot::{self, LayerKind, Side};
-use crate::preset::{Preset, Service};
-use crate::{drill, gerber, netlist as ipc, place, zip};
+use crate::preset::{Preset, Service, UnplatedSlots};
+use crate::{drill, gerber, ipc2581, netlist as ipc, place, zip};
 
 /// One file to hand in at the board house.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +109,7 @@ pub fn write(project: &Project, preset: &Preset, service: &Service, name: &str, 
     }
 
     let mut report = check::check(project, &list, &plot, &pours, preset, service);
+    report.notes.splice(0..0, not_fitted(&list).map(|refs| format!("Not fitted, and so not in the parts list and the placement file: {refs}.")));
     let mut uploads = vec![Upload { kind: "board", name: format!("{name}-{}.zip", preset.id), about: preset.upload.board.clone(), data: zip::write(&files, date) }];
 
     let mut rows = bom::bom(&list);
@@ -144,6 +145,32 @@ pub fn write(project: &Project, preset: &Preset, service: &Service, name: &str, 
         uploads.push(Upload { kind: "placement", name: format!("{name}-placement{suffix}.csv"), about: preset.upload.placement.clone(), data });
     }
     Ok(Set { name, uploads, report })
+}
+
+/// Write the project's board with its parts as one IPC-2581 file, in place of the files of [`write`].
+pub fn write_ipc2581(project: &Project, preset: &Preset, service: &Service, name: &str, date: Option<&str>) -> Result<Set, String> {
+    let board = project.board.as_ref().ok_or("The project has no board yet.")?;
+    let name = file_name(name);
+    let list = netlist(project);
+    let pours = pour::pour(project);
+    // Every slot is a hole here: the file says of each whether it is plated.
+    let preset = Preset { unplated_slots: UnplatedSlots::Drill, ..preset.clone() };
+    let plot = plot::plot(project, &list, &pours, &preset)?;
+    let header = gerber::Header { project: name.clone(), date: date.map(String::from), origin: plot.origin, layers: bottom_layer(board) + 1, attributes: preset.attributes };
+    let data = ipc2581::write(project, &list, &plot, &header)?.into_bytes();
+    let mut report = check::check(project, &list, &plot, &pours, &preset, service);
+    let homeless = ipc2581::without_place(project, &list);
+    let homeless = (!homeless.is_empty()).then(|| format!("Not in the file, as the board has no place for {}: {}.", if homeless.len() == 1 { "it" } else { "them" }, check::list(&homeless, 12)));
+    report.notes.splice(0..0, not_fitted(&list).map(|refs| format!("In the file, and marked there as not fitted: {refs}.")).into_iter().chain(homeless));
+    let about = "Board, parts list and placement in one file (IPC-2581, revision C). Ask first whether the board house takes it";
+    let uploads = vec![Upload { kind: "board", name: format!("{name}-ipc2581.xml"), about: about.into(), data }];
+    Ok(Set { name, uploads, report })
+}
+
+/// The parts that are not fitted, by reference.
+fn not_fitted(list: &Netlist) -> Option<String> {
+    let refs: Vec<String> = list.components.iter().filter(|c| c.dnp).map(|c| c.reference.clone()).collect();
+    (!refs.is_empty()).then(|| check::list(&refs, 12))
 }
 
 /// Give the board the rules of a service: what is smaller than the house makes becomes as large as

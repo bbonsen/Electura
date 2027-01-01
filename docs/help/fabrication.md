@@ -21,10 +21,28 @@ sets the names of the files, the columns of the lists, and the limits for the ch
 **Where these facts come from** says what each limit is based on. Board houses change their limits, so look at
 their site when you are close to one.
 
+## Format
+
+* **Gerber and drill files**: what every board house takes, with the parts list and the placement file beside it.
+* **IPC-2581, one file**: the same board in one file (`.xml`), with the layer stack, the nets, the parts list and the
+  places of the parts inside. Some houses and assemblers take it. **Ask yours first.**
+
+The check is the same for both. In an IPC-2581 file you also see:
+
+* **Parts**: every part as the file has it, with its place. A part that the
+  [configuration](configurations.md) leaves out is there as **not fitted**. It keeps its pads, and it does not count
+  in the quantity to buy.
+* In the picture, **Not fitted** shows these parts with a cross.
+* A part that has no place on the board yet is not in the file. The check names it.
+
+The file is revision C of IPC-2581. Electura does not know the material of your board, or how the thickness divides
+between more than two layers of copper. The file says so; agree on it with the board house.
+
 ## Look before you save
 
 The picture is read back from the files, so it shows what the board house will see. Choose the layers at the
-right, and **From above** or **From below**. **Parts list** and **Placement** show the other two files.
+right, and **From above** or **From below**. **Parts list** and **Placement** show the other two files,
+and **Parts** what is in an IPC-2581 file.
 
 **Not confirmed: look at this yourself** lists what nobody has been able to check for you.
 
@@ -33,7 +51,8 @@ With several [configurations](configurations.md) there is one set of files for e
 ## Save
 
 **Save** next to a file saves that one. The line under it says where it goes on the site of the board house. **Save
-everything in one archive** saves them together; take them out of that archive before you upload them.
+everything in one archive** saves them together; take them out of that archive before you upload them. With
+IPC-2581 there is one file, and **Save the file** saves it.
 
 ## What the check finds
 

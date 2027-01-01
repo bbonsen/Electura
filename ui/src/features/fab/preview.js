@@ -27,6 +27,11 @@ export function layersOf(files, count) {
     else if (kind === 'Profile') Object.assign(layer, { order: 5, tint: '--pcb-edge', title: 'Board outline', always: true });
     else if (kind === 'Plated') Object.assign(layer, { order: 1, hole: true, title: Number(a) === 1 && Number(b) === count ? 'Plated holes' : `Plated holes, layers ${a} to ${b}`, always: true });
     else if (kind === 'NonPlated') Object.assign(layer, { order: 2, hole: true, bare: true, title: 'Unplated holes', always: true });
+    // The parts of an IPC-2581 file: their places, and with a cross those that are not fitted.
+    else if (kind === 'Parts') Object.assign(layer, { order: at ? 94 : 8, tint: '--pcb-fab', title: `Parts, ${where}` });
+    else if (kind === 'NotFitted') Object.assign(layer, { order: at ? 93 : 7, tint: '--pcb-error', title: `Not fitted, ${where}` });
+    // The outline once more, as the lines it is drawn with, and layers of other programs.
+    else if (kind === 'Other') Object.assign(layer, { order: 96, tint: '--pcb-text', title: a.startsWith('BOARD_OUTLINE') ? 'Board outline, as drawn' : name, visible: false });
     else Object.assign(layer, { order: 95, tint: '--pcb-text', title: name });
     out.push(layer);
   }

@@ -13,8 +13,9 @@ import { Preview, colorOf, layersOf } from './preview.js';
 style(new URL('./fab.css', import.meta.url));
 
 const ALL = '*';
+const FORMATS = [['gerber', 'Gerber and drill files'], ['ipc2581', 'IPC-2581, one file']];
 /** What the dialog shows. `config` is an id, ALL, or null for a project without configurations. */
-const now = { config: null, reply: null, set: 0, tab: 'board', side: 'top', layers: [], hidden: new Map(), error: null };
+const now = { format: 'gerber', config: null, reply: null, set: 0, tab: 'board', side: 'top', layers: [], hidden: new Map(), error: null };
 let dialog = null;
 let preview = null;
 let houses = null;
@@ -43,7 +44,7 @@ export function rows(text) {
   return out.filter((r) => r.length > 1 || r[0]);
 }
 
-const request = () => ({ project: state.project, date: stamp(), ...(now.config === ALL ? { all: true } : now.config ? { config: now.config } : {}) });
+const request = () => ({ project: state.project, format: now.format, date: stamp(), ...(now.config === ALL ? { all: true } : now.config ? { config: now.config } : {}) });
 
 /** Write the files again and show them. */
 function update() {
@@ -63,9 +64,11 @@ const current = () => now.reply?.sets[now.set] || null;
 
 function readSet() {
   now.layers = [];
+  now.parts = null;
   const board = current()?.uploads.find((u) => u.kind === 'board');
   if (!board) return;
-  now.files = call('fab.read', { data: board.data }).files;
+  const { files, parts } = call('fab.read', { data: board.data });
+  Object.assign(now, { files, parts });
   const count = now.files.filter((f) => f.image?.attributes.FileFunction?.[0] === 'Copper').length;
   now.layers = layersOf(now.files, count).map((l) => ({ ...l, count, visible: now.hidden.get(l.title) ?? l.visible }));
 }
@@ -85,7 +88,7 @@ function useRules() {
   toast(`Changed: ${changes.join('; ')}. Undo takes it back.`);
 }
 
-const SAVE = { zip: ['Archive', ['zip']], csv: ['Table', ['csv']] };
+const SAVE = { zip: ['Archive', ['zip']], csv: ['Table', ['csv']], xml: ['IPC-2581', ['xml']] };
 
 async function save(file, sets) {
   const errors = sets.reduce((n, s) => n + s.report.errors, 0);
@@ -98,6 +101,8 @@ async function save(file, sets) {
 const act = (fn) => async () => { try { await fn(); } catch (err) { fail(err); } };
 
 async function saveAll() {
+  // One file needs no archive around it.
+  if (now.reply.sets.length === 1 && current().uploads.length === 1) return save(current().uploads[0], now.reply.sets);
   const { bundle, sets } = call('fab.export', { ...request(), bundle: true });
   await save(bundle, sets);
 }
@@ -123,6 +128,7 @@ function head() {
     h('strong', { class: 'fab-title' }, 'Fabrication files'),
     select('Board house', p.id, presets().map((x) => [x.id, x.name]), choose),
     p.services.length > 1 ? select('Service', service, p.services.map((s) => [s.id, s.name]), (id) => choose(`${p.id}/${id}`)) : null,
+    select('Format', now.format, FORMATS, (v) => { now.format = v; update(); }),
     configs.length ? select('Configuration', now.config, [...configs.map((c) => [c.id, c.name]), ...(configs.length > 1 ? [[ALL, 'All configurations']] : [])], (id) => { now.config = id; now.set = 0; update(); }) : null,
     h('span', { class: 'spacer' }),
     h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'), helpButton('dialog/fab'));
@@ -141,7 +147,7 @@ function checkList(set) {
 
 function uploads(set) {
   const kb = (n) => (n < 1000 ? `${n} B` : `${(n / 1000).toFixed(n < 10000 ? 1 : 0)} kB`);
-  return h('section', {}, h('h3', {}, 'Files to upload'),
+  return h('section', {}, h('h3', {}, set.uploads.length > 1 ? 'Files to upload' : 'File to upload'),
     set.uploads.map((u) => h('div', { class: 'fab-file' },
       h('div', {}, h('strong', {}, u.name), h('span', {}, `${u.about} · ${kb(u.size)}`)),
       h('button', { class: 'outline small', 'aria-label': `Save ${u.name}`, onclick: act(() => save(u, [set])) }, 'Save'))));
@@ -170,17 +176,27 @@ function layerList() {
     broken.map((f) => h('div', { class: 'fab-issue' }, h('span', { class: 'dot error' }), h('span', {}, `${f.name}: ${f.error || f.image.notes.join('; ')}`))));
 }
 
-function table(upload) {
+const table = (titles, lines) => h('div', { class: 'fab-table' }, h('table', {},
+  h('thead', {}, h('tr', {}, titles.map((t) => h('th', {}, t)))),
+  h('tbody', {}, lines.map((r) => h('tr', { class: r.missing ? 'missing' : '' }, r.map((v) => h('td', {}, v)))))));
+
+function list(upload) {
   const [titles, ...lines] = rows(new TextDecoder().decode(bytes(upload.data)));
-  return h('div', { class: 'fab-table' }, h('table', {},
-    h('thead', {}, h('tr', {}, titles.map((t) => h('th', {}, t)))),
-    h('tbody', {}, lines.map((r) => h('tr', {}, r.map((v) => h('td', {}, v)))))));
+  return table(titles, lines);
+}
+
+/** The parts as the one file has them, with those that are not fitted. */
+export function partRows(parts) {
+  const order = (p) => ['MPN', 'LCSC', 'Mouser', 'Digi-Key'].map((k) => p.facts.find((f) => f[0] === k)?.[1]).find(Boolean) || '';
+  const sorted = [...parts].sort((a, b) => a.ref.localeCompare(b.ref, 'en', { numeric: true }));
+  return sorted.map((p) => Object.assign([p.ref, p.fitted ? 'yes' : 'not fitted', p.value, p.package, order(p), p.bottom ? 'bottom' : 'top',
+    p.at[0].toFixed(2), p.at[1].toFixed(2), `${+p.rotation.toFixed(2)}°`], { missing: !p.fitted }));
 }
 
 function look(set) {
   const tables = set.uploads.filter((u) => u.kind !== 'board');
   const names = { bom: 'Parts list', placement: 'Placement' };
-  const tabs = [['board', 'Board'], ...tables.map((u) => [u.name, names[u.kind] + (/-(top|bottom)\.csv$/.exec(u.name)?.[1].replace(/^/, ', ') || '')])];
+  const tabs = [['board', 'Board'], ...(now.parts ? [['parts', 'Parts']] : []), ...tables.map((u) => [u.name, names[u.kind] + (/-(top|bottom)\.csv$/.exec(u.name)?.[1].replace(/^/, ', ') || '')])];
   if (!tabs.some((t) => t[0] === now.tab)) now.tab = 'board';
   const seg = (list, value, pick) => h('div', { class: 'seg' }, list.map(([v, text]) => h('button', { class: v === value ? 'active' : '', onclick: () => { pick(v); draw(); } }, text)));
   const onBoard = now.tab === 'board';
@@ -188,7 +204,8 @@ function look(set) {
   const bar = h('div', { class: 'fab-bar' }, seg(tabs, now.tab, (v) => { now.tab = v; }), h('span', { class: 'spacer' }), onBoard ? place : null,
     onBoard ? seg([['top', 'From above'], ['bottom', 'From below']], now.side, (v) => { now.side = v; }) : null,
     onBoard ? h('button', { class: 'icon', title: 'Fit the board in the window', 'aria-label': 'Fit the board in the window', onclick: () => preview.fit() }, icon('fit')) : null);
-  if (!onBoard) return h('div', { class: 'fab-look' }, bar, table(tables.find((u) => u.name === now.tab)));
+  if (now.tab === 'parts') return h('div', { class: 'fab-look' }, bar, table(['Name', 'Fitted', 'Value', 'Package', 'Order number', 'Side', 'X in mm', 'Y in mm', 'Turned'], partRows(now.parts)));
+  if (!onBoard) return h('div', { class: 'fab-look' }, bar, list(tables.find((u) => u.name === now.tab)));
   preview.onMove = (text) => { place.textContent = text; };
   return h('div', { class: 'fab-look' }, bar, h('div', { class: 'fab-view' }, preview.canvas, layerList()));
 }
@@ -206,9 +223,9 @@ function draw() {
       look(set))
     : h('div', { class: 'empty' }, now.error || 'There is nothing to write.'),
   h('div', { class: 'dialog-foot' },
-    h('span', { class: 'muted' }, set ? 'The picture is read back from the files. Electura sends nothing: you upload them yourself.' : ''),
+    h('span', { class: 'muted' }, set ? (set.uploads.length > 1 ? 'The picture is read back from the files.' : 'The picture is read back from the file.') + ' Electura sends nothing: what you upload is up to you.' : ''),
     h('span', { class: 'spacer' }),
-    set ? h('button', { class: 'primary', onclick: act(saveAll) }, sets.length > 1 ? 'Save all configurations' : 'Save everything in one archive') : null));
+    set ? h('button', { class: 'primary', onclick: act(saveAll) }, sets.length > 1 ? 'Save all configurations' : set.uploads.length > 1 ? 'Save everything in one archive' : 'Save the file') : null));
   const side = dialog.querySelector('.fab-side');
   if (side) side.scrollTop = scroll;
   if (set && now.tab === 'board') preview.show(now.layers, now.side);
