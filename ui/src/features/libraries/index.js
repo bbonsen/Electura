@@ -107,7 +107,7 @@ function offer() {
 /** The terms of the libraries, before anything is downloaded. */
 function terms() {
   return [
-    h('p', {}, 'Electura will download KiCad’s symbols and footprints, release ', h('strong', {}, now.release), ', from ', h('strong', {}, now.source.replace('https://', '')), '. That is some tens of megabytes, and takes about 400 MB here once unpacked. The site sees the address of your connection, as with any download.'),
+    h('p', {}, 'Electura will download KiCad’s symbols and footprints, release ', h('strong', {}, now.release), ', from ', h('strong', {}, now.source.replace('https://', '')), '. That is about 24 MB, and takes about 450 MB here once unpacked. The site sees the address of your connection, as with any download.'),
     h('h3', {}, 'Terms of the libraries'),
     h('div', { class: 'libraries-terms', tabIndex: 0 },
       h('p', {}, 'KiCad’s libraries are made by the KiCad library team and its contributors. They are licensed under the Creative Commons Attribution-ShareAlike 4.0 International licence (creativecommons.org/licenses/by-sa/4.0/legalcode), with the following exception:'),
