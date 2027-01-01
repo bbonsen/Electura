@@ -30,7 +30,8 @@ pub(crate) fn import(file: &File) -> Result<Library, String> {
         return Err("this is not a library of Altium Designer (.SchLib or .PcbLib)".into());
     }
     if out.symbols.is_empty() && out.footprints.is_empty() {
-        return Err("there is nothing in this library".into());
+        let why = notes.done().join(" ");
+        return Err(format!("there is nothing in this library that Electura can use. {why}").trim_end().into());
     }
     out.warnings = notes.done();
     Ok(out)
@@ -211,7 +212,7 @@ fn footprints(c: &Compound, out: &mut Library, notes: &mut Notes) -> Result<(), 
     let board = c.data_of("Library").transpose()?.unwrap_or_default();
     let props = Blocks::new(&board).next().map(|(_, b)| Props::parse(b)).unwrap_or_default();
     let names: BTreeMap<u8, String> = (1..=82).filter_map(|n| Some((n, props.get(&format!("LAYER{n}NAME"))?.to_string()))).collect();
-    let mut damaged = Vec::new();
+    let (mut damaged, mut bare) = (Vec::new(), Vec::new());
     for (folder_name, folder) in c.folders(c.root()).take(MAX_ENTRIES) {
         if matches!(folder_name, "Library" | "FileVersionInfo" | "Textures" | "ModelsNoEmbed" | "Models" | "PadViaLibrary" | "LayerKindMapping" | "ComponentParamsTOC") {
             continue;
@@ -228,7 +229,8 @@ fn footprints(c: &Compound, out: &mut Library, notes: &mut Notes) -> Result<(), 
         let name = [params.text("PATTERN"), &short, folder_name].into_iter().map(str::trim).find(|n| !n.is_empty()).unwrap_or("unnamed").to_string();
         let items = raw::items(blocks.rest(), &wide, notes);
         let list: Vec<&raw::Item> = items.iter().collect();
-        let made = footprint::footprint(crate::board::footprint_id(&name), &name, &list, &Place::default(), &names, notes);
+        let mut made = footprint::footprint(crate::board::footprint_id(&name), &name, &list, &Place::default(), &names, notes);
+        footprint::vias_to_pads(&mut made);
         let copper = made.loose.iter().filter(|i| raw::is_copper(i.layer) || i.layer == layer::MULTI).count();
         notes.lost.many("copper of footprints that is not part of a pad", copper);
         notes.lost.many("keepouts and cut-outs of footprints", made.loose.len() - copper);
@@ -236,8 +238,11 @@ fn footprints(c: &Compound, out: &mut Library, notes: &mut Notes) -> Result<(), 
         fp.description = text::name(params.text("DESCRIPTION"));
         if !fp.pads.is_empty() || !fp.graphics.is_empty() {
             out.footprints.push(fp);
+        } else {
+            bare.push(name);
         }
     }
+    notes.about("Footprints without pads and without a drawing that Electura has, left out: ", &bare, ".");
     notes.about("Footprints that could not be read: ", &damaged, ".");
     Ok(())
 }

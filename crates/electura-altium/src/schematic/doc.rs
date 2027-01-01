@@ -112,9 +112,12 @@ impl Document {
         for props in list.take(MAX_RECORDS) {
             let at = self.records.len();
             // An owner comes before what it owns; anything else would make a circle possible.
-            let base = if first == 0 || props.yes("OWNERINDEXADDITIONALLIST") { first } else { 0 };
+            let more = props.yes("OWNERINDEXADDITIONALLIST");
+            let base = if first == 0 || more { first } else { 0 };
+            // Altium leaves out a zero. In the main list that is the sheet, in the other one a connector.
             let parent = props
                 .get("OWNERINDEX")
+                .or(more.then_some("0"))
                 .and_then(|v| v.trim().parse::<usize>().ok())
                 .map(|n| base.saturating_add(n))
                 .filter(|p| *p < at && self.records[*p].kind != kind::SHEET);

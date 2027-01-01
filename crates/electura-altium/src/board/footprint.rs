@@ -46,7 +46,8 @@ impl Place {
 /// Degrees from 0 to 360, to a thousandth.
 pub fn turn(a: f64) -> f64 {
     let r = (a.rem_euclid(360.0) * 1000.0).round() / 1000.0;
-    if r >= 360.0 { 0.0 } else { r }
+    // Adding zero takes the sign from a zero.
+    if r >= 360.0 { 0.0 } else { r + 0.0 }
 }
 
 /// The copper of a pad as a polygon around the hole, before the pad is turned.
@@ -291,10 +292,32 @@ pub fn footprint(id: String, name: &str, items: &[&Item], place: &Place, names: 
     Made { footprint: out, loose }
 }
 
+/// In a library the vias of a footprint are pads: of the one they are in, or without a number.
+pub fn vias_to_pads(made: &mut Made) {
+    let lands = made.footprint.pads.len();
+    for i in std::mem::take(&mut made.loose) {
+        match i.what {
+            What::Via { at, diameter, hole, layers: [layer::TOP, layer::BOTTOM], .. } if hole > 0.0 && diameter > hole => {
+                let [x, y] = [r6(at[0]), r6(at[1])];
+                let inside = |p: &&Pad| {
+                    let [x1, y1, x2, y2] = p.extent();
+                    (x1..=x2).contains(&x) && (y1..=y2).contains(&y)
+                };
+                let number = made.footprint.pads[..lands].iter().find(inside).map(|p| p.number.clone()).unwrap_or_default();
+                let d = r6(diameter);
+                made.footprint.pads.push(Pad { number, kind: PadKind::Through, shape: PadShape::Round, x, y, w: d, h: d, drill: Some(r6(hole)), ..Default::default() });
+            }
+            _ => made.loose.push(i),
+        }
+    }
+}
+
 /// Whether a corner of an area lies on a pad.
 fn meets(p: &Pad, poly: &[P]) -> bool {
+    // Areas often begin right at the edge.
+    const NEAR: f64 = 1e-3;
     let [x1, y1, x2, y2] = p.extent();
-    poly.iter().any(|q| q[0] >= x1 && q[0] <= x2 && q[1] >= y1 && q[1] <= y2)
+    poly.iter().any(|q| q[0] > x1 - NEAR && q[0] < x2 + NEAR && q[1] > y1 - NEAR && q[1] < y2 + NEAR)
 }
 
 /// Add an area to the copper of a pad.

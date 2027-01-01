@@ -13,6 +13,7 @@ pub(crate) use sheet::values;
 pub(crate) use touch::on_line;
 
 use crate::notes::Notes;
+use crate::record::Props;
 use doc::{kind, Document};
 use electura_core::{path_key, Block, Id, Project, Sheet};
 use sheet::{Context, Converted};
@@ -37,8 +38,10 @@ pub enum Scope {
 
 impl Scope {
     /// The setting `HierarchyMode` of a project; without one, or with "automatic", the sheets tell.
+    /// Ports of a harness do not count: a public design (NodeMCU) has one, and labels that join its
+    /// sheets on the board that Altium made of it.
     fn of(setting: i64, docs: &[Document]) -> Scope {
-        let any = |k: i64| docs.iter().any(|d| d.records.iter().any(|r| r.kind == k));
+        let any = |k: i64| docs.iter().any(|d| d.records.iter().any(|r| r.kind == k && r.props.text("HARNESSTYPE").is_empty()));
         match setting {
             1 => Scope::Flat,
             2 => Scope::Hierarchical,
@@ -294,12 +297,17 @@ fn order(sheets: &mut [Sheet]) {
     sheets.sort_by_key(|s| s.id[1..].parse::<usize>().unwrap_or(usize::MAX));
 }
 
+/// What an entry of a harness is called.
+fn harness_entry(p: &Props) -> &str {
+    p.get("NAME").unwrap_or_else(|| p.text("TEXT"))
+}
+
 /// The harness types that a sheet draws.
 fn harness_types(doc: &Document) -> Vec<(String, Vec<String>)> {
     doc.top(kind::HARNESS_CONNECTOR)
         .filter_map(|(i, _)| {
             let name = doc.below(i, kind::HARNESS_TYPE).next()?.props.text("TEXT").to_string();
-            Some((name, doc.below(i, kind::HARNESS_ENTRY).map(|e| e.props.text("TEXT").to_string()).collect()))
+            Some((name, doc.below(i, kind::HARNESS_ENTRY).map(|e| harness_entry(&e.props).to_string()).collect()))
         })
         .collect()
 }

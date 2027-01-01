@@ -13,11 +13,13 @@ use std::collections::BTreeSet;
 pub struct Draft {
     text: String,
     count: usize,
+    /// The records of harnesses, which Altium keeps in a list of their own.
+    more: Vec<String>,
 }
 
 impl Draft {
     pub fn new() -> Draft {
-        let mut d = Draft { text: "|HEADER=Protel for Windows - Schematic Capture Ascii File Version 5.0\n".into(), count: 0 };
+        let mut d = Draft { text: "|HEADER=Protel for Windows - Schematic Capture Ascii File Version 5.0\n".into(), count: 0, more: Vec::new() };
         d.add("RECORD=31|FONTIDCOUNT=1|SIZE1=10|SHEETSTYLE=0");
         d
     }
@@ -27,6 +29,10 @@ impl Draft {
         self.text += &format!("|{record}\n");
         self.count += 1;
         self.count - 1
+    }
+
+    pub fn add_more(&mut self, record: &str) {
+        self.more.push(record.to_string());
     }
 
     /// A box with pins to the left (1, 2, ...) at steps of 10, 20 long; the pins connect at x - 20.
@@ -73,7 +79,22 @@ impl Draft {
     }
 
     pub fn bytes(&self) -> Vec<u8> {
-        self.text.clone().into_bytes()
+        if self.more.is_empty() {
+            return self.text.clone().into_bytes();
+        }
+        // The binary form: every record with its length in front.
+        let blocks = |list: &mut dyn Iterator<Item = &str>| -> Vec<u8> {
+            list.flat_map(|l| {
+                let text = [l.as_bytes(), &[0]].concat();
+                [(text.len() as u32).to_le_bytes().to_vec(), text].concat()
+            })
+            .collect()
+        };
+        let mut c = electura_altium::cfb::Builder::default();
+        c.add(&["FileHeader"], blocks(&mut self.text.lines()));
+        let more: Vec<String> = self.more.iter().map(|m| format!("|{m}")).collect();
+        c.add(&["Additional"], blocks(&mut std::iter::once("|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0").chain(more.iter().map(String::as_str))));
+        c.finish()
     }
 }
 

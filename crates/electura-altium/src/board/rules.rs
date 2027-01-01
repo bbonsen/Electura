@@ -43,6 +43,33 @@ fn about(query: &str) -> About<'_> {
     }
 }
 
+/// The smallest distance a rule asks for between tracks, pads and vias, and the one around polygons.
+/// Newer rules have a distance for every two kinds of copper, where it is another than the usual one.
+fn gaps(r: &Props) -> Option<(f64, f64)> {
+    let usual = r.mm("GAP").or_else(|| r.mm("GENERICCLEARANCE")).filter(|g| *g >= 0.0)?;
+    let (mut lines, mut polygons) = (usual, usual);
+    for entry in r.text("OBJECTCLEARANCES").split(';') {
+        let Some((kinds, value)) = entry.split_once(':') else { continue };
+        let Some((a, b)) = kinds.split_once('-') else { continue };
+        // In ten thousandths of a mil.
+        let Some(gap) = value.trim().parse::<f64>().ok().map(|v| v * 2.54e-6).filter(|g| (0.0..100.0).contains(g)) else { continue };
+        let is = |k: &str, list: &[&str]| list.contains(&k.trim().trim_start_matches("ClearanceObj_"));
+        let line = |k: &str| is(k, &["Arc", "Track", "SMDPad", "THPad", "Via"]);
+        if line(a) && line(b) {
+            lines = lines.min(gap);
+        } else if (line(a) || is(a, &["Poly"])) && (line(b) || is(b, &["Poly"])) {
+            polygons = polygons.min(gap);
+        }
+    }
+    Some((lines, polygons))
+}
+
+/// A distance as Electura checks it. Places are on a grid in Altium and rounded here, so that copper
+/// right at the limit can be some millionths of a millimetre closer.
+fn limit(mm: f64) -> f64 {
+    (((mm - 1e-5) * 1e5).round() / 1e5).max(0.0)
+}
+
 /// The rules, and what they say about polygons: their distance and how pads are joined to them.
 pub struct Read {
     pub rules: DesignRules,
@@ -69,6 +96,7 @@ pub fn read(pcb: &Pcb, notes: &mut Notes, mut net: impl FnMut(&str) -> String) -
     rules.sort_by_key(|r| r.int("PRIORITY"));
     let mut done: Vec<String> = Vec::new();
     let (mut pair_gap, mut pair_width) = (None, None);
+    let (mut narrowest, mut by_kind) = (f64::INFINITY, false);
     let mut left: Vec<String> = Vec::new();
     for r in rules {
         let kind = r.text("RULEKIND");
@@ -83,28 +111,34 @@ pub fn read(pcb: &Pcb, notes: &mut Notes, mut net: impl FnMut(&str) -> String) -
         };
         let known = match kind {
             "Clearance" => {
-                let gap = r.mm("GAP").or_else(|| r.mm("GENERICCLEARANCE")).filter(|g| *g >= 0.0);
+                let gap = gaps(r);
+                let usual = gap.map_or(0.0, |g| g.1);
                 match (&one, &two, gap) {
-                    (About::All, About::All, Some(g)) if first(&mut done, "clearance") => {
-                        out.rules.clearance = g;
+                    (About::All, About::All, Some((g, p))) if first(&mut done, "clearance") => {
+                        out.rules.clearance = limit(g);
+                        if p - g > 1e-4 {
+                            by_kind = true;
+                            out.polygon_clearance.get_or_insert(limit(p));
+                        }
                         true
                     }
-                    (About::Polygons, About::All, Some(g)) | (About::All, About::Polygons, Some(g)) if first(&mut done, "polygons") => {
-                        out.polygon_clearance = Some(g);
+                    (About::Polygons, About::All, Some(_)) | (About::All, About::Polygons, Some(_)) if first(&mut done, "polygons") => {
+                        out.polygon_clearance = Some(limit(usual));
                         true
                     }
-                    (About::Polygon(n), About::All, Some(g)) | (About::All, About::Polygon(n), Some(g)) => {
-                        out.named.entry(n.to_string()).or_default().0.get_or_insert(g);
+                    (About::Polygon(n), About::All, Some(_)) | (About::All, About::Polygon(n), Some(_)) => {
+                        out.named.entry(n.to_string()).or_default().0.get_or_insert(limit(usual));
                         true
                     }
-                    (About::Class(c), About::All, Some(g)) | (About::All, About::Class(c), Some(g)) => class(&mut out.rules, c).is_some_and(|c| {
-                        c.clearance.get_or_insert(g);
+                    (About::Class(c), About::All, Some((g, _))) | (About::All, About::Class(c), Some((g, _))) => class(&mut out.rules, c).is_some_and(|c| {
+                        c.clearance.get_or_insert(limit(g));
                         true
                     }),
                     _ => false,
                 }
             }
             "Width" => {
+                narrowest = narrowest.min(mm("MINLIMIT").unwrap_or(f64::INFINITY));
                 let width = mm("PREFERREDWIDTH").or_else(|| mm("PREFEREDWIDTH")).or_else(|| mm("MINLIMIT"));
                 match (&one, width) {
                     (About::All, Some(w)) if first(&mut done, "width") => {
@@ -186,6 +220,20 @@ pub fn read(pcb: &Pcb, notes: &mut Notes, mut net: impl FnMut(&str) -> String) -
         }
     }
     out.rules.via_drill = out.rules.via_drill.min(out.rules.via_diameter);
+    // There is one smallest width for the board here; a rule for some nets may allow less.
+    out.rules.min_track_width = out.rules.min_track_width.min(narrowest);
+    if by_kind {
+        notes.say(format!(
+            "The distance between copper differs by what it is in Altium. Here {:.2} mm, the smallest for tracks, pads and vias, counts for all of them, and {:.2} mm for polygons.",
+            out.rules.clearance,
+            out.polygon_clearance.unwrap_or(out.rules.clearance)
+        ));
+    }
+    let usual = [("ring", "annular ring", out.rules.min_annular_ring), ("edge", "distance to the board edge", out.rules.edge_clearance)];
+    let usual: Vec<String> = usual.iter().filter(|u| !done.iter().any(|d| d == u.0)).map(|u| format!("{} ({} mm)", u.1, u.2)).collect();
+    if !pcb.rules.is_empty() {
+        notes.about("The design has no rule for these, so Electura's usual value is checked: ", &usual, ".");
+    }
     left.dedup();
     notes.about("Design rules without a counterpart here: ", &left, ".");
 
@@ -219,6 +267,10 @@ mod tests {
     fn queries_are_understood() {
         assert!(about("All") == About::All && about("InNetClass('Power')") == About::Class("Power"));
         assert!(about("(InNet('GND'))") == About::Net("GND") && about("inpolygon") == About::Polygons);
+        let r = Props::parse(b"|GAP=10mil|OBJECTCLEARANCES=ClearanceObj_Track-ClearanceObj_Via:59055;ClearanceObj_Track-ClearanceObj_Hole:0;ClearanceObj_Poly-ClearanceObj_Via:80000;x:1;-:;a-b:z");
+        let (lines, polygons) = gaps(&r).unwrap();
+        assert!((lines - 0.15).abs() < 1e-5 && (polygons - 0.2032).abs() < 1e-9);
+        assert_eq!((limit(0.1778), limit(0.0)), (0.17779, 0.0));
         assert!(about("InNet('A') And OnLayer('Top')") == About::Other && about("Ähm") == About::Other);
     }
 }

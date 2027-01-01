@@ -539,7 +539,7 @@ impl<'a> Work<'a, '_> {
                 .below(i, kind::HARNESS_ENTRY)
                 .map(|e| {
                     let (x, y) = self.edge(p, &e.props);
-                    (member(e.props.text("TEXT")), x, y, outward(on_edge(&e.props).0))
+                    (member(super::harness_entry(&e.props)), x, y, outward(on_edge(&e.props).0))
                 })
                 .filter(|e| !e.0.is_empty())
                 .collect();

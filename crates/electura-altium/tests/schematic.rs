@@ -146,11 +146,13 @@ fn buses_and_harnesses_carry_their_members() {
     sub.label("D0", 280, 500);
     sub.label("D1", 280, 490);
     // Two connectors of a harness, one line between them.
-    for (x, first) in [(400, "a"), (600, "b")] {
-        let c = sub.add(&format!("RECORD=215|LOCATION.X={x}|LOCATION.Y=300|XSIZE=50|YSIZE=50|PRIMARYCONNECTIONPOSITION=30|T={first}"));
-        sub.add(&format!("RECORD=216|OWNERINDEX={c}|TEXT=CK|DISTANCEFROMTOP=1"));
-        sub.add(&format!("RECORD=216|OWNERINDEX={c}|TEXT=DA|DISTANCEFROMTOP=2"));
-        sub.add(&format!("RECORD=217|OWNERINDEX={c}|TEXT=SPI"));
+    for (x, owner) in [(400, ""), (600, "|OWNERINDEX=4")] {
+        sub.add_more(&format!("RECORD=215|LOCATION.X={x}|LOCATION.Y=300|XSIZE=50|YSIZE=50|PRIMARYCONNECTIONPOSITION=30"));
+        // The number of the first connector is zero, and Altium leaves that out.
+        let owner = format!("OWNERINDEXADDITIONALLIST=T{owner}");
+        sub.add_more(&format!("RECORD=216|{owner}|NAME=CK|DISTANCEFROMTOP=1"));
+        sub.add_more(&format!("RECORD=216|{owner}|NAME=DA|DISTANCEFROMTOP=2"));
+        sub.add_more(&format!("RECORD=217|{owner}|TEXT=SPI"));
     }
     sub.line(218, &[(450, 270), (500, 270), (500, 200), (650, 200), (650, 270)]);
     sub.wire(&[(280, 480), (200, 480), (200, 290), (400, 290)]);
