@@ -269,7 +269,9 @@ fn libraries_are_as_kicad_reads_them() {
             let theirs = electura_kicad::import_symbol_lib(&text, "x").unwrap();
             let pins = |s: &electura_core::Symbol| s.pins.iter().map(|p| format!("{} {:.1},{:.1} unit {}", p.number, p.x + 0.0, p.y + 0.0, if s.units > 1 { p.unit } else { 1 })).collect::<Vec<_>>();
             for s in &ours.symbols {
-                if let Some(t) = theirs.iter().find(|t| t.name == s.name) {
+                // A part that can be drawn in two ways is two symbols in KiCad; here it is drawn in the first.
+                let first = format!("{} (Altium Display 1)", s.name);
+                if let Some(t) = theirs.iter().find(|t| t.name == s.name || t.name == first) {
                     compare(&s.name, pins(s), pins(t));
                 }
             }

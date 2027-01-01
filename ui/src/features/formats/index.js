@@ -6,10 +6,11 @@
 //   name       what the program is called
 //   design     { ext, pick, command }: the files of a design, the question in the file dialog, and the
 //              command that makes a project of { files: { name: text } }
-//   board      { ext, command }: a board alone, which takes the place of that of the project
+//   board      optional: { ext, command }: a board alone, which takes the place of that of the project
 //   library    { ext, command }: symbols and footprints
 //   exports    [{ label, run() }]: run gives { files: [{ name, text }], warnings }
-//   read       optional: reads the files the user picks, for a program whose files are not text
+//   read, save optional: as openTextFiles and saveTextFiles, for a program whose files are not text
+//   as         optional: what the library command calls the contents of a file, when that is not text
 
 import { register, style, openDialog } from '../../shell.js';
 import { call } from '../../core.js';
@@ -20,10 +21,11 @@ import { fitView } from '../../editor.js';
 import { fitBoard } from '../../board/editor.js';
 import { h, toast, fail } from '../../ui.js';
 import eagle from './eagle.js';
+import altium from './altium.js';
 
 style(new URL('./formats.css', import.meta.url));
 
-const FORMATS = [eagle];
+const FORMATS = [eagle, altium];
 
 const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const guarded = (fn) => () => fn().catch(fail);
@@ -72,7 +74,7 @@ async function addLibrary(format) {
   const notes = [], made = [];
   for (const f of files) {
     const name = stem(f.name);
-    const { symbols, footprints, warnings } = call(format.library.command, { text: f.text, name });
+    const { symbols, footprints, warnings } = call(format.library.command, { [format.as || 'text']: f.text, name });
     if (footprints.length) await lib.addFootprintLibrary(name, footprints);
     if (symbols.length) await lib.addToLibrary(name, symbols);
     made.push(`${name}: ${count(symbols.length, 'component')} and ${count(footprints.length, 'footprint')}`);
@@ -85,8 +87,8 @@ async function addLibrary(format) {
 
 async function save(format, run) {
   const { files, warnings } = run(wholeProject());
-  if (!await platform.saveTextFiles(files)) return;
-  const names = files.map((f) => f.name).join(' and ');
+  if (!await (format.save || platform.saveTextFiles)(files)) return;
+  const names = new Intl.ListFormat('en').format(files.map((f) => f.name));
   report(`Exported for ${format.name}`, `Exported ${names}.${files.length > 1 ? ' Keep them in one folder.' : ''}`, warnings);
 }
 
@@ -105,7 +107,7 @@ register({
   id: 'formats',
   menu: FORMATS.flatMap((f) => [
     entry('import', `${f.name} schematic and board…`, () => openDesign(f)),
-    entry('import', `${f.name} board (replaces the board)…`, () => replaceBoard(f)),
+    ...(f.board ? [entry('import', `${f.name} board (replaces the board)…`, () => replaceBoard(f))] : []),
     entry('import', `${f.name} library…`, () => addLibrary(f)),
     ...f.exports.map((x) => entry('export', x.label, () => save(f, x.run))),
   ]),

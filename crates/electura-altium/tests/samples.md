@@ -16,4 +16,8 @@ None of these files is in this repository. `tests/samples.rs` reads them from th
 | github.com/jsloan256/enceladus | `b24cb01369cd50b2618e90887187cf3673c27a9e` | CC-BY-4.0 |
 | github.com/issus/AltiumSharp (`TestData`) | `544728d4aad1cc7fc4a484b49e4baeae5622e0b8` | MIT |
 
-**State:** the tests are written and have not been run on these files yet.
+**State:** all pass. Nine projects with a board come in with every pad on the net that Altium stored for it, and
+with the pads, vias and straight tracks KiCad's import finds (places, sizes, turns, holes, layers and nets). Texts in
+a font lie where KiCad has them. Of the libraries, 40 pads and 35 pins are as Altium lists them, and 85 footprints
+and 118 symbols as KiCad reads them (33 more symbols have another name in KiCad's list and are not compared).
+Four lists of AltiumSharp are not valid JSON and are passed over.

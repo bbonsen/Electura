@@ -64,6 +64,20 @@ export async function openTextFiles(description, ext) {
   });
 }
 
+/** Several files that are not text. Returns [{ name, data }] with the bytes as a Uint8Array. */
+export async function openDataFiles(description, ext) {
+  if (tauri) return (await tauri.invoke('open_data_files', { description, extensions: ext })).map((f) => ({ name: f.name, data: Uint8Array.from(f.data) }));
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = ext.map((e) => '.' + e).join(',');
+    input.onchange = async () => resolve(await Promise.all([...input.files].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))));
+    input.oncancel = () => resolve([]);
+    input.click();
+  });
+}
+
 /** What a folder may hold for the page to read it: more than any KiCad library or project of one's own. */
 const FOLDER_LIMIT = 64e6;
 
@@ -121,6 +135,13 @@ function download(name, content, type) {
 export async function saveTextFiles(files) {
   if (tauri) return await tauri.invoke('save_text_files', { files });
   for (const f of files) await saveTextFile(f.name, f.text);
+  return files.length;
+}
+
+/** The same for files that are not text: [{ name, data }] with the bytes as a Uint8Array. */
+export async function saveDataFiles(files) {
+  if (tauri) return await tauri.invoke('save_data_files', { files: files.map((f) => ({ name: f.name, data: Array.from(f.data) })) });
+  for (const f of files) await saveDataFile(f.name, f.data);
   return files.length;
 }
 
