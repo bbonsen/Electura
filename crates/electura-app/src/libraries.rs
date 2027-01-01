@@ -23,7 +23,7 @@ const INDEX_FORMAT: u32 = 1;
 /// Largest library, footprint or model that is read.
 const LARGEST: u64 = 64_000_000;
 /// The release of KiCad's libraries that is downloaded, and where from.
-const RELEASE: &str = "10.0.0";
+const RELEASE: &str = "10.0.8";
 const SOURCE: &str = "https://gitlab.com/kicad/libraries";
 const HOST: &str = "gitlab.com";
 const PARTS: [(&str, &str); 2] = [("symbols", "kicad-symbols"), ("footprints", "kicad-footprints")];

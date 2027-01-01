@@ -720,10 +720,10 @@ function drawChooser() {
   dlg.replaceChildren(
     h('div', { class: 'dialog-head' }, h('span', { dataset: { icon: 'search' }, class: 'muted' }, icon('search')), search, h('button', { class: 'outline', onclick: () => dlg.close() }, 'Close')),
     h('div', { class: 'picker-body' },
-      h('div', {}, categories.map((c) => h('div', {
+      h('div', {}, categories.flatMap((c, i) => [c.startsWith(KICAD) && !categories[i - 1]?.startsWith(KICAD) ? h('div', { class: 'cat-head' }, 'KiCad’s libraries') : null, h('div', {
         class: 'row' + (!q && chooser.category === c ? ' active' : ''),
         onclick: () => { chooser.category = c; chooser.query = ''; drawChooser(); },
-      }, h('span', { class: 'name', title: c.startsWith(KICAD) ? `${c.slice(KICAD.length)}, of KiCad` : c }, c.startsWith(KICAD) ? c.slice(KICAD.length) : c)))),
+      }, h('span', { class: 'name', title: c.startsWith(KICAD) ? `${c.slice(KICAD.length)}, of KiCad` : c }, c.startsWith(KICAD) ? c.slice(KICAD.length) : c))].filter(Boolean))),
       h('div', {}, shown.length ? shown.map((e) => h('div', {
         class: 'result' + (e.id === pick ? ' active' : ''),
         onclick: () => { chooser.pick = e.id; drawChooser(); },
