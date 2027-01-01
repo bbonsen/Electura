@@ -535,8 +535,18 @@ impl<'a> Ground<'a> {
         for l in lines(&zone.outline) {
             scene.add(1, &grown(&l, half));
         }
-        for o in &obstacles {
-            scene.add(1, &grown(&o.shape.pts, o.shape.r + o.gap + half));
+        // The stretches of a track are cut out as one band: an arc is many short ones.
+        let follows = |a: &Obstacle, b: &Obstacle| {
+            a.shape.pts.len() == 2 && b.shape.pts.len() == 2 && a.shape.pts[1] == b.shape.pts[0] && a.shape.r == b.shape.r && a.gap == b.gap
+        };
+        for line in obstacles.chunk_by(follows) {
+            let r = line[0].shape.r + line[0].gap + half;
+            if let [one] = line {
+                scene.add(1, &grown(&one.shape.pts, r));
+            } else {
+                let pts: Vec<[f64; 2]> = line[..1].iter().flat_map(|o| o.shape.pts.iter().copied()).chain(line[1..].iter().map(|o| o.shape.pts[1])).collect();
+                scene.add(1, &clip::stroked(&pts, r));
+            }
         }
         for &(gap, pieces) in above {
             for p in clip::offset(pieces, (gap + half) * NM, true) {

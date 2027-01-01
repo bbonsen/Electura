@@ -163,6 +163,20 @@ pub fn grown(figure: &[[f64; 2]], r: f64) -> Vec<Point> {
     offset_ring(&pts, r, true)
 }
 
+/// The ring around a line of points grown by `r` millimetres: the area of [`grown`] for each of its
+/// stretches together, without the round ends in between. It may cross itself, but goes around no
+/// place the wrong way.
+pub fn stroked(line: &[[f64; 2]], r: f64) -> Vec<Point> {
+    let mut pts: Vec<Point> = line.iter().map(|&p| to_nm(p)).collect();
+    pts.dedup();
+    if pts.len() < 3 || r * NM < 1.0 {
+        return grown(line, r);
+    }
+    let back: Vec<Point> = pts[1..pts.len() - 1].iter().rev().copied().collect();
+    pts.extend(back);
+    offset_ring(&pts, r * NM, true)
+}
+
 /// The area a ring encloses, whichever way it runs and even where it crosses itself.
 pub fn filled(ring: &[[f64; 2]]) -> Vec<Piece> {
     let mut scene = Scene::default();
