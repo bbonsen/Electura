@@ -21,7 +21,7 @@ use crate::footprint::{convert, named, Frame};
 use crate::kept::{self, Count, Place};
 use crate::net_names::local_name;
 use crate::util::{atom, is_hidden, node, norm_deg, string};
-use crate::variants::{configuration, has_configuration, names_in, note, said};
+use crate::variants::{configuration, has_configuration, names_in, said, Further, ON_BOARD};
 use electura_core::board::pad_nets;
 use electura_core::netlist::netlist;
 use electura_core::pour;
@@ -70,7 +70,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     // Variants the schematic did not give already.
     let new_variants: Vec<String> = names_in(&root).into_iter().filter(|n| !has_configuration(project, n)).collect();
     let mut fitted: BTreeMap<String, BTreeMap<String, bool>> = BTreeMap::new();
-    let mut varied: BTreeSet<String> = BTreeSet::new();
+    let mut further = Further::default();
 
     let known: BTreeSet<&str> = schematic.components.iter().map(|c| c.reference.as_str()).collect();
 
@@ -138,14 +138,14 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             free: on_board_only,
             ..Default::default()
         };
-        for v in said(item) {
+        for v in said(item, false) {
             let source = part.and_then(|p| p.sources().into_iter().next());
+            if let Some(source) = &source {
+                further.add(&v, source.clone(), &component.reference);
+            }
             match (source, v.dnp) {
                 (Some(source), Some(dnp)) if part.is_some_and(|p| p.dnp != dnp) => drop(fitted.entry(v.name).or_default().insert(source, !dnp)),
                 _ => {}
-            }
-            if v.more {
-                varied.insert(component.reference.clone());
             }
         }
         // Keep its name, value and attributes where they are not as Electura writes them.
@@ -417,7 +417,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     for name in &new_variants {
         configuration(project, name).fitted = fitted.remove(name).unwrap_or_default();
     }
-    notes.extend(note(&varied));
+    notes.extend(further.store(project, ON_BOARD));
     project.board = Some(board);
     Ok(notes)
 }

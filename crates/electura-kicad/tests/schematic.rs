@@ -52,7 +52,7 @@ fn imports_the_sheet_hierarchy() {
     assert_eq!(project.root, project.sheets[0].id);
     assert_eq!(project.meta.get("title").map(String::as_str), Some("Hierarchy fixture"));
     assert_eq!(project.meta.get("revision").map(String::as_str), Some("B"));
-    assert_eq!(warnings, ["Sheet 'Main': 1 graphic shapes not imported (Electura has no counterpart yet)."]);
+    assert_eq!((warnings, project.sheets[0].drawings.len()), (Vec::<String>::new(), 1));
 
     // The channel file is used twice: one sheet, two blocks.
     let root = &project.sheets[0];
@@ -120,7 +120,7 @@ fn imports_parts_labels_and_symbols() {
     assert_eq!(root.flags.len(), 1);
     assert_eq!((root.flags[0].x, root.flags[0].y), (205.0, 390.0));
     assert_eq!(root.texts.len(), 1);
-    assert_eq!((root.texts[0].text.as_str(), root.texts[0].size), ("Hierarchy fixture", 10.0));
+    assert_eq!((root.texts[0].text.as_str(), root.texts[0].size), ("Hierarchy fixture", 13.8));
 }
 
 #[test]

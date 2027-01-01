@@ -318,7 +318,7 @@ fn what_a_configuration_cannot_say_is_named() {
     files.insert("Other.kicad_pcb".into(), files["Rules.kicad_pcb"].clone());
     let back = import_project(&files, "Rules.kicad_sch").unwrap();
     assert_eq!(back.project.layouts.len(), 1);
-    assert!(back.warnings.iter().any(|w| w.contains("not carried over: R1.")), "{:?}", back.warnings);
+    assert!(back.warnings.iter().any(|w| w.contains("in Lite R1 is in the parts list and has the value 9k.")), "{:?}", back.warnings);
     assert!(back.warnings.iter().any(|w| w == "Not used: Other.kicad_pcb, notes.txt."));
 }
 

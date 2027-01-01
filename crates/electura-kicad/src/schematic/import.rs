@@ -1,10 +1,10 @@
 //! KiCad schematic → Electura project.
 
-use super::{flip_rotation, orientation_from_kicad, strictly_inside, EPS};
+use super::{drawing, flip_rotation, orientation_from_kicad, strictly_inside, EPS};
 use crate::symbols::convert_with_styles;
 use crate::text::name_from_kicad;
 use crate::util::{is_blank, mm_to_units, prop_key, quadrant};
-use crate::variants::{configuration, note, said, Said};
+use crate::variants::{configuration, said, Further, Said, MARKS_AS_WRITTEN, SYMBOL};
 use electura_core::netlist::netlist;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{
@@ -34,7 +34,8 @@ pub struct ImportResult {
 /// every KiCad sheet symbol becomes a [`Block`] with the symbol's sheet name. A file used by
 /// several sheet symbols becomes one sheet shown by several blocks, with the per-instance
 /// reference designators in [`Project::instance_refs`]. Item ids are short and unique across
-/// the project (`s1`, `p1`, `w1`, `l1`, `b1`, `n1` for no-connect flags, `t1` for texts). Constructs Electura has no counterpart for are reported in
+/// the project (`s1`, `p1`, `w1`, `l1`, `b1`, `n1` for no-connect flags, `t1` for texts,
+/// `d1` for drawings). Constructs Electura has no counterpart for are reported in
 /// [`ImportResult::warnings`] and skipped.
 pub fn import_schematic(
     root_text: &str,
@@ -50,6 +51,7 @@ pub fn import_schematic(
         by_path: HashMap::new(),
         legacy_refs: HashMap::new(),
         root_uuid: String::new(),
+        old_marks: false,
     };
     imp.project.sheets.clear();
     let root = sexpr::parse(root_text).map_err(|e| format!("not a KiCad 6+ schematic: {e}"))?;
@@ -98,6 +100,8 @@ struct Importer<'a> {
     /// KiCad 6 `symbol_instances` of the root file: path (without root uuid) → reference.
     legacy_refs: HashMap<String, String>,
     root_uuid: String,
+    /// The file being read says the opposite of what it means about the parts list, see [`said`].
+    old_marks: bool,
 }
 
 impl Importer<'_> {
@@ -142,10 +146,13 @@ impl Importer<'_> {
         stack.push(path.to_string());
 
         let symbol_ids = self.import_lib_symbols(root);
+        self.old_marks = root.child_f64("version").unwrap_or(0.0) < MARKS_AS_WRITTEN;
         let mut sheet = Sheet::new(&sheet_id, name);
         let mut data = FileData { parts: Vec::new(), blocks: Vec::new() };
         let mut junctions: Vec<(f64, f64)> = Vec::new();
         let mut skipped: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut refused: BTreeMap<(&'static str, String), usize> = BTreeMap::new();
+        let (mut pictures, mut turned_tables) = (0, 0);
         let mut sub_sheets: Vec<&Sexpr> = Vec::new();
 
         for item in root.args() {
@@ -191,11 +198,22 @@ impl Importer<'_> {
                         dir: port_dir(item.child_text("shape")),
                     });
                 }
-                "text" | "text_box" => {
-                    let (Some(text), Some((x, y))) = (item.arg_text(0), at(item)) else { continue };
-                    let id = self.next_id("t");
-                    sheet.texts.push(Text { id, x, y, text: text.to_string(), size: font_size(item), ..Default::default() });
+                "text" => {
+                    let Some(text) = drawing::text_from_kicad(item) else { continue };
+                    sheet.texts.push(Text { id: self.next_id("t"), ..text });
                 }
+                _ if drawing::is_drawing(tag) => match drawing::drawing_from_kicad(item, &mut self.project.pictures) {
+                    Ok(list) => {
+                        turned_tables += usize::from(tag == "table" && list.len() != 1);
+                        for d in list {
+                            // Pictures are behind everything else, as in KiCad.
+                            let back = if tag == "image" { pictures } else { sheet.drawings.len() };
+                            pictures += usize::from(tag == "image");
+                            sheet.drawings.insert(back, d);
+                        }
+                    }
+                    Err(why) => *refused.entry((drawing::name_of(tag), why)).or_insert(0) += 1,
+                },
                 "symbol" => {
                     if let Some((part, inst)) = self.import_part(item, &symbol_ids) {
                         sheet.parts.push(part);
@@ -205,9 +223,6 @@ impl Importer<'_> {
                 // Sub-sheets are loaded after this sheet's own items, so that ids are numbered
                 // sheet by sheet and do not depend on where the sheet symbols sit in the file.
                 "sheet" => sub_sheets.push(item),
-                "polyline" | "rectangle" | "circle" | "arc" | "bezier" => *skipped.entry("graphic shapes").or_insert(0) += 1,
-                "image" => *skipped.entry("images").or_insert(0) += 1,
-                "table" => *skipped.entry("tables").or_insert(0) += 1,
                 "rule_area" => *skipped.entry("rule areas").or_insert(0) += 1,
                 "netclass_flag" | "directive_label" => *skipped.entry("net class directives").or_insert(0) += 1,
                 "bus_alias" => *skipped.entry("bus aliases").or_insert(0) += 1,
@@ -218,8 +233,17 @@ impl Importer<'_> {
                 _ => *skipped.entry("other items").or_insert(0) += 1,
             }
         }
+        for d in &mut sheet.drawings {
+            d.id = self.next_id("d");
+        }
         for (what, count) in skipped {
             self.warn(format!("Sheet '{name}': {count} {what} not imported (Electura has no counterpart yet)."));
+        }
+        for ((what, why), count) in refused {
+            self.warn(format!("Sheet '{name}': {count} {what}{} left out: {why}.", if count == 1 { "" } else if what.ends_with('x') { "es" } else { "s" }));
+        }
+        if turned_tables > 0 {
+            self.warn(format!("Sheet '{name}': {turned_tables} table(s) that are turned came in as one text box per cell."));
         }
 
         split_at_junctions(&mut sheet.wires, &junctions, &mut || self.next_id("w"));
@@ -333,7 +357,7 @@ impl Importer<'_> {
                 for p in project.children("path") {
                     if let (Some(path), Some(reference)) = (p.arg_text(0), p.child_text("reference")) {
                         by_path.push((path.to_string(), reference.to_string()));
-                        variants.extend(said(p).into_iter().map(|v| (path.to_string(), v)));
+                        variants.extend(said(p, self.old_marks).into_iter().map(|v| (path.to_string(), v)));
                     }
                 }
             }
@@ -476,8 +500,9 @@ impl Importer<'_> {
         }
         let root_prefix = format!("/{}", self.root_uuid);
         let mut seen = vec![false; self.files.len()];
-        // Variant → component → fitted; and the parts variants say more about.
-        let (mut variants, mut more): (BTreeMap<String, BTreeMap<String, bool>>, BTreeSet<String>) = Default::default();
+        // Variant → component → fitted; and what variants say beyond that.
+        let mut variants: BTreeMap<String, BTreeMap<String, bool>> = BTreeMap::new();
+        let mut further = Further::default();
         for (index, uuid_path, blocks) in &visits {
             let first = !std::mem::replace(&mut seen[*index], true);
             // KiCad 6 keyed instances by the path without the root sheet's uuid.
@@ -500,9 +525,7 @@ impl Importer<'_> {
                     if let Some(dnp) = v.dnp.filter(|dnp| *dnp != part.dnp) {
                         fitted.insert(format!("{}|{}", path_key(blocks), part.id), !dnp);
                     }
-                    if v.more {
-                        more.insert(reference.clone());
-                    }
+                    further.add(v, format!("{}|{}", path_key(blocks), part.id), &reference);
                 }
                 refs.insert(part.id.clone(), reference);
             }
@@ -512,13 +535,13 @@ impl Importer<'_> {
         }
         if !variants.is_empty() {
             // KiCad says it of every unit; one key is enough for a component.
-            let further: BTreeSet<String> = netlist(&self.project).components.iter().flat_map(|c| c.sources().into_iter().skip(1)).collect();
+            let others: BTreeSet<String> = netlist(&self.project).components.iter().flat_map(|c| c.sources().into_iter().skip(1)).collect();
             for (name, mut fitted) in variants {
-                fitted.retain(|source, _| !further.contains(source));
+                fitted.retain(|source, _| !others.contains(source));
                 configuration(&mut self.project, &name).fitted = fitted;
             }
         }
-        self.warnings.extend(note(&more));
+        self.warnings.extend(further.store(&mut self.project, SYMBOL));
     }
 }
 
@@ -540,11 +563,6 @@ fn angle(item: &Sexpr) -> i32 {
 fn points(item: &Sexpr) -> Vec<(f64, f64)> {
     let Some(pts) = item.child("pts") else { return Vec::new() };
     pts.children("xy").filter_map(|xy| Some((mm_to_units(xy.arg_f64(0)?), mm_to_units(xy.arg_f64(1)?)))).collect()
-}
-
-fn font_size(item: &Sexpr) -> f64 {
-    let mm = item.child("effects").and_then(|e| e.child("font")).and_then(|f| f.child("size")).and_then(|s| s.arg_f64(0));
-    mm.map_or(5.0, mm_to_units)
 }
 
 fn port_dir(shape: Option<&str>) -> PortDir {

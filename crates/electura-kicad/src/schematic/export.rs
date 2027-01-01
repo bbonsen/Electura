@@ -1,13 +1,13 @@
 //! Electura project → KiCad schematic files (KiCad 8 format).
 
-use super::{flip_rotation, orientation_to_kicad, strictly_inside, EPS, SCHEMATIC_VERSION};
+use super::{drawing, flip_rotation, orientation_to_kicad, strictly_inside, EPS, SCHEMATIC_VERSION};
 use crate::project::{custom_rules, project_file};
 use crate::symbols::{is_reserved_field, pin_vector, sanitize_name, style_of, symbol_bbox, symbol_node, TEXT_MM};
 use crate::text::name_to_kicad;
 use crate::util::{atom, effects, kicad_field_name, node, num, nums, string, stroke, units_to_mm, uuid_from, yes_no};
-use crate::variants::{variant_nodes, variants, Variant};
+use crate::variants::{variant_nodes, variants, Variant, SYMBOL};
 use electura_core::sexpr::{self, Sexpr};
-use electura_core::{path_key, Block, Id, Label, LabelKind, Part, PortDir, Project, Sheet, Side, Symbol, Wire};
+use electura_core::{path_key, Block, Id, Label, LabelKind, Part, PortDir, Project, Sheet, Side, Symbol, Wire, MM_PER_UNIT};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Deepest sheet nesting exported.
@@ -17,6 +17,8 @@ const PAPERS: [(&str, f64, f64); 5] =
     [("A4", 297.0, 210.0), ("A3", 420.0, 297.0), ("A2", 594.0, 420.0), ("A1", 841.0, 594.0), ("A0", 1189.0, 841.0)];
 /// Free space kept around the drawing when it has to be moved onto the page, in millimetres.
 const PAGE_MARGIN_MM: f64 = 25.4;
+/// Free space at the edge of the page that a drawing which stays where it is leaves, in millimetres.
+const PAGE_EDGE_MM: f64 = 5.0;
 /// Estimated width of one character of KiCad's default font, relative to the text height.
 const CHAR_WIDTH: f64 = 0.9;
 
@@ -251,7 +253,7 @@ fn split_symbol_id(id: &str) -> (String, String) {
 // ---------------------------------------------------------------------------------------------
 
 /// Where the sheet's drawing lands on the KiCad page.
-struct Page {
+pub(super) struct Page {
     paper: Sexpr,
     /// Offset added to every coordinate, in schematic units.
     dx: f64,
@@ -259,10 +261,14 @@ struct Page {
 }
 
 impl Page {
-    fn x(&self, x: f64) -> f64 {
+    /// A page that leaves everything in its place.
+    pub(super) fn as_it_is() -> Page {
+        Page { paper: node("paper", Vec::new()), dx: 0.0, dy: 0.0 }
+    }
+    pub(super) fn x(&self, x: f64) -> f64 {
         units_to_mm(x + self.dx)
     }
-    fn y(&self, y: f64) -> f64 {
+    pub(super) fn y(&self, y: f64) -> f64 {
         units_to_mm(y + self.dy)
     }
     /// `(tag x y)` of a sheet point.
@@ -346,17 +352,9 @@ fn sheet_text(plan: &Plan, sheet: &Sheet) -> String {
         items.push(wire_node(sheet, w, &page, &uuid(&w.id)));
     }
     for t in &sheet.texts {
-        items.push(node(
-            "text",
-            vec![
-                string(&t.text),
-                yes_no("exclude_from_sim", false),
-                page.at(t.x, t.y, 0),
-                effects(units_to_mm(t.size), &["left", "bottom"], false),
-                node("uuid", vec![string(&uuid(&t.id))]),
-            ],
-        ));
+        items.push(drawing::text_to_kicad(t, &page, &uuid(&t.id)));
     }
+    items.extend(sheet.drawings.iter().filter_map(|d| drawing::drawing_to_kicad(d, &page, &project.pictures, &uuid)));
     for l in &sheet.labels {
         items.push(label_node(l, &page, &uuid(&l.id)));
     }
@@ -398,13 +396,20 @@ fn layout_page(sheet: &Sheet, placed: &[Placed]) -> Page {
         add(k.x, k.y);
         add(k.x + k.w, k.y + k.h);
     }
+    // A frame or a logo often is at the very edge of the page, and is no reason to move everything.
+    for d in &sheet.drawings {
+        let [x0, y0, x1, y1] = d.bounds();
+        let edge = PAGE_EDGE_MM / MM_PER_UNIT;
+        add(x0 + edge, y0 + edge);
+        add(x1 - edge, y1 - edge);
+    }
     if b.0 > b.2 {
         return Page { paper: node("paper", vec![string("A4")]), dx: 0.0, dy: 0.0 };
     }
     let (x0, y0, x1, y1) = (units_to_mm(b.0), units_to_mm(b.1), units_to_mm(b.2), units_to_mm(b.3));
     // The drawing already lies on a standard page: keep every coordinate.
     for (name, w, h) in PAPERS {
-        if x0 >= 5.0 && y0 >= 5.0 && x1 <= w - 5.0 && y1 <= h - 5.0 {
+        if x0 >= PAGE_EDGE_MM && y0 >= PAGE_EDGE_MM && x1 <= w - PAGE_EDGE_MM && y1 <= h - PAGE_EDGE_MM {
             return Page { paper: node("paper", vec![string(name)]), dx: 0.0, dy: 0.0 };
         }
     }
@@ -622,7 +627,7 @@ fn part_node(plan: &Plan, sheet: &Sheet, p: &Placed, instances: &[Instance], pag
                 node("reference", vec![string(&plan.reference(inst, part))]),
                 nums("unit", &[f64::from(part.unit.max(1))]),
             ];
-            path.extend(variant_nodes(plan.variants.iter(), &format!("{}|{}", inst.key, part.id)));
+            path.extend(variant_nodes(plan.variants.iter(), &[format!("{}|{}", inst.key, part.id)], SYMBOL));
             node("path", path)
         })
         .collect();
