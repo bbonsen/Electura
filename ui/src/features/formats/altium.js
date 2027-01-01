@@ -12,11 +12,11 @@ function encode(bytes) {
 const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /** The endings as people and Altium write them: a dialog may tell capitals from small letters. */
-const endings = (...list) => list.flatMap((e) => [...new Set([e, e.toLowerCase(), e.toUpperCase(), e.slice(0, 3) + e.slice(3).toUpperCase()])]);
+const endings = (...list) => [...new Set(list.flatMap((e) => [e, e.toLowerCase(), e.toUpperCase()]))];
 
 export default {
   name: 'Altium',
-  design: { ext: endings('PrjPcb', 'SchDoc', 'PcbDoc', 'Harness'), pick: 'Altium project with its sheets and boards (choose them all)', command: 'import.altiumProject' },
+  design: { ext: endings('PrjPcb', 'PrjPCB', 'SchDoc', 'PcbDoc', 'Harness'), pick: 'Altium project with its sheets and boards (choose them all)', command: 'import.altiumProject' },
   library: { ext: endings('SchLib', 'PcbLib'), command: 'import.altiumLibrary' },
   as: 'data',
   read: async (question, ext) => (await platform.openDataFiles(question, ext)).map((f) => ({ name: f.name, text: encode(f.data) })),
