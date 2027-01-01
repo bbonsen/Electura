@@ -67,6 +67,7 @@ areas! {
     eagle,
     lcsc,
     parts,
+    team,
     fab,
     solid,
     job,

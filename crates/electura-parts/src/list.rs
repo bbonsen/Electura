@@ -24,7 +24,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
 ];
 
 /// Cells of a CSV file, separated by commas or, where the first line has more of them, semicolons.
-fn rows(text: &str) -> (Vec<Vec<String>>, char) {
+pub(crate) fn rows(text: &str) -> (Vec<Vec<String>>, char) {
     let text = text.trim_start_matches('\u{feff}');
     let head = text.lines().next().unwrap_or("");
     let comma = if head.matches(';').count() > head.matches(',').count() { ';' } else { ',' };
@@ -47,6 +47,11 @@ fn rows(text: &str) -> (Vec<Vec<String>>, char) {
     out.push(row);
     out.retain(|r| r.iter().any(|c| !c.trim().is_empty()));
     (out, comma)
+}
+
+/// A cell as it is written to a CSV file.
+pub(crate) fn quoted(text: &str) -> String {
+    if text.contains([',', ';', '"', '\n', '\r']) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text.to_string() }
 }
 
 /// Read a price list. `date` is when it is read, for lines without one.
