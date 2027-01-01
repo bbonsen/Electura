@@ -55,7 +55,7 @@ texts.set(pdfjs, [...(texts.get(pdfjs) || []), 'pdf.js']);
 
 const line = '='.repeat(100);
 writeFileSync(join(ship, 'THIRD-PARTY-NOTICES.txt'), [
-  'Electura is licensed under MIT or Apache-2.0, at your option.',
+  'Electura is licensed under the Apache License 2.0.',
   'It contains the following software of others, unchanged. The source of each is at the address given and at https://crates.io.',
   '',
   'pdf.js (Apache-2.0) https://github.com/mozilla/pdf.js',

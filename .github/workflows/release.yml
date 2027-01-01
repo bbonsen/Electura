@@ -83,7 +83,7 @@ jobs:
           mkdir -p out "tools/electura-tools-$version"
           find target -path '*/release/bundle/*' -type f \( -name 'Electura*.dmg' -o -name 'Electura*-setup.exe' -o -name 'Electura*.AppImage' -o -name 'Electura*.deb' -o -name 'Electura*.rpm' \) -exec cp {} out/ \;
           tools="tools/electura-tools-$version"
-          cp LICENSE-MIT LICENSE-APACHE target/ship/THIRD-PARTY-NOTICES.txt "$tools/"
+          cp LICENSE target/ship/THIRD-PARTY-NOTICES.txt "$tools/"
           for p in electura electura-mcp; do
             case "${{ runner.os }}" in
               macOS) lipo -create -output "$tools/$p" target/{aarch64,x86_64}-apple-darwin/release/$p ;;

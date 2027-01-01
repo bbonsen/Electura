@@ -6,8 +6,7 @@
   "bundle": {
     "resources": {
       "../../target/ship/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
-      "../../LICENSE-MIT": "LICENSE-MIT",
-      "../../LICENSE-APACHE": "LICENSE-APACHE"
+      "../../LICENSE": "LICENSE"
     },
     "macOS": {
       "signingIdentity": "-",

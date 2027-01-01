@@ -865,7 +865,7 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 
 ## 9. Licences and outside data
 
-* Electura is MIT or Apache-2.0. New dependencies need a compatible licence and a reason.
+* Electura is Apache-2.0. New dependencies need a compatible licence and a reason.
 * No content of the KiCad libraries is in this repository. Tests compare against an installed
   KiCad where there is one.
 * pdf.js from Mozilla (Apache-2.0, two unchanged files of 1.9 MB, `features/datasheet/pdfjs`) reads

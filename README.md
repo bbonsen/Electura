@@ -331,4 +331,4 @@ is prepared but switched off, because its terms exclude use in competing softwar
 
 ## Licence
 
-MIT or Apache-2.0, at your option.
+[Apache License 2.0](LICENSE). The preview 0.1.0 was published under MIT or Apache-2.0.
