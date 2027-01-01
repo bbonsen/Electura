@@ -91,7 +91,7 @@ function draw() {
       list.length ? list.map(row) : h('p', {}, 'No plugin is installed. A plugin adds commands, panels or checks to Electura. It is a program of somebody else: you see what it wants to do before it is installed, and it gets nothing more.'),
       problem ? h('p', { class: 'plugins-problem', role: 'alert' }, problem) : null,
       busy ? h('p', { class: 'muted', role: 'status' }, busy) : null,
-      missing.length ? [h('h3', {}, 'Examples'), missing.map(({ name, plugin }) => h('div', { class: 'plugin-row' },
+      missing.length ? [h('h3', {}, 'Examples'), ...missing.map(({ name, plugin }) => h('div', { class: 'plugin-row' },
         h('div', { class: 'plugin-about' }, h('strong', {}, plugin.name), h('div', {}, plugin.about)),
         h('button', { class: 'outline small', disabled: !!busy, onclick: () => fromExample(name) }, 'Install…')))] : null,
       h('h3', {}, 'From a repository'),

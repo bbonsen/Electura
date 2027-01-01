@@ -2,7 +2,11 @@
 // what a plugin could try, and the test is that the page goes on and the design is what it was.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, statSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadCore, skip } from './wasm.mjs';
 import { call } from '../src/core.js';
 import { createRunner, Stopped } from '../src/features/plugins/runner.js';
@@ -182,4 +186,28 @@ test('example: the ring places components and says what it moves', { skip }, asy
   assert.deepEqual(parts.map(at), [[20, 22, 0], [28, 30, 90], [20, 38, 180], [12, 30, 270]]);
   assert.deepEqual(propose.changes.flatMap((c) => c.items).sort(), parts.map((r) => `c:${r}`).sort(), 'only those');
   await assert.rejects(once(example('ring'), may, { event: 'press', id: 'ring', button: 'place', values: { ...values, parts: 'X99' } }, { project }), /X99 is not on the board/);
+});
+
+// The scripts in Python are tested in crates/electura-cli/tests/python.rs. Here they are held against the
+// plugins, where there is a Python and the program was built. An older program could be from before a change.
+const electura = fileURLToPath(new URL(`../../target/debug/electura${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+const python = ['python3', 'python'].find((name) => spawnSync(name, ['-c', 'import sys; sys.exit(sys.version_info < (3, 8))']).status === 0);
+const built = existsSync(electura) && !skip && statSync(electura).mtimeMs >= statSync(new URL('../core/electura.wasm', import.meta.url)).mtimeMs;
+test('a script without the app gives what the plugin gives', { skip: skip || ((!python || !built) && 'needs Python and "cargo build -p electura-cli" after "npm run wasm"') }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'electura-script-'));
+  try {
+    const project = withBoard(), file = join(dir, 'p.electura');
+    writeFileSync(file, JSON.stringify(project));
+    const run = (name, ...args) => execFileSync(python, [fileURLToPath(new URL(`../../crates/electura-plugin/python/examples/${name}.py`, import.meta.url)), ...args], { env: { ...process.env, ELECTURA: electura, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' }, encoding: 'utf8' });
+    const { findings } = await once(example('parts-check'), { read: true }, { event: 'check', id: 'order' }, { project });
+    assert.deepEqual(run('parts_check', file).trim().split(/\r?\n/), findings.map((f) => `${f.severity.padEnd(8)} ${f.message}`));
+    run('parts_list', file, join(dir, 'p.md'));
+    const list = await once(example('parts-list'), { read: true, files: true }, { event: 'command', id: 'export' }, { project });
+    assert.equal(readFileSync(join(dir, 'p.md'), 'utf8'), list.next.save.text);
+    const parts = project.board.components.filter((c) => !c.locked).slice(0, 5).map((c) => c.ref);
+    const values = { parts: parts.join(' '), x: 33, y: 21, radius: 7.5, start: 10, turn: true };
+    const { propose } = await once(example('ring'), { read: true, propose: true }, { event: 'press', id: 'ring', button: 'place', values }, { project });
+    run('ring', file, '--middle', '33', '21', '--radius', '7.5', '--start', '10', '--parts', ...parts);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).board.components, propose.project.board.components);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
