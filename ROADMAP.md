@@ -646,5 +646,5 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `A5` Board shape | done, on `main`; used by hand in the browser build; the desktop app, and Eagle and Altium themselves, still to try | `claude/a5-board-shape-914324` |
 | `S4` Circuit simulation | done, on `main`; within 0.84 % of ngspice on its test circuits; models of makers were tried with files made for the tests only, as no maker's file may be in the repository; not yet used in the desktop app | `claude/s4-simulation-dc9ee7` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
-| `L2` A large library and detailed 3D models | done, on `main`; the download was tried against a stand-in only, and the desktop app not yet used by hand | `claude/l2-library-c11808` |
+| `L2` A large library and detailed 3D models | done, on `main`; the download of release 10.0.8 was tried with the app's own code; the desktop app is not yet used by hand | `claude/l2-library-c11808` |
 | all others | open | – |

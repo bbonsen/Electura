@@ -146,7 +146,10 @@ fn look(dir: &Path) -> Option<Place> {
 
 /// The version of KiCad that wrote the libraries.
 fn version(place: &Place) -> String {
-    let files = place.symbols.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "kicad_sym"));
+    let inside = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
+    let ends = |p: &Path, with: &str| p.extension().is_some_and(|e| e == with);
+    // A library is a file, or a folder with a file for each symbol.
+    let files = place.symbols.iter().flat_map(|d| inside(d)).filter_map(|p| if ends(&p, "kicad_symdir") { inside(&p).find(|f| ends(f, "kicad_sym")) } else { Some(p).filter(|p| ends(p, "kicad_sym")) });
     let of = |path: PathBuf| -> Option<String> {
         let mut head = Vec::new();
         std::fs::File::open(path).ok()?.take(400).read_to_end(&mut head).ok()?;
@@ -659,6 +662,9 @@ mod tests {
         assert!(get().symbols.contains_key("New"));
         assert!(symbols(place.symbols.as_deref().unwrap(), "Split").unwrap().unwrap().contains("extends"));
         assert_eq!(version(&place), "10.0");
+        let split = Temp::new("split");
+        split.file("symbols/Lib.kicad_symdir/A.kicad_sym", SYMBOLS);
+        assert_eq!(version(&look(&split.0).unwrap()), "10.0");
     }
 
     /// Answers each request with what `reply` says: a status line and headers, and the contents.
@@ -736,6 +742,36 @@ mod tests {
             println!("KiCad {}: {} kB in {} ms", all[0].version, text.len() / 1000, start.elapsed().as_millis());
             let index: Index = serde_json::from_str(&text).unwrap();
             assert!(index.symbols.values().map(Vec::len).sum::<usize>() > 20_000);
+        }
+    }
+
+    /// The real download, and what it has against the installed KiCad. It fetches 24 MB
+    /// from KiCad's site, so it does nothing unless `ELECTURA_DOWNLOAD_TO` names a folder for them.
+    #[test]
+    #[ignore = "downloads KiCad's libraries"]
+    fn the_real_release_arrives() {
+        let Some(to) = std::env::var_os("ELECTURA_DOWNLOAD_TO").map(PathBuf::from) else { return };
+        let last = std::cell::RefCell::new(std::collections::BTreeMap::new());
+        let start = std::time::Instant::now();
+        download(SOURCE, RELEASE, &to, &|what, n| { last.borrow_mut().insert(what.to_string(), n); }, &AtomicBool::new(false)).unwrap();
+        println!("{:?} bytes in {} s", last.borrow(), start.elapsed().as_secs());
+        let place = look(&to).unwrap();
+        let start = std::time::Instant::now();
+        let got = build(&place, &|_, _| {});
+        println!("version {:?}, indexed in {} ms", version(&place), start.elapsed().as_millis());
+        assert!(RELEASE.starts_with(&version(&place)) && !version(&place).is_empty());
+        let count = |i: &Index| (i.symbols.len(), i.symbols.values().map(Vec::len).sum::<usize>(), i.footprints.len(), i.footprints.values().map(Vec::len).sum::<usize>());
+        println!("libraries, symbols, libraries, footprints: {:?}", count(&got));
+        assert!(count(&got).1 > 20_000 && count(&got).3 > 15_000);
+        for kicad in found() {
+            let theirs = build(&look(&kicad.path).unwrap(), &|_, _| {});
+            println!("KiCad {}: {:?}", kicad.version, count(&theirs));
+            let lacking = |a: &Index, b: &Index| -> Vec<String> {
+                let names = |i: &Index| -> std::collections::BTreeSet<String> { i.symbols.iter().flat_map(|(l, r)| r.iter().map(move |r| format!("{l}:{}", r.0))).chain(i.footprints.iter().flat_map(|(l, r)| r.iter().map(move |r| format!("{l}:{}", r.0)))).collect() };
+                names(a).difference(&names(b)).cloned().collect()
+            };
+            let (more, fewer) = (lacking(&got, &theirs), lacking(&theirs, &got));
+            println!("only downloaded: {} {:?}\nonly installed: {} {:?}", more.len(), &more[..more.len().min(10)], fewer.len(), &fewer[..fewer.len().min(10)]);
         }
     }
 }
