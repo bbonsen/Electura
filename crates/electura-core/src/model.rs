@@ -593,6 +593,43 @@ pub struct Footprint {
     /// so that they go back into a file of that format. Nothing in Electura shows or makes them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub foreign: BTreeMap<String, Vec<String>>,
+    /// The 3D models chosen for it; an empty list asks for the simple body. Not given: those of the
+    /// imported file, else the one KiCad names like the footprint (`electura_core::solid::model`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<FootprintModel>>,
+}
+
+/// A 3D model of a footprint. The project keeps the name of the file and not what is in it.
+///
+/// The model is scaled, turned about x, y and z in that order (degrees, clockwise when one looks
+/// along the axis towards zero, as in KiCad) and then shifted, in millimetres with y **up** and z up
+/// from the surface of the board.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FootprintModel {
+    /// A path within a folder of models, `Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step`.
+    pub file: String,
+    #[serde(default, skip_serializing_if = "is_origin")]
+    pub offset: [f64; 3],
+    #[serde(default, skip_serializing_if = "is_origin")]
+    pub rotate: [f64; 3],
+    #[serde(default = "true_size", skip_serializing_if = "is_true_size")]
+    pub scale: [f64; 3],
+}
+
+impl FootprintModel {
+    pub fn new(file: impl Into<String>) -> FootprintModel {
+        FootprintModel { file: file.into(), offset: [0.0; 3], rotate: [0.0; 3], scale: [1.0; 3] }
+    }
+}
+
+fn is_origin(v: &[f64; 3]) -> bool {
+    *v == [0.0; 3]
+}
+fn true_size() -> [f64; 3] {
+    [1.0; 3]
+}
+fn is_true_size(v: &[f64; 3]) -> bool {
+    *v == true_size()
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -335,6 +335,7 @@ here gives them their function.
 | `Part.props.height` | how high a part stands above the board, in millimetres: `5.2`. Without it the height follows from the footprint | `A3` |
 | `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted` | `S3` |
 | `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
+| `Footprint.models: [{file, offset, rotate, scale}]` | the 3D models chosen for a footprint: the name of the file, not its contents. An empty list asks for the simple body; left out, the model is the one of the imported file, else the one KiCad names like the footprint | `L2` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
 
 The poured copper of a zone is **not** stored in the file: it follows from the rest of the board

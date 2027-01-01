@@ -15,7 +15,10 @@ fn full() -> Value {
                 "props": { "power": "0.5", "rth": "40", "current": "0.12" }
             }]
         }],
-        "symbols": {}, "footprints": {},
+        "symbols": {}, "footprints": {
+            "x:Hole": { "id": "x:Hole", "name": "Hole", "pads": [], "graphics": [], "models": [{ "file": "X.3dshapes/Hole.step", "offset": [1.0, 0.0, 0.5], "rotate": [0.0, 0.0, 90.0], "scale": [2.0, 1.0, 1.0] }, { "file": "Plain.step" }] },
+            "x:Plain": { "id": "x:Plain", "name": "Plain", "pads": [], "graphics": [], "models": [] }
+        },
         "meta": { "repository": "owner/name", "fab": "jlcpcb" },
         "safety": {
             "standard": "iec61508",
