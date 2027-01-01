@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { existsSync, readdirSync } from 'node:fs';
 import { allowed, server } from '../../scripts/dev-server.mjs';
 import { features } from '../../scripts/features.mjs';
+import { help } from '../../scripts/help.mjs';
 
 test('only https and only the hosts in hosts.json', () => {
   assert.ok(allowed('https://easyeda.com/api/products/C1?version=6'));
@@ -21,6 +22,7 @@ test('the server serves the interface and nothing outside it, and lists the feat
   try {
     assert.match(await (await at('/')).text(), /<title>Electura/);
     assert.deepEqual(await (await at('/core/features.json')).json(), features());
+    assert.deepEqual(await (await at('/core/help.json')).json(), help());
     assert.equal((await at('/%2e%2e/package.json')).status === 200, false);
     assert.equal((await at('/proxy?url=' + encodeURIComponent('https://example.org/'))).status, 403);
     const post = async (body, type = 'application/json') => {

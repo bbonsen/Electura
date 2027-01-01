@@ -1,0 +1,61 @@
+/* Beside the drawing the help is a column of its own, between it and the panels on the right. */
+body.help-open #app {
+  grid-template-columns: 232px minmax(0, 1fr) 380px 288px;
+  grid-template-areas: "top top top top" "tabs tabs tabs tabs" "left stage help right" "left issues help right";
+}
+#help-beside { grid-area: help; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); }
+#help-beside[hidden] { display: none; }
+/* A small window has no room for a fourth column: the lists on the left give way. */
+@media (max-width: 1280px) {
+  body.help-open #app {
+    grid-template-columns: minmax(280px, 30%) minmax(0, 1fr) 288px;
+    grid-template-areas: "top top top" "tabs tabs tabs" "help stage right" "help issues right";
+  }
+  body.help-open #left { display: none; }
+  #help-beside { border-left: 0; border-right: 1px solid var(--border); }
+}
+.help-dialog { width: min(720px, 92vw) !important; }
+.help-dialog[open] { display: flex; }
+.help-dialog .help-view { height: min(760px, 80vh); flex: 1; min-width: 0; }
+
+.help-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.help-head { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px; border-bottom: 1px solid var(--border); }
+.help-head input { flex: 1; min-width: 0; height: 28px !important; margin: 0 6px; }
+.help-foot { flex: none; padding: 6px 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.help-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 32px; line-height: 1.55; user-select: text; outline: none; overflow-wrap: break-word; }
+.help-body h1 { margin: 0 0 8px; font-size: 19px; line-height: 1.3; }
+.help-body h2 { margin: 26px 0 6px; font-size: 15px; line-height: 1.35; }
+.help-body h3, .help-body h4 { margin: 18px 0 4px; font-size: 13px; line-height: 1.4; }
+.help-body section { scroll-margin-top: 8px; }
+.help-body section.found > :is(h2, h3, h4) { box-shadow: -8px 0 0 var(--panel), -11px 0 0 var(--accent); }
+.help-body p { margin: 0 0 8px; }
+.help-body :is(ul, ol) { margin: 0 0 8px; padding-left: 20px; }
+.help-body li { margin: 3px 0; }
+.help-body li > :last-child { margin-bottom: 0; }
+.help-body code, .help-body pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; background: var(--panel-2); border-radius: 4px; }
+.help-body code { padding: 1px 4px; }
+.help-body pre { margin: 0 0 8px; padding: 8px 10px; overflow-x: auto; }
+.help-body kbd { white-space: nowrap; }
+.help-go { display: inline; height: auto; padding: 0; white-space: normal; text-align: left; border-radius: 3px; color: var(--accent); user-select: text; }
+.help-go:hover { background: transparent; text-decoration: underline; }
+.help-body a { color: var(--accent); }
+.help-note { margin: 0 0 10px; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: var(--panel-2); }
+.help-note > :last-child { margin-bottom: 0; }
+.help-places { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 8px; font-size: 12px; color: var(--muted); }
+.help-places span { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px; }
+.help-places svg { width: 15px; height: 15px; flex: none; }
+.help-table { margin: 0 0 10px; overflow-x: auto; }
+.help-table table { border-collapse: collapse; width: 100%; }
+.help-table :is(th, td) { padding: 5px 8px 5px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.help-table th { font-size: 11px; font-weight: 600; color: var(--muted); }
+.help-keys > div { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.help-keys > div > :first-child { flex: 1; }
+.help-keys kbd { margin-left: 4px; }
+.help-hits { display: flex; flex-direction: column; gap: 2px; margin: 0 -10px; }
+.help-hits button { display: block; height: auto; padding: 7px 10px; text-align: left; white-space: normal; line-height: 1.45; }
+.help-hits button > span { display: block; }
+.help-hits button > :first-child { color: var(--muted); font-size: 12px; }
+.help-hits strong { color: var(--text); font-size: 13px; }
+.help-hits button > :last-child { font-size: 12px; color: var(--muted); }
+.help-hits button.active { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.help-hits mark { background: transparent; color: var(--text); font-weight: 600; }
