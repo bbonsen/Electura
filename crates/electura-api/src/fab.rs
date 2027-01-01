@@ -17,7 +17,7 @@ use crate::{Area, Command};
 pub const AREA: Area = Area {
     commands: &[
         Command { name: "fab.presets", about: "Board houses with their services, limits, upload steps, sources and what is not confirmed", run: |_| out(presets()) },
-        Command { name: "fab.export", about: "Files and check for a board house: {project, preset?, config? | all?, date?, bundle?, format?}; preset is <house>[/<service>]; format is gerber (Gerber, drill files and lists) or ipc2581 (one file with all of it)", run: export },
+        Command { name: "fab.export", about: "Files and check for a board house: {project, preset?, config? | all?, date?, bundle?, format?}; preset is <house>[/<service>]; format is gerber (Gerber, drill files and lists) or ipc2581 (one file with all of it; needs the date)", run: export },
         Command { name: "fab.read", about: "Read an archive of Gerber and drill files, or an IPC-2581 file, back: {data} in base64", run: read_back },
         Command { name: "fab.rules", about: "Give the board the limits of a board house: {project, preset?, config?}", run: rules },
     ],

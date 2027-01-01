@@ -196,8 +196,8 @@ fn what_is_cut_out_is_in_the_profile() {
     assert!(all(hole, "PolyStepSegment").is_empty());
 }
 
-#[test]
-fn holes_that_end_inside_the_board_have_a_layer_of_their_own() {
+/// The routed example with four layers and a via from the first to the second.
+fn four_layers() -> Project {
     let mut p = routed_example();
     let b = p.board.as_mut().unwrap();
     for (i, name) in ["In1.Cu", "In2.Cu"].iter().enumerate() {
@@ -207,6 +207,12 @@ fn holes_that_end_inside_the_board_have_a_layer_of_their_own() {
     b.vias.iter_mut().for_each(|v| v.to = 3);
     b.zones.iter_mut().for_each(|z| z.layer = 3);
     b.vias.push(Via { id: "blind".into(), net: "GND".into(), x: 48.0, y: 20.0, diameter: 0.6, drill: 0.3, from: 0, to: 1, ..Default::default() });
+    p
+}
+
+#[test]
+fn holes_that_end_inside_the_board_have_a_layer_of_their_own() {
+    let p = four_layers();
     let r = reading(&p);
     let l = layers(&r);
     let Form::Dot { x, y, r: radius } = l["Plated,1,2"].items[0].form else { panic!("a round hole") };
@@ -222,6 +228,53 @@ fn the_same_board_gives_the_same_file() {
     let p = routed_example();
     assert_eq!(text(&set(&p)), text(&set(&p)));
     assert_eq!(set(&p).uploads[0].name, "blinky-ipc2581.xml");
+}
+
+#[test]
+fn a_file_needs_a_date() {
+    let (preset, service) = find("generic", 2).unwrap();
+    for date in [None, Some("yesterday"), Some("2026-12-30")] {
+        let e = write_ipc2581(&routed_example(), preset, service, "blinky", date).err().unwrap();
+        assert!(e.contains("when it was made"), "{e}");
+    }
+}
+
+/// Needs `xmllint` and the schema of revision C, which is not ours to give away: its path goes in
+/// `IPC2581_SCHEMA`. Without it there is nothing to test.
+#[test]
+#[ignore]
+fn files_keep_to_the_schema() {
+    let Ok(schema) = std::env::var("IPC2581_SCHEMA") else { return println!("IPC2581_SCHEMA is not set: nothing was tested") };
+    let mut not_fitted = routed_example();
+    change(&mut not_fitted, "R1", |r| {
+        r.dnp = true;
+        r.value = String::new();
+        r.props.insert("lcsc".into(), "C 1\" <&é>".into());
+        r.props.insert("mpn".into(), "x\ny".into());
+    });
+    let mut cut = routed_example();
+    cut.board.as_mut().unwrap().add_cutout(Drawn::slot([30.0, 38.5], [38.0, 38.5], 1.5));
+    cut.board.as_mut().unwrap().stackup.copper[0].name = String::new();
+    let mut no_outline = routed_example();
+    no_outline.board.as_mut().unwrap().outline.clear();
+    let mut no_parts = routed_example();
+    no_parts.board.as_mut().unwrap().components.clear();
+    let mut nothing = no_parts.clone();
+    let b = nothing.board.as_mut().unwrap();
+    (b.tracks, b.vias, b.zones) = (vec![], vec![], vec![]);
+    let dir = std::env::temp_dir().join(format!("electura-schema-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut wrong = String::new();
+    for (name, p) in [("plain", routed_example()), ("four layers", four_layers()), ("not fitted", not_fitted), ("cut out", cut), ("no outline", no_outline), ("no parts", no_parts), ("nothing", nothing)] {
+        let file = dir.join(format!("{name}.xml"));
+        std::fs::write(&file, text(&set(&p))).unwrap();
+        let out = std::process::Command::new("xmllint").args(["--noout", "--schema", &schema]).arg(&file).output().unwrap();
+        if !out.status.success() {
+            wrong += &format!("{name}:\n{}\n", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(wrong.is_empty(), "{wrong}");
 }
 
 #[test]

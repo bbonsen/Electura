@@ -134,7 +134,7 @@ components are fitted.
 | Pick-and-place file | ✓ | `F1` |
 | One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic (not yet tried in their online viewers) | ◐ | `F1` |
 | Preview of the generated files, read back from the files themselves | ✓ | `F1` |
-| IPC-2581, revision C, per configuration, read back for the preview (not yet checked against the schema or in another viewer) | ◐ | `F2` |
+| IPC-2581, revision C, per configuration, read back for the preview (valid by the schema; not yet opened in a viewer that is not ours) | ◐ | `F2` |
 | ODB++ | ○ | `F2` |
 
 ### 2.9 Analysis
@@ -682,8 +682,9 @@ A pad with its hole, its mask and its paste becomes a pad stack; a net's lines a
 vias and milled slots a layer of their own. Parts that are not fitted stay in, with `populate="false"`, a
 line in words in the parts list and no count in the quantity. A rotation is applied first and the mirror
 after it, as KiCad does since 9.0.8. Its reader takes KiCad's files as well, which is how the tests compare
-copper, mask, paste, holes, outline, parts, pins and nets. The standard is not free, so the order of
-elements follows public examples. The XML reader and writer are the core's (`xml`), shared with Eagle.
+copper, mask, paste, holes, outline, parts, pins and nets. The text of the standard is not
+free, so what elements mean follows public examples; that they are in the right order is checked against
+the schema (`files_keep_to_the_schema`, with the path of a copy of your own in `IPC2581_SCHEMA`). The XML reader and writer are the core's (`xml`), shared with Eagle.
 
 **Altium** (`electura-altium`, `G2`). Altium's files are small file systems (Microsoft's compound file)
 with lists of properties and binary records in them. `cfb` reads and writes the container, `record` the

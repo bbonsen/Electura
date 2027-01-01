@@ -635,7 +635,7 @@ fn compare_ipc2581(board: &Board, dir: &str) -> usize {
     let files = export(board, dir);
     let out = files.dir.join("board.xml");
     kicad(&["pcb", "export", "ipc2581", "--version", "C", "-o", out.to_str().unwrap(), files.board.to_str().unwrap()]);
-    let ours = ipc2581::write(&board.project, &netlist(&board.project), &files.plot, &header(&files.plot, files.layers)).unwrap();
+    let ours = ipc2581::write(&board.project, &netlist(&board.project), &files.plot, &gerber::Header { date: Some("2026-12-30T12:00:00+01:00".into()), ..header(&files.plot, files.layers) }).unwrap();
     std::fs::write(files.dir.join("ours.xml"), &ours).unwrap();
     let (ours, theirs) = (ipc2581::read::read(&ours).unwrap(), ipc2581::read::read(&std::fs::read_to_string(&out).unwrap()).unwrap());
     for (name, image) in ours.layers.iter().chain(&theirs.layers) {

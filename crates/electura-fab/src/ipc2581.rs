@@ -522,6 +522,8 @@ fn stack(board: &Board, copper: usize, names: &mut Names) -> Stack {
 /// which corner is zero.
 pub fn write(project: &Project, netlist: &Netlist, plot: &Plot, header: &Header) -> Result<String, String> {
     let board = project.board.as_ref().ok_or("The project has no board yet.")?;
+    // The format has places for a date that may not stay empty.
+    let made = header.date.as_deref().filter(|d| is_moment(d)).ok_or("An IPC-2581 file must say when it was made: give the date and time, such as 2026-12-30T12:00:00+01:00.")?;
     let step = header.project.as_str();
     let copper = plot.layers.iter().filter(|l| matches!(l.kind, LayerKind::Copper(_))).count();
 
@@ -733,14 +735,16 @@ pub fn write(project: &Project, netlist: &Netlist, plot: &Plot, header: &Header)
     // All of it in order.
     let units = |name: &str| el(name).with("units", "MILLIMETER");
     let (bom_name, avl_name) = (format!("{step}_BOM"), "VENDORS");
+    // A bare board has no parts list: an empty one is not allowed.
+    let bare = items.is_empty();
     let content = el("Content").with("roleRef", "OWNER").inside(
-        [el("FunctionMode").with("mode", "ASSEMBLY"), el("StepRef").with("name", step)]
+        [el("FunctionMode").with("mode", if bare { "FABRICATION" } else { "ASSEMBLY" }), el("StepRef").with("name", step)]
             .into_iter()
             .chain(layers.iter().map(|l| el("LayerRef").with("name", l.get("name"))))
-            .chain([el("BomRef").with("name", bom_name.clone()), el("AvlRef").with("name", avl_name)])
+            .chain([el("BomRef").with("name", bom_name.clone()), el("AvlRef").with("name", avl_name)].into_iter().filter(|_| !bare))
             .chain([units("DictionaryStandard").inside(shapes.standard), units("DictionaryUser").inside(shapes.user)]),
     );
-    let date = |e: Element, name: &str| e.with_opt(name, header.date.clone());
+    let date = |e: Element, name: &str| e.with(name, made);
     let logistic = el("LogisticHeader").inside(
         [el("Role").with("id", "OWNER").with("roleFunction", "SENDER")].into_iter().chain(enterprises).chain([el("Person").with("name", "UNKNOWN").with("enterpriseRef", "UNKNOWN").with("roleRef", "OWNER")]),
     );
@@ -759,14 +763,20 @@ pub fn write(project: &Project, netlist: &Netlist, plot: &Plot, header: &Header)
         .with("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
         .with("xsi:schemaLocation", "http://webstds.ipc.org/2581 http://webstds.ipc.org/2581/IPC-2581C.xsd")
         .inside([
-            content,
-            logistic,
-            history,
-            el("Bom").with("name", bom_name).inside([el("BomHeader").with("revision", "1").with("assembly", step).inside([el("StepRef").with("name", step)])].into_iter().chain(items)),
-            el("Ecad").with("name", "DESIGN").inside([units("CadHeader").inside(specs), el("CadData").inside(layers.into_iter().chain([stackup, body]))]),
-            el("Avl").with("name", avl_name).inside([date(el("AvlHeader").with("title", "Parts").with("source", "Electura").with("author", "UNKNOWN"), "datetime").with("version", "1")].into_iter().chain(vendors)),
-        ]);
+            Some(content),
+            Some(logistic),
+            Some(history),
+            (!bare).then(|| el("Bom").with("name", bom_name).inside([el("BomHeader").with("revision", "1").with("assembly", step).inside([el("StepRef").with("name", step)])].into_iter().chain(items))),
+            Some(el("Ecad").with("name", "DESIGN").inside([units("CadHeader").inside(specs), el("CadData").inside(layers.into_iter().chain([stackup, body]))])),
+            (!bare).then(|| el("Avl").with("name", avl_name).inside([date(el("AvlHeader").with("title", "Parts").with("source", "Electura").with("author", "UNKNOWN"), "datetime").with("version", "1")].into_iter().chain(vendors))),
+        ].into_iter().flatten());
     Ok(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{}", to_text(&root)))
+}
+
+/// Whether a text starts with a date and a time to the second.
+fn is_moment(text: &str) -> bool {
+    let shape = "0000-00-00T00:00:00";
+    text.len() >= shape.len() && text.bytes().zip(shape.bytes()).all(|(c, s)| if s == b'0' { c.is_ascii_digit() } else { c == s })
 }
 
 fn side_of(comp: &BoardComponent, copper: usize) -> LayerKind {
