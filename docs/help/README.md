@@ -17,6 +17,7 @@ In the app, press `?` for help with what you are doing at that moment. It works 
 * [The electrical check](electrical-check.md): what each finding means
 * [Choosing parts](parts.md): the library, suppliers, parts lists and costs
 * [Your own components](library.md): symbols, footprints, parts from a datasheet
+* [A library for your company or team](team-library.md): approved parts with your own part numbers
 
 ## Board
 
