@@ -6,6 +6,7 @@
 //! * [`board`] — `.kicad_pcb` boards ⇄ the [`electura_core::Board`] of a project.
 //! * [`project`] — project files and custom rules ⇄ design rules and net classes.
 //! * [`net_names`] — what KiCad calls the nets of an exported project.
+//! * [`index`] — what KiCad's libraries hold, for a search over all of them.
 //! * [`netlist`] — reading the netlists KiCad exports, for comparing connectivity.
 //!
 //! The library never touches the file system: callers pass file contents as text, which keeps
@@ -13,6 +14,7 @@
 
 pub mod board;
 pub mod footprint;
+pub mod index;
 mod kept;
 pub mod net_names;
 pub mod netlist;
