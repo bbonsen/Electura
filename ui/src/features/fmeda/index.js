@@ -2,7 +2,7 @@
 // target is reached. The core calculates (`fmeda.*`); this dialog shows it and takes what only a
 // person can decide. Everything entered is in the project and can be undone.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { state, on, undo, redo, canUndo, canRedo, findBoard, goTo, select, selectBoard, setMode, sheetAt, showConfiguration } from '../../store.js';
 import { call } from '../../core.js';
 import { openTextFile, saveDataFile } from '../../platform.js';
@@ -125,7 +125,7 @@ function openPoints(result) {
   };
   const { errors, warnings, issues } = result;
   return h('section', {}, h('h3', {}, h('span', { class: 'badge ' + (errors ? 'error' : warnings ? 'warn' : 'ok') }, errors || warnings || '✓'), errors ? 'Still open' : warnings ? 'To look at' : 'Nothing is open'),
-    issues.map((i) => h('button', { class: 'fmeda-issue', onclick: () => jump(i) }, h('span', { class: 'dot ' + i.severity }), h('span', {}, i.message))));
+    issues.map((i) => h('div', { class: 'with-help' }, h('button', { class: 'fmeda-issue', onclick: () => jump(i) }, h('span', { class: 'dot ' + i.severity }), h('span', {}, i.message)), helpButton(`finding/fmeda/${i.code}`))));
 }
 
 // ---- the dialog --------------------------------------------------------------------------------------
@@ -139,7 +139,7 @@ function head(result) {
     h('span', { class: 'spacer' }),
     tool('undo', 'Undo', canUndo(), undo), tool('redo', 'Redo', canRedo(), redo),
     result.goals.length ? h('button', { class: 'outline', onclick: (e) => showMenu(e.currentTarget, [{ label: 'Workbook with formulas (.xlsx)…', action: () => act(() => save('xlsx')) }, { label: 'Table (.csv)…', action: () => act(() => save('csv')) }]) }, 'Save the report…') : null,
-    h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'));
+    h('button', { class: 'outline', onclick: () => dialog.close() }, 'Close'), helpButton('dialog/fmeda'));
 }
 
 /** The first goal: with it, all parts are filled in. */

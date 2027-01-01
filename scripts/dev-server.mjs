@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { features } from './features.mjs';
+import { help } from './help.mjs';
 
 const root = resolve(fileURLToPath(new URL('../ui', import.meta.url)));
 
@@ -80,10 +81,9 @@ export const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/proxy' && req.method === 'POST') return pass(req, res);
   if (url.pathname === '/proxy') return proxy(url.searchParams.get('url') || '', res);
-  // The folders as they are now, so that a new feature shows up on the next reload.
-  if (url.pathname === '/core/features.json') {
-    return res.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(features()));
-  }
+  // The folders and the help pages as they are now, so that a new one shows up on the next reload.
+  const made = { '/core/features.json': features, '/core/help.json': help }[url.pathname];
+  if (made) return res.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(made()));
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
   const file = join(root, rel || 'index.html');
   if (!file.startsWith(root)) return res.writeHead(403).end();

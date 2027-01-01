@@ -2,6 +2,7 @@
 // and currency prices are asked, and what the terms of the supplier ask of the user.
 
 import { h, fail, toast } from '../../ui.js';
+import { helpButton } from '../../shell.js';
 import { isDesktop, confirm } from '../../platform.js';
 import { sourceById, settings, change, hasKey, setKey, deleteKey, keyKept } from '../../suppliers.js';
 
@@ -83,7 +84,7 @@ export async function openSetup(dialog, id, done = () => {}) {
       s.place ? h('div', { class: 'fields' }, h('div', { class: 'section-title' }, 'Prices for'), code('country', 'Country', 2, 'NL', 'Two letters, such as NL'), code('currency', 'Currency', 3, 'EUR', 'That of the country')) : null,
       h('div', { class: 'section-title' }, 'Terms'), h('p', { class: 'small-print' }, `${s.terms} `, address(s.termsPage)),
       problem),
-    h('div', { class: 'dialog-foot' }, remove, h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: () => void save() }, 'Save the key')),
+    h('div', { class: 'dialog-foot' }, helpButton('dialog/supplier-key'), remove, h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: () => void save() }, 'Save the key')),
   );
   show();
   try { present = await hasKey(id); } catch (err) { problem.textContent = String(err?.message || err); }

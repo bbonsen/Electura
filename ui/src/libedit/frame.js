@@ -2,6 +2,7 @@
 // side panels. The editors fill in what is theirs.
 
 import { h, icon, hydrateIcons } from '../ui.js';
+import { register, helpButton } from '../shell.js';
 import { nextFrame } from '../frame.js';
 import * as platform from '../platform.js';
 import { Surface } from './surface.js';
@@ -29,8 +30,8 @@ export function createFrame(spec) {
   };
   const grid = h('select', { title: 'Grid', onchange: (e) => { surface.grid = +e.target.value; surface.redraw(); canvas.focus(); } },
     spec.grids.map(([v, label]) => h('option', { value: v, selected: v === spec.grid }, label)));
-  const dialog = h('dialog', { class: 'sheet-dialog libedit' },
-    h('div', { class: 'dialog-head' }, el.title, el.name, el.undo, el.redo, h('span', { class: 'spacer' }), ...(spec.actions || [])),
+  const dialog = h('dialog', { class: 'sheet-dialog libedit', dataset: { help: `dialog/${spec.id}` } },
+    h('div', { class: 'dialog-head' }, el.title, el.name, el.undo, el.redo, h('span', { class: 'spacer' }), ...(spec.actions || []), helpButton(`dialog/${spec.id}`)),
     h('div', { class: 'le-body' }, el.left,
       h('div', { class: 'le-stage' }, canvas, el.tools, el.options,
         h('div', { class: 'le-status' }, el.hint, el.position, grid,
@@ -51,7 +52,7 @@ export function createFrame(spec) {
 
   const drawTools = () => {
     for (const b of el.tools.querySelectorAll('button')) b.classList.toggle('active', b.dataset.tool === surface.tool);
-    el.hint.textContent = spec.hints[surface.tool] || '';
+    el.hint.replaceChildren(spec.hints[surface.tool] || '', ' ', helpButton(`tool/${spec.id}/${surface.tool}`));
     el.options.replaceChildren(...(spec.options?.(surface.tool) || []));
   };
   // A field that commits because its panel is being redrawn would commit into the next selection.
@@ -116,10 +117,22 @@ export function createFrame(spec) {
   };
 }
 
+/** The keys of an editor for the list in the help: its tools. */
+export const keysOf = (tools, group) => tools.filter((t) => t.key).map((t) => ({ key: t.key, title: t.tip, group }));
+register({
+  id: 'library-editors',
+  // What surface.js reads, and the saving above.
+  keys: [
+    ['R', 'Turn what is selected or being placed'], ['X', 'Mirror'], ['Del / Backspace', 'Delete what is selected; while drawing, take back a corner'], ['Enter', 'Finish the line or shape'],
+    ['ArrowLeft / ArrowRight / ArrowUp / ArrowDown', 'Move by one grid step, with Shift by ten'], ['F', 'Fit to window'], ['Space', 'Hold and drag to move the drawing'], ['Esc', 'One step back; with nothing left, close the editor'],
+    ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z / Ctrl+Y', 'Redo'], ['Ctrl+A', 'Select all'], ['Ctrl+D', 'Duplicate'], ['Ctrl+S', 'Save in your library'],
+  ].map(([key, title]) => ({ key, title, group: 'In the symbol and footprint editors' })),
+});
+
 /** Findings of a check as a panel section's content; a click selects what a finding is about. */
 export function findings(issues, okText, onPick) {
   if (!issues.length) return [h('div', { class: 'le-ok' }, okText)];
-  return issues.map((i) => h('button', { class: 'le-finding ' + i.severity, onclick: () => i.items?.length && onPick(i.items) }, i.message));
+  return issues.map((i) => h('div', { class: 'with-help' }, h('button', { class: 'le-finding ' + i.severity, onclick: () => i.items?.length && onPick(i.items) }, i.message), helpButton(`finding/library/${i.code}`)));
 }
 
 /** `Name with spaces` -> `Name_with_spaces`, for an id. */

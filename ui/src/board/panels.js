@@ -1,7 +1,7 @@
 // Board mode panels: layers, components and nets on the left, the inspector on the right, the
 // design rule check along the bottom, and the footprint chooser.
 
-import { register, entries, openDialog } from '../shell.js';
+import { register, entries, openDialog, helpButton } from '../shell.js';
 import { h, icon, toast, fail } from '../ui.js';
 import { confirm } from '../platform.js';
 import { nextFrame } from '../frame.js';
@@ -216,7 +216,7 @@ function drawBoardIssues(list) {
       selectBoard(keysOf(issue.items));
     },
   }, h('span', { class: 'dot ' + issue.severity }), h('span', {}, issue.message),
-  h('span', { class: 'where' }, issue.layer != null ? M.layerName(issue.layer, b) : ''))));
+  h('span', { class: 'where' }, issue.layer != null ? M.layerName(issue.layer, b) : ''), helpButton(`finding/drc/${issue.code}`))));
   if (!r.issues.length) list.replaceChildren(h('div', { class: 'muted', style: 'padding:6px 8px' }, 'The design rule check runs as you work. Nothing to fix.'));
 }
 
@@ -691,7 +691,7 @@ function drawChooser() {
     onSave: (made) => { chooser.pick = made.id; chooser.category = 'My footprints'; chooser.query = ''; drawChooser(); },
   });
   dlg.replaceChildren(
-    h('div', { class: 'dialog-head' }, h('span', { dataset: { icon: 'search' }, class: 'muted' }, icon('search')), search, h('button', { class: 'outline', onclick: () => dlg.close() }, 'Close')),
+    h('div', { class: 'dialog-head' }, h('span', { dataset: { icon: 'search' }, class: 'muted' }, icon('search')), search, h('button', { class: 'outline', onclick: () => dlg.close() }, 'Close'), helpButton('dialog/footprints')),
     h('div', { class: 'picker-body' },
       h('div', {}, categories.map((c) => h('div', {
         class: 'row' + (!q && chooser.category === c ? ' active' : ''),

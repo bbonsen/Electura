@@ -316,6 +316,18 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 2px 0; width: 100%;
 .dot.info { background: var(--muted); }
 .where { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 
+/* A question mark beside something, which opens the help about it. */
+.help-link { flex: none; width: 20px; height: 20px; padding: 0; justify-content: center; border-radius: 50%; color: var(--muted); opacity: 0.75; }
+.help-link:hover, .help-link:focus-visible { color: var(--text); opacity: 1; }
+.help-link svg { width: 15px; height: 15px; }
+#hint .help-link { margin: -4px -6px -4px 6px; vertical-align: middle; pointer-events: auto; }
+.with-help { display: flex; align-items: flex-start; }
+.with-help > :first-child { flex: 1; min-width: 0; }
+.with-help > .help-link { margin-top: 4px; }
+/* In a list of findings it shows on the row under the pointer, or with the focus in it. */
+.row .help-link, .with-help .help-link { opacity: 0; }
+.row:hover .help-link, .row:focus-within .help-link, .with-help:hover .help-link, .with-help:focus-within .help-link { opacity: 1; }
+
 /* ---- dialogs and menus ------------------------------------------------------------------------ */
 
 dialog.sheet-dialog {

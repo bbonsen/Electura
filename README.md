@@ -17,6 +17,9 @@ you the first time; the release notes say how to open the app anyway.
 
 * **Schematic editor** — place, wire, label, move with wires following, rotate, flip, copy and
   paste, undo and redo, light and dark theme.
+* **Help** (`?`) — pages about what you are doing at that moment, with a search and first steps from the example
+  to fabrication files. They are part of the app and work without internet. The same pages are in
+  [docs/help](docs/help/README.md).
 * **Several projects at once** — each in a tab, with its own undo, view and conversation with the
   assistant. All of them are there again the next time you start Electura.
 * **Find** (`Ctrl+F`) — a part by reference, value or part number, a net, a note or a sub-sheet, on
@@ -260,8 +263,8 @@ Then ask, for example: "Check the schematic, fix what is wrong and save it."
 
 `Ctrl+F` (`⌘F` on a Mac) finds things on the sheets, `Ctrl+Shift+P` (`⌘⇧P`) every command by name.
 `Ctrl+N`, `Ctrl+O`, `Ctrl+S` and `Ctrl+W` start, open, save and close a project, and `Ctrl+Tab` goes to the
-next one that is open (a browser keeps some of these for itself). On a Mac the *File* and *Tools* menus are in
-the menu bar too.
+next one that is open (a browser keeps some of these for itself). On a Mac the *File*, *Tools* and *Help* menus
+are in the menu bar too. All keys: [docs/help/keys.md](docs/help/keys.md).
 
 On the board (`F1` schematic, `F2` board):
 
@@ -312,6 +315,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-mcp` | The Model Context Protocol server for outside agents |
 | `crates/electura-app` | Desktop shell (Tauri 2) |
 | `ui/` | The interface: plain ES modules and a canvas, no build step. New features go in `ui/src/features/` |
+| `docs/help/` | The help, for the app and for reading here |
 | `hosts.json` | The hosts the app may reach |
 
 ## Part data

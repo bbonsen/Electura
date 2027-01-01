@@ -1,6 +1,7 @@
 // What the panels for voltage drop and heat are made of.
 
 import { h, toast } from '../../ui.js';
+import { helpButton } from '../../shell.js';
 import { state, configuration, findBoard, selectBoard } from '../../store.js';
 import { centerOnBoard, setLayer } from '../../board/editor.js';
 
@@ -35,13 +36,13 @@ export const link = (text, place) => h('button', { title: 'Show it on the board'
 
 const SEVERE = { error: 'Error', warning: 'Warning', info: 'Note' };
 
-/** Findings, each a button that leads to its place, and what they rest on. */
-export function findingsView(r) {
+/** Findings, each a button that leads to its place, and what they rest on. `kind`: 'voltage' or 'heat', for the help. */
+export function findingsView(r, kind) {
   return h('section', {}, h('h3', {}, 'Findings'),
     r.findings.map((f) => {
       const place = f.x != null || f.items.length;
-      return h(place ? 'button' : 'div', { class: 'analysis-finding', title: place ? 'Show it on the board' : null, onclick: place ? () => goTo(f) : null },
-        h('span', { class: 'dot ' + f.severity, role: 'img', 'aria-label': SEVERE[f.severity] }), h('span', {}, f.message));
+      return h('div', { class: 'with-help' }, h(place ? 'button' : 'div', { class: 'analysis-finding', title: place ? 'Show it on the board' : null, onclick: place ? () => goTo(f) : null },
+        h('span', { class: 'dot ' + f.severity, role: 'img', 'aria-label': SEVERE[f.severity] }), h('span', {}, f.message)), helpButton(`finding/${kind}/${f.code}`));
     }));
 }
 export const assumptionsView = (r) => h('section', {}, h('h3', {}, 'What this rests on'), h('ul', {}, r.assumptions.map((a) => h('li', {}, a))));

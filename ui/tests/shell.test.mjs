@@ -81,8 +81,9 @@ test('the menu bar of the system has the same entries', async () => {
     { menu: 'tools', group: 'Odd', label: 'Letters', key: 'Alt+Q', action: () => done.push('letters') },
     { menu: 'tools', group: 'Odd', label: 'Not now', when: () => false, action: () => done.push('no') },
   ] });
-  const [file, tools] = shell.systemMenus();
+  const [file, tools, help] = shell.systemMenus();
   assert.deepEqual([file.label, tools.label], ['File', 'Tools']);
+  assert.equal(help, undefined, 'a menu without entries stays away');
   assert.deepEqual(file.items.find((x) => x.label === 'Keep'), { id: 'file/project/Keep', label: 'Keep', key: 'Ctrl+Alt+K' });
   assert.deepEqual(file.items.find((x) => x.label === 'Export').items.find((x) => x.label === 'Parcel'), { id: 'file/export/Parcel', label: 'Parcel' });
   const odd = tools.items.slice(tools.items.findIndex((x) => x.heading === 'Odd'));

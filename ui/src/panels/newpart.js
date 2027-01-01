@@ -1,6 +1,6 @@
 // "New component": describe a part by its pin table and get a tidy box symbol for it.
 
-import { register } from '../shell.js';
+import { register, helpButton } from '../shell.js';
 import { nextFrame } from '../frame.js';
 import { h, fail } from '../ui.js';
 import { call } from '../core.js';
@@ -176,7 +176,7 @@ function build(editing) {
   const paste = h('textarea', { rows: 5, placeholder: '1 VCC power_in\n2 IN input\n3 OUT output\n4 GND' });
   dialog.replaceChildren(
     h('div', { class: 'dialog-head' }, h('strong', {}, editing ? 'Edit component' : 'New component'), h('span', { class: 'spacer' }),
-      h('span', { class: 'muted' }, 'A box symbol is drawn from the pin table.')),
+      h('span', { class: 'muted' }, 'A box symbol is drawn from the pin table.'), helpButton('dialog/newpart')),
     h('div', { class: 'newpart-body' },
       h('div', { class: 'fields' },
         h('div', { class: 'field' }, h('label', {}, 'Name'), els.name),

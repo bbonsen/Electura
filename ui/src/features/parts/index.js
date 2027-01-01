@@ -4,7 +4,7 @@
 // Prices are never part of the project. They are in memory until the page is closed, each with its
 // source and the time it was asked for.
 
-import { register, style, openDialog } from '../../shell.js';
+import { register, style, openDialog, helpButton } from '../../shell.js';
 import { state } from '../../store.js';
 import { call } from '../../core.js';
 import { isDesktop, openTextFile, saveTextFile } from '../../platform.js';
@@ -96,7 +96,7 @@ function head() {
     h('label', { class: 'cost-pick' }, h('span', {}, 'Boards'), boards),
     configs.length ? pick('Configuration', now.config, configs.map((c) => [c.id, c.name]), (id) => { now.config = id; update(); }) : null,
     currencies.length > 1 ? pick('Prefer', now.currency || now.report.currency, currencies.map((c) => [c, c]), (c) => { now.currency = c; update(); }) : null,
-    h('span', { class: 'spacer' }), h('button', { onclick: () => dialog.close() }, 'Close'));
+    h('span', { class: 'spacer' }), h('button', { onclick: () => dialog.close() }, 'Close'), helpButton('dialog/cost'));
 }
 
 function sourceRow(s) {
