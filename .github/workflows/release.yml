@@ -81,7 +81,7 @@ jobs:
         run: |
           version=$(node -p "require('./crates/electura-app/tauri.conf.json').version")
           mkdir -p out "tools/electura-tools-$version"
-          find target -path '*/release/bundle/*' -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} out/ \;
+          find target -path '*/release/bundle/*' -type f \( -name 'Electura*.dmg' -o -name 'Electura*-setup.exe' -o -name 'Electura*.AppImage' -o -name 'Electura*.deb' -o -name 'Electura*.rpm' \) -exec cp {} out/ \;
           tools="tools/electura-tools-$version"
           cp LICENSE-MIT LICENSE-APACHE target/ship/THIRD-PARTY-NOTICES.txt "$tools/"
           for p in electura electura-mcp; do
