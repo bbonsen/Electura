@@ -30,6 +30,8 @@ const { Camera, FROM } = await import('../src/features/view3d/camera.js');
 const { bytes, decode, boxOf, pick } = await import('../src/features/view3d/scene.js');
 const { Renderer } = await import('../src/features/view3d/render.js');
 const view = await import('../src/features/view3d/index.js');
+const { compose, modelOf } = await import('../src/features/view3d/models.js');
+const { addModel } = await import('../src/kicad/index.js');
 if (!skip) await loadCore();
 await shell.stylesLoaded();
 shell.start();
@@ -103,6 +105,22 @@ test('base64 and meshes', () => {
   assert.deepEqual([[...m.points], [...m.looks], [...m.triangles]], [[1, 2, 3], [0, 0, 129, 5], [0, 0, 0]]);
 });
 
+test('copies of a model stand where the core says, also turned, stretched and mirrored', () => {
+  const body = { points: new Float32Array(9), looks: new Uint8Array(12), triangles: new Uint32Array([0, 1, 2]) };
+  const model = { points: new Float32Array([0, 0, 0, 2, 0, 0, 0, 1, 0]), normals: new Int8Array([0, 0, 127, 0, 90, 90, 0, 0, 127]), colors: new Uint8Array([0, 0, 1]), triangles: new Uint32Array([0, 1, 2]), palette: [[10, 20, 30], [210, 209, 199]] };
+  const parts = [{ ref: 'A', points: [0, 3], triangles: [0, 1] }, { ref: 'B', models: [{ file: 'm', at: [0, 1, 0, -1, 0, 0, 0, 0, 1, 5, 6, 7] }, { file: 'm', at: [1, 0, 0, 0, 1, 0, 0, 0, -2, 0, 0, 0] }] }, { ref: 'C', models: [{ file: 'not there', at: [] }] }];
+  const materials = [{ color: [0, 0, 0], metal: false }];
+  const all = compose(body, parts, materials, (f) => (f === 'm' ? model : null));
+  assert.deepEqual([parts[1].points, parts[1].triangles, parts[2].points], [[3, 9], [1, 3], [9, 9]]);
+  near([...all.points.slice(9, 18)], [5, 6, 7, 5, 8, 7, 4, 6, 7]);
+  assert.deepEqual([...all.triangles], [0, 1, 2, 3, 4, 5, 6, 8, 7], 'the mirrored one runs the other way');
+  const normal = (i) => [...new Int8Array(all.looks.buffer, i * 4, 3)];
+  assert.deepEqual([normal(3), normal(4), normal(6)], [[0, 0, 127], [-90, 0, 90], [0, 0, -127]]);
+  near(normal(7), [0, 114, -57], 1);
+  assert.deepEqual(materials.slice(1), [{ color: [10, 20, 30], metal: false }, { color: [210, 209, 199], metal: true }]);
+  assert.deepEqual([all.looks[3 * 4 + 3], all.looks[5 * 4 + 3]], [1, 2]);
+});
+
 // ---- in the window -----------------------------------------------------------------------------------------
 
 function example() {
@@ -158,6 +176,52 @@ test('a height is entered for a part, and undone', { skip }, () => {
   undo();
   undo();
   assert.deepEqual(height(), [1.25, 'usual']);
+  view.close();
+});
+
+/** A block of 10 x 8 mm, written as a STEP file by the core. */
+function block(thickness) {
+  const project = example();
+  Object.assign(project.board, { outline: [[-5, -4], [5, -4], [5, 4], [-5, 4]], components: [], tracks: [], vias: [], zones: [] });
+  project.board.stackup.thickness = thickness;
+  return call('export.step', { project }).text;
+}
+
+test('a model of one\'s own takes the place of the body, in the picture and in the STEP file, and can be undone', { skip }, async () => {
+  setProject(example());
+  view.open();
+  const part = () => view.bodies().parts.find((x) => x.ref === 'C1');
+  const footprint = part().footprint, before = part().height;
+  await until(() => !modelOf('block.step') && !part().models);
+  await addModel('block.step', block(3));
+  view.setModels(footprint, [{ file: 'block.step', offset: [0, 0, 0.5] }]);
+  await until(() => part().models);
+  assert.deepEqual([part().height, part().basis], [3.5, 'model']);
+  const [a, b] = part().box;
+  near([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [10, 8, 3], 1e-4);
+  selectBoard(['c:C1']);
+  assert.match(panel().textContent, /block\.step is shown/);
+  const field = panel().all().find((x) => x.dataset.place === 'offset2');
+  field.value = '1,5';
+  field.dispatch('change');
+  assert.equal(part().height, 4.5);
+
+  const saved = [];
+  globalThis.Blob = class extends Blob { constructor(data, o) { super(data, o); saved.push(data[0]); } };
+  click('Export STEP');
+  await until(() => saved.some((t) => typeof t === 'string' && t.startsWith('ISO-10303-21')));
+  assert.match(saved.find((t) => typeof t === 'string' && t.startsWith('ISO')), /'Circuit board, 3 mm'/, 'the file of the model is in it');
+
+  click('Simple body');
+  assert.deepEqual([part().models, part().height], [undefined, before]);
+  assert.match(panel().textContent, /None: a simple body/);
+  click('Reset');
+  assert.equal(state.project.footprints[footprint].models, undefined);
+  for (let i = 0; i < 4; i++) undo();
+  assert.equal(part().height, before);
+  view.setModels(footprint, [{ file: 'lost.step' }]);
+  await until(() => /lost\.step is not on this computer/.test(panel().textContent));
+  assert.equal(part().height, before);
   view.close();
 });
 

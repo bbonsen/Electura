@@ -1,12 +1,17 @@
 // The component library: built-in symbols from the core plus the user's own libraries
-// (imported KiCad libraries, parts fetched from LCSC, components they defined), kept in IndexedDB.
+// (imported KiCad libraries, parts fetched from LCSC, components they defined), kept in IndexedDB,
+// plus KiCad's own libraries where they are in use (kicad/index.js). Of those only an index is at hand:
+// `fetchSymbol` and `fetchFootprint` get the drawings.
 
 import { call } from './core.js';
+import * as kicad from './kicad/index.js';
 
 let builtin = [];
 /** name -> [symbols] */
 const userLibs = new Map();
-let index = [];
+/** One's own and built-in ones in library order, and in the order of a search: short names first. */
+let index = [], ranked = [];
+const byName = new Intl.Collator('en', { numeric: true }).compare;
 /** Footprints: those that came with imported parts, one's own, and whole libraries. By id. */
 const footprints = new Map();
 /** Footprint id -> the library it was imported with; '' when it came by itself. */
@@ -57,6 +62,7 @@ function reindex() {
   };
   for (const s of builtin) add(s, s.category || 'Other');
   for (const [lib, syms] of userLibs) for (const s of syms) add(s, lib);
+  ranked = [...index].sort((a, b) => a.name.length - b.name.length || byName(a.name, b.name));
 }
 
 export async function initLibrary() {
@@ -72,37 +78,53 @@ export async function initLibrary() {
   reindex();
 }
 
-/** [{ name, count, user }]: built-in categories in library order, then the user's libraries. */
+/** What the category of a library of KiCad begins with, to tell it from one of the user's with its name. */
+const KICAD = 'kicad:';
+
+/** [{ id, name, count, user, kicad }]: built-in categories in library order, the user's libraries, KiCad's. */
 export function categories() {
   const out = new Map();
   for (const e of index) {
-    if (!out.has(e.lib)) out.set(e.lib, { name: e.lib, count: 0, user: userLibs.has(e.lib) });
+    if (!out.has(e.lib)) out.set(e.lib, { id: e.lib, name: e.lib, count: 0, user: userLibs.has(e.lib) });
     out.get(e.lib).count++;
   }
-  return [...out.values()];
+  return [...out.values(), ...kicad.contents().libraries.map((l) => ({ ...l, id: KICAD + l.name, kicad: true }))];
 }
 
-export const libraryCount = () => index.length;
+export const libraryCount = () => index.length + kicad.contents().entries.length;
 
-/** Symbols matching every word of the query, best match first. */
+/**
+ * Symbols matching every word of the query, best match first; of two that match alike, those of the app
+ * and of the user come before KiCad's. Those of KiCad have `outline` set: facts, and no drawing yet.
+ */
 export function search(query, category = null, limit = 300) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const q = words.join(' ');
-  const hits = [];
-  for (const e of index) {
-    if (category && e.lib !== category) continue;
-    if (!words.every((w) => e.hay.includes(w))) continue;
-    const rank = !q ? 5 : e.name === q ? 0 : e.name.startsWith(q) ? 1 : e.name.includes(words[0]) ? 2 : 3;
-    hits.push({ e, rank });
-  }
-  if (q) hits.sort((a, b) => a.rank - b.rank || a.e.name.length - b.e.name.length || a.e.name.localeCompare(b.e.name, undefined, { numeric: true }));
-  return hits.slice(0, limit).map((x) => ({ ...x.e.sym, _lib: x.e.lib }));
+  const theirs = category?.startsWith(KICAD) ? category.slice(KICAD.length) : null;
+  // Both lists are in their order already, so what matches alike needs no sorting.
+  const found = Array.from({ length: 8 }, () => []);
+  const look = (list, lib, later) => {
+    for (const e of list) {
+      if (lib && e.lib !== lib) continue;
+      if (!words.every((w) => e.hay.includes(w))) continue;
+      const rank = !q ? 0 : e.name === q ? 0 : e.name.startsWith(q) ? 1 : e.name.includes(words[0]) ? 2 : 3;
+      found[rank * 2 + later].push(e);
+    }
+  };
+  if (theirs === null) look(q ? ranked : index, category, 0);
+  if (!category || theirs !== null) look(kicad.contents().entries, theirs, 1);
+  return found.flat().slice(0, limit).map((e) => ({ ...e.sym, _lib: e.lib }));
 }
 
 export const powerSymbols = () => builtin.filter((s) => s.power);
 /** The symbols in the user's own libraries. */
 export const ownSymbols = () => index.filter((e) => userLibs.has(e.lib)).map((e) => e.sym);
-export const findSymbol = (id) => index.find((e) => e.sym.id === id)?.sym;
+/** Is this result of a search one of KiCad's libraries, and not of the user's or the app's? */
+export const isKicad = (sym) => !!sym.outline || (!!kicad.symbolNow(sym.id) && !index.some((e) => e.sym.id === sym.id));
+/** A symbol with its drawing that is at hand: of KiCad's only those that were fetched. */
+export const findSymbol = (id) => index.find((e) => e.sym.id === id)?.sym || kicad.symbolNow(id) || undefined;
+/** The same, also when it has to be read first. */
+export async function fetchSymbol(id) { return findSymbol(id) || kicad.symbol(id); }
 
 /** Add or replace symbols in one of the user's libraries. */
 export async function addToLibrary(name, symbols) {
@@ -130,7 +152,12 @@ export async function removeSymbols(name, ids) {
   await dbWrite((store) => store.put({ name, symbols: left }));
 }
 
-export const findFootprint = (id) => footprints.get(id);
+/** A footprint that is at hand. */
+export const findFootprint = (id) => footprints.get(id) || kicad.footprintNow(id) || undefined;
+/** One of the user's own: drawn, imported, or come with a part. */
+export const ownFootprint = (id) => footprints.get(id);
+/** The same, also when it has to be read from KiCad's libraries first; null when there is none. */
+export async function fetchFootprint(id) { return footprints.get(id) || kicad.footprint(id); }
 /** Footprints that came with imported parts (LCSC, KiCad), one's own and those of imported libraries. */
 export const allFootprints = () => [...footprints.values()];
 /** The library a footprint was imported with, or ''. */

@@ -34,7 +34,7 @@ export function textWidth(text, size, weight = 400) {
 }
 
 const font = (ctx, size, weight = 400) => { ctx.font = `${weight} ${size}px ${FONT}`; };
-const cleanName = (s) => (s || '').replace(/~\{([^}]*)\}/g, '$1');
+const cleanName = (s) => (s || '').replace(/[~_^]\{([^}]*)\}/g, '$1');
 
 // ---------------------------------------------------------------------------------------------
 // Symbols

@@ -4,7 +4,8 @@
 import { h, fail } from '../ui.js';
 import { call } from '../core.js';
 import * as lib from '../library.js';
-import { catalog } from '../board/board.js';
+import * as kicad from '../kicad/index.js';
+import { catalog, footprintByName } from '../board/board.js';
 
 /** Choices by found part, kept while the picker is open. */
 const choices = new WeakMap();
@@ -17,7 +18,9 @@ const choiceOf = (part) => {
 
 /** What the core suggests. Pins go along only for the chosen symbol: a library can be large. */
 function suggest(part, c) {
-  const symbols = lib.ownSymbols().map((s) => ({ id: s.id, name: s.name, props: s.props || {}, power: !!s.power, pins: s.id === c.symbol ? s.pins || [] : [] }));
+  // The core knows its own symbols; of KiCad's only the chosen one matters.
+  const theirs = kicad.symbolNow(c.symbol);
+  const symbols = [...lib.ownSymbols(), ...(theirs ? [theirs] : [])].map((s) => ({ id: s.id, name: s.name, props: s.props || {}, power: !!s.power, pins: s.id === c.symbol ? s.pins || [] : [] }));
   try {
     c.fit = call('parts.fit', { part, symbols, ...(c.symbol ? { symbol: c.symbol } : {}) });
   } catch (err) {
@@ -40,7 +43,8 @@ const matching = {
   symbol: (words) => lib.search(words, null, 40).filter((s) => !s.power).map((s) => ({ id: s.id, name: s.name, why: s._lib })),
   footprint: (words) => {
     const all = words.toLowerCase().split(/\s+/).filter(Boolean);
-    return [...lib.allFootprints(), ...catalog()].filter((f) => all.every((w) => `${f.id} ${f.description || ''}`.toLowerCase().includes(w))).slice(0, 40).map((f) => ({ id: f.id, name: (f.name || f.id).split(':').pop(), why: '' }));
+    const own = [...lib.allFootprints(), ...catalog()], ids = new Set(own.map((f) => f.id));
+    return [...own, ...kicad.contents().footprints.filter((f) => !ids.has(f.id))].filter((f) => all.every((w) => (f.hay || `${f.id} ${f.description || ''}`.toLowerCase()).includes(w))).slice(0, 40).map((f) => ({ id: f.id, name: (f.name || f.id).split(':').pop(), why: '' }));
   },
 };
 
@@ -55,8 +59,13 @@ export function fitFields(part, changed) {
     const option = (x) => h('option', { value: x.id, selected: x.id === c[kind] }, x.name);
     const select = h('select', {
       'aria-label': label,
-      onchange: () => {
-        c[kind] = select.value;
+      onchange: async () => {
+        const value = select.value;
+        // One of KiCad's has to be read first.
+        if (kind === 'symbol' ? !lib.findSymbol(value) : value !== NONE && !footprintByName(value)) {
+          try { await (kind === 'symbol' ? lib.fetchSymbol(value) : lib.fetchFootprint(value)); } catch (err) { return fail(err); }
+        }
+        c[kind] = value;
         if (kind === 'symbol') suggest(part, c);
         changed();
       },

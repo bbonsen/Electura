@@ -20,11 +20,13 @@ import { openFootprintEditor } from '../libedit/footprint.js';
 import { countFindings } from '../panels/findings.js';
 import { fitField, useOf } from '../panels/fit.js';
 import * as lib from '../library.js';
+import * as kicad from '../kicad/index.js';
 
 const pcb = () => state.pcb;
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => String(Math.round(v * 1000) / 1000);
 const short = (name) => (name || '').split(':').pop();
+const byName = new Intl.Collator('en', { numeric: true }).compare;
 
 // ---- left: layers ----------------------------------------------------------------------------------
 
@@ -591,6 +593,9 @@ function pinFindings(fp, ref) {
   }
 }
 
+/** What the category of a library of KiCad begins with. */
+const KICAD = 'kicad:';
+
 function chooserEntries() {
   const entries = new Map();
   for (const e of catalog()) entries.set(e.id || e.name, { id: e.id || e.name, name: e.name || e.id, description: e.description || '', category: e.category || 'Standard', pads: e.pads });
@@ -598,8 +603,9 @@ function chooserEntries() {
     if (fp?.id && !entries.has(fp.id)) entries.set(fp.id, { id: fp.id, name: short(fp.name || fp.id), description: fp.description || '', category, pads: new Set((fp.pads || []).map((p) => p.number).filter(Boolean)).size });
   };
   const inLibrary = (fp) => (fp.id.startsWith('user:') ? 'My footprints' : lib.footprintLibrary(fp.id) || 'Imported parts');
-  for (const fp of Object.values(state.project.footprints || {})) if (fp?.id) add(fp, lib.findFootprint(fp.id) ? inLibrary(fp) : 'In this project');
+  for (const fp of Object.values(state.project.footprints || {})) if (fp?.id) add(fp, lib.ownFootprint(fp.id) ? inLibrary(fp) : 'In this project');
   for (const fp of lib.allFootprints()) add(fp, inLibrary(fp));
+  for (const f of kicad.contents().footprints) if (!entries.has(f.id)) entries.set(f.id, { id: f.id, name: f.name, description: f.description, category: KICAD + f.library, pads: f.pads, hay: f.hay, kicad: true });
   return [...entries.values()];
 }
 
@@ -617,6 +623,7 @@ export function openFootprintChooser(ref) {
   drawChooser();
   openDialog('footprints');
   $('footprints').querySelector('input')?.focus();
+  withKicad();
 }
 
 /** Choose a footprint without a part in the schematic: a mounting hole, a logo. For `ref`, or to put down. */
@@ -625,12 +632,13 @@ export function openFreeChooser(ref = null) {
   drawChooser();
   openDialog('footprints');
   $('footprints').querySelector('input')?.focus();
+  withKicad();
 }
 
 /** Take footprints out of the library, after asking: one, or those of the library `library`. */
 async function removeFootprints(ids, library = '') {
   const names = [...new Set(ids.flatMap((id) => lib.usersOfFootprint(id)))];
-  const what = library ? `the footprint library ${library} with ${ids.length === 1 ? 'its one footprint' : `its ${ids.length} footprints`}` : short(lib.findFootprint(ids[0]).name || ids[0]);
+  const what = library ? `the footprint library ${library} with ${ids.length === 1 ? 'its one footprint' : `its ${ids.length} footprints`}` : short(lib.ownFootprint(ids[0]).name || ids[0]);
   const users = names.length ? ` ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} in your library ${names.length === 1 ? 'uses' : 'use'} ${ids.length === 1 ? 'it' : 'them'} and will have no footprint on a new board.` : '';
   if (!await confirm(`Delete ${what} from your library? This cannot be undone. Boards that use ${ids.length === 1 ? 'it' : 'them'} keep ${ids.length === 1 ? 'it' : 'them'}.${users}`)) return;
   try {
@@ -642,6 +650,23 @@ async function removeFootprints(ids, library = '') {
   if (!footprintByName(chooser.pick)) chooser.pick = null;
   if (chooser.category === library || !chooserEntries().some((e) => e.category === chooser.category)) chooser.category = 'All';
   drawChooser();
+}
+
+/** Read the footprint in view from KiCad's libraries. */
+async function fetchPick(name) {
+  if (chooser.fetching === name) return;
+  chooser.fetching = name;
+  let fp = null;
+  try { fp = await lib.fetchFootprint(name); } catch (err) { fail(err); }
+  chooser.fetching = null;
+  if (!fp) chooser.failed = name;
+  if ($('footprints').open && chooser.pick === name) drawChooser();
+}
+
+/** KiCad's footprints come into the list once they have been read. */
+function withKicad() {
+  if (kicad.isReady()) return;
+  kicad.load().then(() => { if ($('footprints').open) { const { selectionStart: at } = document.activeElement || {}; drawChooser(); const f = $('footprints').querySelector('input'); f?.focus(); if (at != null) f?.setSelectionRange?.(at, at); } }).catch(fail);
 }
 
 function drawChooser() {
@@ -657,20 +682,22 @@ function drawChooser() {
   let shown;
   if (q) {
     const words = q.split(/\s+/);
-    shown = entries.filter((e) => words.every((w) => (e.name + ' ' + e.description + ' ' + e.id).toLowerCase().includes(w)));
+    shown = entries.filter((e) => { const hay = e.hay || (e.name + ' ' + e.description + ' ' + e.id).toLowerCase(); return words.every((w) => hay.includes(w)); });
   } else if (chooser.category === 'Suggested') {
     shown = chooser.suggested.map((id) => byId.get(id) || { id, name: short(id), description: '', category: 'Suggested', pads: pins });
   } else {
     shown = chooser.category === 'All' ? entries : entries.filter((e) => e.category === chooser.category);
   }
   // Packages with the right number of pads first.
-  if (free) shown = [...shown].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  else if (q || chooser.category !== 'Suggested') shown = [...shown].sort((a, b) => (a.pads === pins ? 0 : 1) - (b.pads === pins ? 0 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (free) shown = [...shown].sort((a, b) => !!a.kicad - !!b.kicad || byName(a.name, b.name));
+  else if (q || chooser.category !== 'Suggested') shown = [...shown].sort((a, b) => (a.pads === pins ? 0 : 1) - (b.pads === pins ? 0 : 1) || !!a.kicad - !!b.kicad || byName(a.name, b.name));
   const more = shown.length > 300;
   shown = shown.slice(0, 300);
 
   const pick = chooser.pick;
   const fp = pick ? footprintByName(pick) : null;
+  const coming = !!pick && !fp && !!byId.get(pick)?.kicad && chooser.failed !== pick;
+  if (coming) void fetchPick(pick);
   const others = free ? [] : alike(ref);
   const canvas = h('canvas', { class: 'preview' });
   const mismatch = fp && !free ? pinFindings(fp, ref) : [];
@@ -696,19 +723,19 @@ function drawChooser() {
       h('div', {}, categories.map((c) => h('div', {
         class: 'row' + (!q && chooser.category === c ? ' active' : ''),
         onclick: () => { chooser.category = c; chooser.query = ''; drawChooser(); },
-      }, h('span', { class: 'name' }, c)))),
+      }, h('span', { class: 'name', title: c.startsWith(KICAD) ? `${c.slice(KICAD.length)}, of KiCad` : c }, c.startsWith(KICAD) ? c.slice(KICAD.length) : c)))),
       h('div', {}, shown.length ? shown.map((e) => h('div', {
         class: 'result' + (e.id === pick ? ' active' : ''),
         onclick: () => { chooser.pick = e.id; drawChooser(); },
         ondblclick: use,
-      }, h('span', { class: 'title' }, e.name), h('span', { class: 'meta' }, e.pads ? `${e.pads} pads` : ''), h('span', { class: 'desc' }, e.description || e.category)))
+      }, h('span', { class: 'title' }, e.name), h('span', { class: 'meta' }, e.pads ? `${e.pads} pads` : ''), h('span', { class: 'desc' }, e.description || e.category.replace(KICAD, ''))))
         : h('div', { class: 'empty' }, q ? 'No footprint matches. Parts from LCSC bring their own footprint; or draw your own with the button below.' : 'Nothing here yet.'),
       more ? h('div', { class: 'empty' }, 'More than 300 matches: type a few more letters.') : null),
       h('div', { class: 'detail' },
         h('div', {}, h('h3', {}, free ? (ref ? `Footprint for ${ref}` : 'Mounting hole or logo') : `Footprint for ${ref}`),
           h('p', {}, free ? 'It is only on the board. Updating from the schematic leaves it alone.' : [sc?.value, `${pins} ${pins === 1 ? 'pin' : 'pins'}`].filter(Boolean).join(' · '))),
         canvas,
-        pick ? h('div', {}, h('h3', {}, short(pick)), h('p', {}, fp ? (fp.description || byId.get(pick)?.description || '') : 'This footprint could not be found.')) : h('p', {}, 'Pick a footprint from the list.'),
+        pick ? h('div', {}, h('h3', {}, short(pick)), h('p', {}, fp ? (fp.description || byId.get(pick)?.description || '') : coming ? 'Reading it from KiCad’s library…' : 'This footprint could not be found.')) : h('p', {}, 'Pick a footprint from the list.'),
         mismatch.map((i) => h('p', { style: 'color:var(--warn)' }, i.message)),
         others.length ? h('label', { class: 'inline', style: 'display:flex;gap:6px;align-items:center;font-size:12px' },
           h('input', { type: 'checkbox', checked: chooser.all, onchange: (e) => { chooser.all = e.target.checked; } }),
@@ -718,7 +745,7 @@ function drawChooser() {
     h('div', { class: 'dialog-foot' },
       h('button', { class: 'outline', onclick: () => draw(null) }, 'New footprint…'),
       h('button', { class: 'outline', disabled: !fp, onclick: () => draw(fp) }, pick?.startsWith('user:') ? 'Edit…' : 'Edit a copy…'),
-      pick && lib.findFootprint(pick) ? h('button', { class: 'outline', title: 'Take this footprint out of your library', onclick: () => removeFootprints([pick]) }, 'Delete…') : null,
+      pick && lib.ownFootprint(pick) ? h('button', { class: 'outline', title: 'Take this footprint out of your library', onclick: () => removeFootprints([pick]) }, 'Delete…') : null,
       !q && lib.allFootprints().some((f) => lib.footprintLibrary(f.id) === chooser.category)
         ? h('button', { class: 'outline', title: `Delete the library ${chooser.category}`, onclick: () => removeFootprints(lib.allFootprints().filter((f) => lib.footprintLibrary(f.id) === chooser.category).map((f) => f.id), chooser.category) }, 'Delete library…') : null,
       h('span', { class: 'muted' }, free ? 'Draw a logo of your own with New footprint: lines and areas on the silkscreen.' : 'Check the datasheet of your part before ordering boards.'),

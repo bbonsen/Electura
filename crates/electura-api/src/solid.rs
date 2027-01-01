@@ -21,7 +21,7 @@ use electura_core::solid::collide::collisions;
 use electura_core::solid::layers::{self, Hole, Plotted};
 use electura_core::solid::mesh::Mesh;
 use electura_core::solid::{body::Basis, model, parts, step, Material, Placed};
-use electura_core::{Board, BoardSide, FootprintModel, Project};
+use electura_core::{Board, BoardComponent, BoardSide, Footprint, FootprintModel, Project};
 use electura_fab::plot::{plot, Draw, LayerKind, Object, Plot, Side, Stamp};
 use electura_fab::{base64, preset, set::file_name};
 use electura_step::graft::Original;
@@ -34,6 +34,11 @@ pub const AREA: Area = Area {
             name: "solid.parts",
             about: "The bodies on the board: {project, config?, mesh?, sizes?: {file: [lowest corner, highest corner]}} -> {parts: [{ref, side, footprint, height, basis, x, y, models?: [{file, at}]}], collisions: [{a, b, height, x, y, z, message}], files, notFitted, thickness}. basis says where a height comes from: model, given (the part's property `height`), name, usual or guess. files are the detailed models the board asks for; those in sizes are shown instead of bodies, with their x, y and z axis and their zero in at.",
             run: bodies,
+        },
+        Command {
+            name: "footprint.models",
+            about: "{footprint, component?} -> [{file, offset?, rotate?, scale?}]: the detailed models a footprint has, or this component of the board: chosen in Electura, from its KiCad file, or the one KiCad names like the footprint.",
+            run: |a| out(model::models(&arg::<Footprint>(a, "footprint")?, opt::<BoardComponent>(a, "component")?.as_ref())),
         },
         Command {
             name: "export.step",
