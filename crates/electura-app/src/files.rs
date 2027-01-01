@@ -56,6 +56,13 @@ fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))
 }
 
+/// A file to import. Old formats are not text: the importer says what such a file is, better than
+/// that it cannot be read.
+fn read_import(path: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    Ok(String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+}
+
 fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
@@ -86,7 +93,7 @@ pub async fn open_text_files(app: tauri::AppHandle, description: String, extensi
     let mut out = Vec::new();
     for p in picked {
         let path = p.into_path().map_err(|e| e.to_string())?;
-        out.push(OpenedFile { name: file_name(&path), path: None, text: read(&path)? });
+        out.push(OpenedFile { name: file_name(&path), path: None, text: read_import(&path)? });
     }
     Ok(out)
 }

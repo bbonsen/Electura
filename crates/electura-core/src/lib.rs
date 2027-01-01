@@ -29,5 +29,6 @@ pub mod renumber;
 pub mod safety;
 pub mod sexpr;
 pub mod solid;
+pub mod trace;
 
 pub use model::*;

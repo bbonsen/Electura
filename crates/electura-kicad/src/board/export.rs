@@ -14,12 +14,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::import::{xy, Edges};
-use super::{arc_points, copper_layer_name, default_layer_name, drawings, r6};
+use super::{copper_layer_name, default_layer_name, drawings, r6};
 use crate::footprint::contents;
 use crate::kept::{self, Place};
 use crate::net_names::kicad_names;
 use crate::schematic::other_fields;
 use crate::util::{atom, node, norm_deg, num, nums, string, uuid_from, yes_no};
+use electura_core::trace::arc_points;
 use electura_core::board::{footprint_box, pad_nets, rotate, Shape};
 use electura_core::geom::{centroid, convex_pieces, margin_inside, signed_area2};
 use electura_core::netlist::{netlist, Component};

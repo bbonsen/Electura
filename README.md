@@ -44,6 +44,11 @@ way there, in work packages.
   sub-sheets, board and further boards, design rules, net classes, differential pairs, and KiCad
   10's variants as configurations. What Electura has no counterpart for on a board is kept and goes
   back to KiCad unchanged; the import names it. Schematics, boards and netlists also one by one.
+* **Eagle designs** (File ▸ Eagle schematic and board…) — open a `.sch` and its `.brd` of Autodesk Eagle 6
+  or newer as one project, with modules as sub-sheets, net classes, design rules and variants; add
+  `.lbr` libraries to yours; and write all three. What could not be carried over is listed. Files of
+  Eagle 5 and older have to be saved in a newer version first. The written files were checked with
+  KiCad's Eagle import, not yet in Eagle or Fusion.
 * **Compare and merge** (File ▸ Compare with a file…, Merge another copy…) — what changed between two
   versions, in words and in the drawing, on every sheet and layout. When two people changed a copy each,
   you choose only where both changed the same thing.
@@ -137,7 +142,7 @@ way there, in work packages.
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
   diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
-  export-kicad-pcb | import-kicad-pcb | import-kicad-rules`. `--config <name>` picks a board configuration.
+  export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle`. `--config <name>` picks a board configuration.
 
 ## Run it
 
@@ -261,6 +266,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-library` | Built-in symbols and the box-symbol generator |
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
+| `crates/electura-eagle` | Eagle schematics, boards and libraries |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-parts` | Part suppliers: requests, replies, prices, and what a design costs |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |

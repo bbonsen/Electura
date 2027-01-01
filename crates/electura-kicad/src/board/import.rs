@@ -13,9 +13,9 @@
 //! and named in a note. Teardrops are not read. Design rules are not in a board file at all (KiCad
 //! keeps them in the `.kicad_pro`, see [`crate::project`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{arc_points, default_layer_name, drawings, r6};
+use super::{default_layer_name, drawings, r6};
 use crate::board::export::{attributes, fields};
 use crate::footprint::{convert, named, Frame};
 use crate::kept::{self, Count, Place};
@@ -26,9 +26,10 @@ use electura_core::board::pad_nets;
 use electura_core::geom::point_in_polygon;
 use electura_core::netlist::netlist;
 use electura_core::pour;
+use electura_core::trace::{self, arc_points, chain_tracks, close_loops, Path, Segment};
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{
-    Board, BoardComponent, BoardSide, CopperLayer, Drawing, Footprint, FootprintGraphic, Graphic, Keepout, Pad, PadShape, Project, Stackup, Thermal, Track, Via, Zone,
+    Board, BoardComponent, BoardSide, CopperLayer, Drawing, Footprint, FootprintGraphic, Graphic, Keepout, Pad, PadShape, Project, Stackup, Thermal, Via, Zone,
 };
 
 /// Read a `.kicad_pcb` into `project.board` (replacing it) and add its footprints to
@@ -219,7 +220,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             Some("segment") => {
                 let (Some(a), Some(b)) = (xy(item, "start"), xy(item, "end")) else { continue };
                 match layers.of(item) {
-                    Some(layer) => segments.push(Segment::new(item, &[a, b], layer, &net_names)),
+                    Some(layer) => segments.push(segment(item, &[a, b], layer, nets.name(&net_names.of(item)))),
                     None => *skipped.entry("tracks on layers that are not copper layers of the board").or_default() += 1,
                 }
             }
@@ -227,8 +228,9 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
                 let (Some(s), Some(m), Some(e)) = (xy(item, "start"), xy(item, "mid"), xy(item, "end")) else { continue };
                 if let Some(layer) = layers.of(item) {
                     arcs.push(kept::clean(item, false));
+                    let net = nets.name(&net_names.of(item));
                     let pts = arc_points(s, m, e);
-                    segments.extend(pts.windows(2).map(|w| Segment::new(item, &[(w[0][0], w[0][1]), (w[1][0], w[1][1])], layer, &net_names)));
+                    segments.extend(pts.windows(2).map(|w| segment(item, &[(w[0][0], w[0][1]), (w[1][0], w[1][1])], layer, net.clone())));
                 }
             }
             Some("via") => {
@@ -355,7 +357,7 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             _ => {}
         }
     }
-    let (tracks, zero_length) = chain_tracks(segments, &mut nets);
+    let (tracks, zero_length) = chain_tracks(segments);
     board.tracks = tracks;
     board.drawings = drawings::join(drawn);
     for (i, d) in board.drawings.iter_mut().enumerate() {
@@ -812,104 +814,20 @@ fn same_footprint(a: &Footprint, b: &Footprint) -> bool {
 // Tracks
 // ---------------------------------------------------------------------------------------------
 
-struct Segment {
-    a: [f64; 2],
-    b: [f64; 2],
-    width: f64,
-    layer: usize,
-    /// KiCad net name.
-    net: String,
-    locked: bool,
-}
-
-impl Segment {
-    fn new(item: &Sexpr, ends: &[(f64, f64); 2], layer: usize, nets: &NetNames) -> Segment {
-        Segment {
-            a: [r6(ends[0].0), r6(ends[0].1)],
-            b: [r6(ends[1].0), r6(ends[1].1)],
-            width: r6(item.child_f64("width").unwrap_or(0.0)),
-            layer,
-            net: nets.of(item),
-            locked: is_locked(item),
-        }
+fn segment(item: &Sexpr, ends: &[(f64, f64); 2], layer: usize, net: String) -> Segment {
+    Segment {
+        a: [r6(ends[0].0), r6(ends[0].1)],
+        b: [r6(ends[1].0), r6(ends[1].1)],
+        width: r6(item.child_f64("width").unwrap_or(0.0)),
+        layer,
+        net,
+        locked: is_locked(item),
     }
 }
 
 /// Nanometre grid key of a point.
 fn key(p: [f64; 2]) -> (i64, i64) {
     ((p[0] * 1e6).round() as i64, (p[1] * 1e6).round() as i64)
-}
-
-/// Join segments into tracks: segments of the same net, layer, width and lock state that meet
-/// end to end, where exactly two of them meet, become one polyline. Returns the tracks and the
-/// number of zero-length segments that were dropped.
-fn chain_tracks(segments: Vec<Segment>, nets: &mut NetMap) -> (Vec<Track>, usize) {
-    // Segments that may join share a group.
-    let mut groups: HashMap<(String, usize, i64, bool), usize> = HashMap::new();
-    let mut group_of: Vec<usize> = Vec::with_capacity(segments.len());
-    for s in &segments {
-        let next = groups.len();
-        group_of.push(*groups.entry((s.net.clone(), s.layer, (s.width * 1e6).round() as i64, s.locked)).or_insert(next));
-    }
-    let zero = |s: &Segment| key(s.a) == key(s.b);
-    // (group, point) → the segments that end there.
-    let mut ends: HashMap<(usize, (i64, i64)), Vec<usize>> = HashMap::new();
-    for (i, s) in segments.iter().enumerate() {
-        if !zero(s) {
-            ends.entry((group_of[i], key(s.a))).or_default().push(i);
-            ends.entry((group_of[i], key(s.b))).or_default().push(i);
-        }
-    }
-    let mut used = vec![false; segments.len()];
-    let mut tracks = Vec::new();
-    let mut dropped = 0;
-    for i in 0..segments.len() {
-        if used[i] {
-            continue;
-        }
-        used[i] = true;
-        if zero(&segments[i]) {
-            dropped += 1;
-            continue;
-        }
-        let group = group_of[i];
-        let mut pts: VecDeque<[f64; 2]> = VecDeque::from([segments[i].a, segments[i].b]);
-        // Grow at the end, then at the start.
-        for forward in [true, false] {
-            let mut last = i;
-            loop {
-                let tip = if forward { pts[pts.len() - 1] } else { pts[0] };
-                let here = &ends[&(group, key(tip))];
-                if here.len() != 2 {
-                    break;
-                }
-                let next = if here[0] == last { here[1] } else { here[0] };
-                if used[next] {
-                    break;
-                }
-                used[next] = true;
-                let s = &segments[next];
-                let far = if key(s.a) == key(tip) { s.b } else { s.a };
-                if forward {
-                    pts.push_back(far);
-                } else {
-                    pts.push_front(far);
-                }
-                last = next;
-            }
-        }
-        let s = &segments[i];
-        tracks.push(Track {
-            id: format!("t{}", tracks.len() + 1),
-            net: nets.name(&s.net),
-            layer: s.layer,
-            width: s.width,
-            pts: pts.into_iter().collect(),
-            locked: s.locked,
-            ..Default::default()
-        });
-    }
-    (tracks, dropped)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -932,18 +850,12 @@ impl Edges {
     pub(crate) fn read(items: &[Sexpr]) -> Edges {
         let curved = items.iter().any(|i| matches!(i.tag(), Some("gr_arc" | "gr_circle" | "gr_curve" | "gr_bezier")) || i.child("pts").is_some_and(|p| p.child("arc").is_some()));
         let (mut loops, open) = close_loops(items.iter().filter_map(outline_path).collect());
-        loops.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+        loops.sort_by(|a, b| trace::area(b).abs().total_cmp(&trace::area(a).abs()));
         let mut loops = loops.into_iter().map(|l| l.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect::<Vec<_>>());
         let outline = loops.next().unwrap_or_default();
         let (cutouts, outside): (Vec<_>, Vec<_>) = loops.partition(|l| l.iter().all(|p| point_in_polygon(*p, &outline)));
         Edges { outline, cutouts, outside: outside.len(), open, curved }
     }
-}
-
-/// A piece of the board outline: an open run of points, or a shape that is closed by itself.
-pub(crate) struct Path {
-    pub pts: Vec<[f64; 2]>,
-    pub closed: bool,
 }
 
 /// The points of `(pts (xy x y) (arc (start …) (mid …) (end …)) …)`, arcs as short segments.
@@ -1032,99 +944,9 @@ pub(crate) fn outline_path(item: &Sexpr) -> Option<Path> {
     }
 }
 
-/// Signed area of a polygon.
-fn area(pts: &[[f64; 2]]) -> f64 {
-    let n = pts.len();
-    (0..n).map(|i| pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1]).sum::<f64>() / 2.0
-}
-
-/// Chain open paths end to end into closed polygons. Ends meet when they are within 10 µm.
-/// Returns the polygons and the number of paths left over in chains that do not close.
-fn close_loops(paths: Vec<Path>) -> (Vec<Vec<[f64; 2]>>, usize) {
-    const GAP: f64 = 0.01;
-    let dist = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
-    let mut loops: Vec<Vec<[f64; 2]>> = Vec::new();
-    let mut open: Vec<Vec<[f64; 2]>> = Vec::new();
-    for p in paths {
-        if p.pts.len() < 2 {
-            continue;
-        }
-        if p.closed {
-            if p.pts.len() >= 3 {
-                loops.push(p.pts);
-            }
-        } else {
-            open.push(p.pts);
-        }
-    }
-    let mut left_over = 0;
-    while let Some(mut chain) = open.pop() {
-        let mut pieces = 1;
-        let mut turned = false;
-        let closed = loop {
-            let (first, last) = (chain[0], chain[chain.len() - 1]);
-            if chain.len() >= 3 && dist(first, last) <= GAP {
-                chain.pop();
-                break true;
-            }
-            // The nearest free end continues the chain.
-            let mut best: Option<(usize, bool, f64)> = None;
-            for (i, p) in open.iter().enumerate() {
-                for (reversed, end) in [(false, p[0]), (true, p[p.len() - 1])] {
-                    let d = dist(last, end);
-                    if d <= GAP && best.is_none_or(|b| d < b.2) {
-                        best = Some((i, reversed, d));
-                    }
-                }
-            }
-            match best {
-                Some((i, reversed, _)) => {
-                    let mut next = open.swap_remove(i);
-                    if reversed {
-                        next.reverse();
-                    }
-                    chain.extend(next.into_iter().skip(1));
-                    pieces += 1;
-                }
-                // Nothing continues this end: try the other end once.
-                None if !turned => {
-                    turned = true;
-                    chain.reverse();
-                }
-                None => break false,
-            }
-        };
-        chain.dedup_by(|a, b| dist(*a, *b) <= 1e-9);
-        if closed && chain.len() >= 3 {
-            loops.push(chain);
-        } else {
-            left_over += pieces;
-        }
-    }
-    (loops, left_over)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn chains_outline_pieces_in_any_order_and_direction() {
-        let line = |a: [f64; 2], b: [f64; 2]| Path { pts: vec![a, b], closed: false };
-        let (loops, open) = close_loops(vec![
-            line([0.0, 0.0], [10.0, 0.0]),
-            line([10.0, 5.0], [0.0, 5.0]),
-            line([10.0, 5.0], [10.0, 0.0]),
-            line([0.0, 5.0], [0.0, 0.0]),
-            // A stray line.
-            line([20.0, 0.0], [30.0, 0.0]),
-            Path { pts: vec![[1.0, 1.0], [2.0, 1.0], [2.0, 2.0]], closed: true },
-        ]);
-        assert_eq!(open, 1);
-        assert_eq!(loops.len(), 2);
-        let big = loops.iter().find(|l| l.len() == 4).expect("the rectangle");
-        assert!((area(big).abs() - 50.0).abs() < 1e-9);
-    }
 
     #[test]
     fn net_references_in_all_three_forms() {
@@ -1133,37 +955,5 @@ mod tests {
         for (tag, name) in [("a", "GND"), ("b", "GND"), ("c", "/SIG"), ("d", ""), ("e", "")] {
             assert_eq!(nets.of(root.child(tag).unwrap()), name, "{tag}");
         }
-    }
-
-    #[test]
-    fn segments_join_where_two_meet() {
-        let nets = NetNames { by_code: HashMap::new() };
-        let seg = |a: (f64, f64), b: (f64, f64), layer: usize| {
-            let item = sexpr::parse(r#"(segment (width 0.25) (net "N"))"#).unwrap();
-            Segment::new(&item, &[a, b], layer, &nets)
-        };
-        let mut map = NetMap::new(&[], &BTreeMap::new());
-        let (tracks, dropped) = chain_tracks(
-            vec![
-                // Given out of order and against the direction of travel.
-                seg((1.0, 0.0), (2.0, 0.0), 0),
-                seg((1.0, 0.0), (0.0, 0.0), 0),
-                seg((2.0, 0.0), (2.0, 1.0), 0),
-                // Another layer: does not join.
-                seg((2.0, 1.0), (3.0, 1.0), 1),
-                // A T junction: three ends at one point stay three tracks.
-                seg((5.0, 0.0), (6.0, 0.0), 0),
-                seg((6.0, 0.0), (7.0, 0.0), 0),
-                seg((6.0, 0.0), (6.0, 1.0), 0),
-                seg((9.0, 9.0), (9.0, 9.0), 0),
-            ],
-            &mut map,
-        );
-        assert_eq!(dropped, 1);
-        assert_eq!(tracks.len(), 5);
-        assert_eq!(tracks[0].pts, vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 1.0]]);
-        assert_eq!(tracks[0].id, "t1");
-        assert!(tracks.iter().all(|t| t.net == "N"));
-        assert_eq!(map.notes().len(), 1);
     }
 }

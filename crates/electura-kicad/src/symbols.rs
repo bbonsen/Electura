@@ -25,6 +25,7 @@ use crate::util::{
     atom, effects, is_blank, is_hidden, kicad_field_name, mm_to_units, node, norm_deg, nums, prop_key, quadrant, ref_prefix,
     round2, string, stroke, units_to_mm, yes_no,
 };
+use electura_core::trace::{arc_through, ArcGeom};
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::{Fill, Graphic, Pin, PinDir, PinType, Symbol, MM_PER_UNIT};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -420,42 +421,6 @@ fn flatten_bezier(c: &[(f64, f64)]) -> Vec<(f64, f64)> {
             )
         })
         .collect()
-}
-
-/// A circular arc in the y-down frame: centre, radius and the canvas-convention angles
-/// (`a1` → `a2` with increasing angle, `a1` in `[0, 360)`, `a2` in `(a1, a1 + 360]`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ArcGeom {
-    pub cx: f64,
-    pub cy: f64,
-    pub r: f64,
-    pub a1: f64,
-    pub a2: f64,
-}
-
-/// The arc from `s` through `m` to `e` (y-down coordinates). `None` when the points are
-/// collinear or coincide.
-pub(crate) fn arc_through(s: (f64, f64), m: (f64, f64), e: (f64, f64)) -> Option<ArcGeom> {
-    // Circumcentre of the triangle s, m, e.
-    let d = 2.0 * (s.0 * (m.1 - e.1) + m.0 * (e.1 - s.1) + e.0 * (s.1 - m.1));
-    let scale = (s.0 - e.0).hypot(s.1 - e.1).max((s.0 - m.0).hypot(s.1 - m.1));
-    if scale == 0.0 || d.abs() < 1e-9 * scale * scale {
-        return None;
-    }
-    let (ss, mm, ee) = (s.0 * s.0 + s.1 * s.1, m.0 * m.0 + m.1 * m.1, e.0 * e.0 + e.1 * e.1);
-    let cx = (ss * (m.1 - e.1) + mm * (e.1 - s.1) + ee * (s.1 - m.1)) / d;
-    let cy = (ss * (e.0 - m.0) + mm * (s.0 - e.0) + ee * (m.0 - s.0)) / d;
-    let r = (s.0 - cx).hypot(s.1 - cy);
-    let ang = |p: (f64, f64)| (p.1 - cy).atan2(p.0 - cx).to_degrees();
-    // With y down, a positive cross product means turning toward +y: increasing canvas angle.
-    let cross = (m.0 - s.0) * (e.1 - m.1) - (m.1 - s.1) * (e.0 - m.0);
-    let (from, to) = if cross > 0.0 { (ang(s), ang(e)) } else { (ang(e), ang(s)) };
-    let a1 = norm_deg(from);
-    let mut a2 = norm_deg(to);
-    if a2 <= a1 {
-        a2 += 360.0;
-    }
-    Some(ArcGeom { cx, cy, r, a1, a2 })
 }
 
 fn arc(item: &Sexpr, unit: u32) -> Option<Graphic> {
