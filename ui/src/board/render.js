@@ -6,6 +6,8 @@ import { FONT } from '../render.js';
 import * as M from './model.js';
 import { MANY, isRing, ringAt, pointsOfRing, outlineOf, cutoutsOf, handles, pickedCorners, pickedSide, told } from './shape.js';
 import { lineWidth, pasteWindows } from './pads.js';
+import { traceTrack } from './route/arcs.js';
+import { teardropPaths } from './route/round.js';
 
 /** Colours from the CSS custom properties `--pcb-*`. */
 export const colors = {};
@@ -324,6 +326,7 @@ export function renderBoard(canvas, overlay = {}) {
   // Copper, layer by layer, the active one last and at full strength.
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const drops = teardropPaths(tracks);
   for (const layer of layers) {
     const color = layerColor(layer, b);
     for (const z of showPour ? b.zones || [] : []) {
@@ -337,11 +340,13 @@ export function renderBoard(canvas, overlay = {}) {
     ctx.globalAlpha = layer === active ? 1 : 0.5;
     for (const t of tracks) {
       if (t.layer !== layer || t.pts.length < 2) continue;
-      trackPath(ctx, t.pts);
+      traceTrack(ctx, t);
       ctx.strokeStyle = color;
       ctx.lineWidth = t.width;
       ctx.stroke();
     }
+    ctx.fillStyle = color;
+    for (const d of drops?.get(layer) || []) ctx.fill(d.path);
     for (const p of pads) {
       if (p.kind !== 'smd' || p.first !== layer) continue;
       drawPadShape(ctx, p, color);
@@ -372,11 +377,13 @@ export function renderBoard(canvas, overlay = {}) {
     ctx.globalAlpha = 0.85;
     for (const t of tracks) {
       if (t.net !== hi || hidden('cu' + t.layer)) continue;
-      trackPath(ctx, t.pts);
+      traceTrack(ctx, t);
       ctx.strokeStyle = colors.highlight;
       ctx.lineWidth = t.width;
       ctx.stroke();
     }
+    ctx.fillStyle = colors.highlight;
+    for (const [layer, list] of drops || []) if (!hidden('cu' + layer)) for (const d of list) if (d.net === hi) ctx.fill(d.path);
     for (const p of pads) if (p.net === hi && p.kind !== 'npth' && !copperHidden(p.first, p.last)) drawPadShape(ctx, p, colors.highlight);
     for (const via of vias) {
       if (via.net !== hi) continue;
@@ -524,7 +531,7 @@ export function renderBoard(canvas, overlay = {}) {
     } else if (key.startsWith('t:')) {
       const t = tracks.find((x) => x.id === id);
       if (!t) continue;
-      trackPath(ctx, t.pts);
+      traceTrack(ctx, t);
       ctx.save();
       ctx.lineWidth = t.width + 4 * px;
       ctx.globalAlpha = 0.45;

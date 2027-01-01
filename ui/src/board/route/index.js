@@ -5,7 +5,7 @@ import { register, style } from '../../shell.js';
 import { on } from '../../store.js';
 import { h } from '../../ui.js';
 import { requestBoardDraw } from '../editor.js';
-import { routing } from './session.js';
+import { routing, settings } from './session.js';
 import { drawRouting } from './tools.js';
 import { panel } from './nets.js';
 
@@ -26,6 +26,8 @@ export function readout(s) {
     const ok = Math.abs(off) <= Math.max(s.goal.tolerance, 5e-3);
     out.push(h('span', { class: `goal ${ok ? 'ok' : 'off'}` }, ok ? `${mm(s.goal.length)} reached` : `${mm(Math.abs(off))} ${off > 0 ? 'longer' : 'shorter'} than ${mm(s.goal.length)}`));
   }
+  const least = s.step?.radius;
+  if (!s.blocked && least != null && settings.radius && s.kind !== 'drag') out.push(h('span', { class: 'sub' }, least < 5e-3 ? `a corner without room for its radius` : `radius ${mm(least)}, no room for ${mm(settings.radius)}`));
   if (s.blocked) out.push(h('span', { class: 'blocked' }, s.blocked.why));
   return out;
 }

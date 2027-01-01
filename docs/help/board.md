@@ -76,7 +76,22 @@ past them, and *Ignore the rules* draws straight on. Locked ones are never moved
 
 The width comes from the design rules or the class of the net. Enter another in **Width**.
 
-To move a track later, drag it with the arrow (`V`).
+To move a track later, drag it with the arrow (`V`). Round corners stay round.
+
+## Tracks with round corners
+
+<!-- help
+command/track-corners
+-->
+
+* **New tracks**: enter a **Corner radius** above the drawing before you route. It also holds for pairs and
+  when you [make a track longer](#make-a-track-longer), until you empty it.
+* **Tracks that are there**: select them and enter a **Corner radius** on the right. Empty it to make the corners
+  sharp again. To change all tracks, press `Ctrl+A` first.
+* **One corner**: drag the arc. `Alt`-click it to take the corner away.
+
+Where there is no room for the radius, a corner gets less, and Electura says how much. A corner where another track
+joins stays as it is, and so do locked tracks.
 
 ## Differential pairs
 
@@ -229,3 +244,17 @@ A **net class** gives some nets their own track width and clearance, such as wid
 stands for all nets that begin with `PWR_`.
 
 The [design rule check](design-rules.md) goes by these numbers.
+
+## Teardrops
+
+<!-- help
+command/teardrops
+-->
+
+A teardrop makes a track wider where it meets a pad or a via. It keeps the joint whole when the hole is drilled a
+little off its place. Choose **Teardrops** in the design rules, with *Straight sides* or *Hollow sides*, or in a net
+class for its nets only. A class can also say *None*.
+
+**Drop length** and **Drop width** are in percent of the smaller side of the pad, and **at most** limits them on
+large pads. Electura makes the teardrops again after each change. Where there is no room, one gets smaller or is left
+out. They are copper like any other: in the check, in zones, and in the fabrication files.

@@ -18,6 +18,7 @@ import {
   setLayerCount, changeFreeFootprint, renameFree,
 } from './board.js';
 import { call } from '../core.js';
+import { roundCorners, cornersOfAll, teardropFields } from './route/round.js';
 import { openFootprintEditor } from '../libedit/footprint.js';
 import { countFindings } from '../panels/findings.js';
 import { fitField, useOf } from '../panels/fit.js';
@@ -329,6 +330,16 @@ function componentView(key, c) {
   ];
 }
 
+/** The radius of the corners of tracks, where they have corners. */
+function cornerField(tracks) {
+  const { count, radius } = cornersOfAll(tracks);
+  if (!count) return null;
+  const f = numberField('Corner radius', radius || null, (v) => roundCorners(tracks.map((t) => t.id), v || 0), { unit: 'mm', min: 0, optional: true, placeholder: radius == null ? 'mixed' : 'sharp' });
+  f.classList.add('track-radius');
+  f.title = 'Empty or 0 for sharp corners. Where there is no room for the radius a corner gets less.';
+  return f;
+}
+
 function trackView(key, t) {
   const r = M.rulesFor(t.net);
   return [
@@ -337,6 +348,7 @@ function trackView(key, t) {
       selectField('Net', t.net, netOptions(t.net), (v) => edit(key, (o) => { o.net = v; })),
       selectField('Layer', t.layer, layerOptions(), (v) => edit(key, (o) => { o.layer = +v; })),
       numberField('Width', t.width, (v) => edit(key, (o) => { o.width = v; }), { unit: 'mm', min: 0.01 }),
+      cornerField([t]),
       checkField('Locked', t.locked, (v) => edit(key, (o) => { if (v) o.locked = true; else delete o.locked; }), 'keep when rerouting'),
     ),
     actions(act('Delete', 'trash', deleteBoardSelection, 'danger')),
@@ -505,7 +517,7 @@ function multiView(items) {
   if (tracks.length) {
     const same = tracks.every((s) => s.item.width === tracks[0].item.width);
     out.push(h('div', { class: 'fields' }, numberField('Track width', same ? tracks[0].item.width : null,
-      (v) => mutate(() => { for (const s of tracks) { const hit = findBoard(s.key); if (hit) { hit.item.width = v; delete hit.item.auto; } } }), { unit: 'mm', min: 0.01, placeholder: 'mixed' })));
+      (v) => mutate(() => { for (const s of tracks) { const hit = findBoard(s.key); if (hit) { hit.item.width = v; delete hit.item.auto; } } }), { unit: 'mm', min: 0.01, placeholder: 'mixed' }), cornerField(tracks.map((s) => s.item))));
   }
   return out;
 }
@@ -538,6 +550,7 @@ function classesView(b) {
     })),
     numberField('Track width', c.trackWidth, (v) => setClass(name, (_, x) => { x.trackWidth = v; }), { unit: 'mm', min: 0.01, placeholder: 'default' }),
     numberField('Clearance', c.clearance, (v) => setClass(name, (_, x) => { x.clearance = v; }), { unit: 'mm', min: 0, placeholder: 'default' }),
+    teardropFields(c.teardrops, (v) => setClass(name, (_, x) => put(x, 'teardrops', v)), FIELDS, true),
   ));
   return [
     h('div', { class: 'section-title', style: 'margin:8px 0 0' }, 'Net classes',
@@ -578,6 +591,7 @@ function boardView(b) {
       ruleField('Milling tool', 'cutter', 'Diameter of the tool that mills slots and cut-outs; their inner corners get half of it as radius'),
       ruleField('Silk to pads', 'silkClearance', 'Smallest distance between silkscreen and pads; 0 only finds ink on a pad'),
       ruleField('Between parts', 'componentClearance', 'Smallest distance between component courtyards'),
+      teardropFields(b.rules?.teardrops, (v) => mutate((p) => put(p.board.rules ||= { ...M.DEFAULT_RULES }, 'teardrops', v)), FIELDS),
     ),
     classesView(b),
     h('hr'),

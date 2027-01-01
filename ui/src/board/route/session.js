@@ -4,8 +4,11 @@
 import { state, on, emit, mutate, uid } from '../../store.js';
 import { call } from '../../core.js';
 
-/** How things in the way are dealt with: 'push', 'around' or 'free'. Kept for the next track. */
-export const settings = { mode: 'push', posture: 'diagonal' };
+/**
+ * How things in the way are dealt with: 'push', 'around' or 'free', and the radius of corners in mm, 0
+ * for sharp ones. Kept for the next track.
+ */
+export const settings = { mode: 'push', posture: 'diagonal', radius: 0 };
 
 let now = null;
 
@@ -42,6 +45,8 @@ export function aim(to, how = {}) {
 function step(place = false) {
   const s = now;
   const how = { mode: settings.mode, posture: settings.posture, ...s.want };
+  // What is dragged keeps the corners it has.
+  if (s.kind !== 'drag' && settings.radius > 0) how.radius = settings.radius;
   const key = JSON.stringify(how);
   if (!place && key === s.shown) return;
   s.shown = place ? null : key;

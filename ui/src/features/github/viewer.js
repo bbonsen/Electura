@@ -3,6 +3,7 @@
 
 import * as G from '../../geom.js';
 import * as M from '../../board/model.js';
+import { trackPoints, traceTrack } from '../../board/route/arcs.js';
 import { outlineOf, cutoutsOf } from '../../board/shape.js';
 import { theme, FONT, drawSymbol, drawLabel, labelBox, partTexts, partColors, textWidth } from '../../render.js';
 import { colors, layerColor, drawPadShape, drawHole, drawGraphics, strokeGraphic } from '../../board/render.js';
@@ -73,7 +74,7 @@ export function entryBox({ list, item, project }) {
     case 'wires': return boxOf([[item.x1, item.y1], [item.x2, item.y2]], 1);
     case 'texts': return textBox(item);
     case 'components': { const b = M.componentBox(item, project.footprints?.[item.footprint]); return { x1: b[0], y1: b[1], x2: b[2], y2: b[3] }; }
-    case 'tracks': return boxOf(item.pts || [], item.width / 2);
+    case 'tracks': return boxOf(trackPoints(item), item.width / 2);
     case 'vias': return boxOf([[item.x, item.y]], item.diameter / 2);
     case 'drawings': { const b = M.drawingBox(item); return { x1: b[0], y1: b[1], x2: b[2], y2: b[3] }; }
     case 'zones': case 'keepouts': return boxOf(item.outline || []);
@@ -214,8 +215,7 @@ const onBoard = {
     if (size / px > 6) write(ctx, item.ref, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, size, colors.text, { weight: 600, align: 'center' });
   },
   tracks(ctx, { item, board }, color, px) {
-    ctx.beginPath();
-    (item.pts || []).forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    traceTrack(ctx, item);
     ctx.strokeStyle = color || layerColor(item.layer || 0, board);
     ctx.lineWidth = Math.max(item.width, (color ? 2 : 1) * px);
     ctx.stroke();

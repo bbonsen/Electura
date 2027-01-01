@@ -231,13 +231,6 @@ export function distToSeg(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
-export function closestOnSeg(px, py, x1, y1, x2, y2) {
-  const dx = x2 - x1, dy = y2 - y1;
-  const len = dx * dx + dy * dy;
-  const t = len ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len)) : 0;
-  return [x1 + t * dx, y1 + t * dy];
-}
-
 export function pointInPolygon(x, y, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -251,11 +244,7 @@ export const snapTo = (v, grid) => Math.round(v / grid) * grid;
 /** Numbers as stored: micrometre precision, without float noise. */
 export const tidy = (v) => Math.round(v * 1000) / 1000;
 
-export function trackLength(t) {
-  let len = 0;
-  for (let i = 1; i < t.pts.length; i++) len += Math.hypot(t.pts[i][0] - t.pts[i - 1][0], t.pts[i][1] - t.pts[i - 1][1]);
-  return len;
-}
+export { lengthOf as trackLength } from './route/arcs.js';
 
 // ---- rules -----------------------------------------------------------------------------------------
 
