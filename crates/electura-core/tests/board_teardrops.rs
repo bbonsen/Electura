@@ -209,3 +209,24 @@ fn loose_ends_are_still_found() {
     let report = d.drc();
     assert_eq!(of(&report, "track-dangling").len(), 1, "{:?}", codes(&report));
 }
+
+#[test]
+fn a_bend_tighter_than_the_teardrop_is_wide_leaves_no_notch() {
+    for curved in [false, true] {
+        let mut d = Design::new();
+        d.add("R1", "R", 20.0, 20.0, &[("1", "A"), ("2", "B")]);
+        d.via("A", 40.0, 40.0);
+        d.board().vias[0].diameter = 1.6;
+        // A small step to the side just outside the via, rounded with 0.07.
+        let pts = [[0.0, 0.0], [0.0, -0.723377], [0.021088, -0.774288], [0.021312, -0.774512], [0.0424, -0.825423], [0.0424, -0.908548], [0.121774, -1.100174], [1.897107, -2.875507]];
+        d.track("A", 0, 0.25, &pts.map(|p| [40.0 + p[0], 40.0 + p[1]]));
+        d.board().tracks[0].arcs = [(1, 45.0), (3, -45.0), (5, 45.0)].map(|(at, angle)| ArcSide { at, angle }).to_vec();
+        with(&mut d, Teardrops { curved, ..Default::default() });
+        let [t] = &made(&d)[..] else { panic!("{:?}", made(&d)) };
+        // Away from the via along one side, and back along the other.
+        let far: Vec<f64> = t.outline.iter().map(|p| (p[0] - 40.0).hypot(p[1] - 40.0)).collect();
+        let top = (0..far.len()).max_by(|&a, &b| far[a].total_cmp(&far[b])).unwrap();
+        assert!(far[..=top].windows(2).all(|w| w[1] > w[0] - 0.05), "{curved}: {:?}", t.outline);
+        assert!(far[top..].windows(2).all(|w| w[1] < w[0] + 0.05), "{curved}: {:?}", t.outline);
+    }
+}

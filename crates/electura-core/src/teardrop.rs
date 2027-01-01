@@ -303,6 +303,7 @@ fn drop(way: &WayOut, land: &Land, half: f64, how: &Teardrops, size: f64) -> Opt
     };
     let count = places.len();
     let mut sides = [vec![ends[0].2], vec![ends[1].2]];
+    let mut ways = vec![first];
     for (i, &(p, s)) in places.iter().enumerate() {
         // Straight on from the pad the edge of the pad is no corner of it.
         if i == 0 && !how.curved && count == 2 {
@@ -317,7 +318,9 @@ fn drop(way: &WayOut, land: &Land, half: f64, how: &Teardrops, size: f64) -> Opt
         let n = [m[1] / k, -m[0] / k];
         sides[0].push(along(p, n, widths(ends[0], s)));
         sides[1].push(along(p, n, -widths(ends[1], s)));
+        ways.push(m);
     }
+    sides.iter_mut().for_each(|side| unfold(side, &ways));
     let round = |p: P| p.map(|v| (v * 1e6).round() / 1e6 + 0.0);
     let sides = sides.map(|s| s.into_iter().map(round).collect::<Vec<P>>());
     let mut pieces: Vec<Vec<P>> = Vec::new();
@@ -330,7 +333,26 @@ fn drop(way: &WayOut, land: &Land, half: f64, how: &Teardrops, size: f64) -> Opt
     }
     let mut outline = sides[0].clone();
     outline.extend(sides[1].iter().rev());
+    outline.dedup();
     (!pieces.is_empty()).then_some((outline, pieces))
+}
+
+/// Where the track bends tighter than the teardrop is wide, its side runs back on the inside of the bend.
+/// Those points go to the last one before them, so that the side goes straight on. `ways` are the
+/// directions of the track there.
+fn unfold(side: &mut [P], ways: &[P]) {
+    let ahead = |a: P, b: P, way: P| (b[0] - a[0]) * way[0] + (b[1] - a[1]) * way[1] >= 0.0;
+    let last = side.len() - 1;
+    for i in 1..last {
+        if !ahead(side[i - 1], side[i], ways[i]) {
+            side[i] = side[i - 1];
+        }
+    }
+    // The end is on the edge of the track and stays; what is beyond it does not.
+    let (end, way) = (side[last], ways[last]);
+    for i in (1..last).rev().take_while(|&i| !ahead(side[i], end, way)).collect::<Vec<_>>() {
+        side[i] = end;
+    }
 }
 
 /// What teardrops have to keep clear of.
