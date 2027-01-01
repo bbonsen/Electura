@@ -65,6 +65,8 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Package wizard: rows, four-sided, ball grid, header, chip part | ✓ | `L1` |
 | Check of a footprint against its symbol: missing pads, overlaps, silkscreen on copper | ✓ | `L1` |
 | Whole KiCad libraries, symbols and footprint folders; deleting what is yours | ✓ | `B2` |
+| KiCad's libraries in one step, searched together with the built-in ones | ○ | `L2` |
+| A library of approved parts for a company or team, from a folder, repository, database or web service | ○ | `B4` |
 | Components from the PDF of a datasheet: pins and package sizes read from its text, reviewed next to the page (not yet tried in the desktop app) | ✓ | `D3` |
 
 ### 2.4 Board
@@ -82,6 +84,9 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | 3D view of the board with its components, as simple bodies the size of each package | ✓ | `A3` |
 | Components that are in each other's way in height, also through the board | ✓ | `A3` |
 | Board with components as a STEP file (vias are left out) | ✓ | `A3` |
+| Curved tracks, and teardrops at pads and vias | ○ | `A6` |
+| Up to 32 copper layers; blind, buried and micro vias | ○ | `A7` |
+| Detailed 3D models of components, from STEP files | ○ | `L2` |
 
 ### 2.5 Board configurations
 
@@ -116,6 +121,7 @@ components are fitted.
 | Design rule check while you work: clearances, shorts, widths, vias, drills, rings, edge distance, component spacing, open connections | ✓ | |
 | The same for zones, cut-outs, keep-outs, holes, silkscreen over pads | ✓ | `A1` |
 | Rule sets per board house and service level | ✓ | `F1` |
+| Rules of your own: per net, class, layer or area, also for length and delay | ○ | `A8` |
 
 ### 2.8 Fabrication
 
@@ -127,6 +133,7 @@ components are fitted.
 | Pick-and-place file | ✓ | `F1` |
 | One ready-to-upload archive for **JLCPCB**, **PCBWay**, **Eurocircuits**, or generic (not yet tried in their online viewers) | ◐ | `F1` |
 | Preview of the generated files, read back from the files themselves | ✓ | `F1` |
+| ODB++ and IPC-2581 | ○ | `F2` |
 
 ### 2.9 Analysis
 
@@ -171,6 +178,9 @@ IEC 61508.
 | KiCad: whole projects with schematic, boards, rules, net classes and variants, symbols, footprints, in and out | ✓ | `B2` |
 | Eagle: schematic, board, library, in and out (the XML files of Eagle 6 and later; checked against KiCad's import, not yet opened in Eagle or Fusion) | ◐ | `G1` |
 | Altium: schematic, board and project in and out, libraries in (checked against KiCad's import and the nets Altium stored in nine public designs; exports not opened in Altium) | ◐ | `G2` |
+| EasyEDA, PADS, Allegro, CADSTAR and gEDA designs, in | ○ | `G3` |
+| Plugins that add commands, panels and checks; scripts in Python | ○ | `X1` |
+| The interface in other languages than English | ○ | `I1` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
 ### 2.13 Circuit simulation

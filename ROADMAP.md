@@ -35,6 +35,7 @@ Known limits, each with the package that removes it:
 | Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
 | The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
+| The heat calculation makes small packages such as SOT-223 40 to 80 % too warm | open |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
 
 ---
@@ -52,6 +53,7 @@ Each stage ends with something a user can do from start to finish.
 | **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
 | **5 The next release** | find help inside the app, simulate the circuit before making a board, and give the board round or bevelled corners | `H1` `S4` `A5` |
 | **6 Release 1.0** | rely on what was tried by hand on a real board, and install a signed app that updates itself | `T1` `R1` |
+| **7 Level with KiCad** | make dense and fast boards, find nearly any part, extend the app and use it in their own language | `A6` `A7` `A8` `L2` `B4` `F2` `G3` `X1` `I1` |
 
 Stages set the priority, not the order of work: packages of later stages can start as soon as what
 they need is there.
@@ -89,6 +91,7 @@ they need is there.
 | **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` `S3` | `P0` is merged |
 | **2** | `A2` `A3` `A4` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
 | **next release** | `H1` `S4` `A5` | now |
+| **level with KiCad** | `L2` `B4` `F2` `G3` `X1` · `A6`, then `A7`, then `A8`, as they change the same files · `I1` on its own | now; `A6` when `A5` is merged; `I1` best after `H1` |
 | **3** | `T1`, then `R1` | stage 1 at least is merged; `R1` when `T1` is done |
 
 **How many at once.** Thirteen packages can run in wave 1; every result has to be reviewed and merged,
@@ -99,6 +102,9 @@ so three or four at a time is a sensible number. Suggested order:
 3. `B1`, `B2`, `C2`, `S1`
 4. `A2`, `A4`, `S3`, `A3`, `D2`, `E1`, `C3`
 5. the rest
+
+Of stage 7, `L2` and `A6` come first: a small library and tracks without curves are what most boards run into.
+`T1` and `R1` do not wait for stage 7.
 
 ---
 
@@ -464,6 +470,101 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
   has none; it works without internet; someone who has never seen Electura gets from the example to
   fabrication files with it. This is also the user's guide that `R1` asks for.
 
+### A6 · Curved tracks and teardrops — size M · needs `A5`
+
+* **Owns** `electura-route` and `ui/src/board/route/` for the time of the package; a new `teardrop.rs` in
+  `electura-core`; a field for arcs in `Track` in a small commit of its own first.
+* **Builds** tracks with arcs: drawn while routing, or made from the corners of existing tracks with a radius;
+  dragging and pushing aside that keep them; meanders with round corners; teardrops where a track meets a pad
+  or a via, per net class, made again after every change.
+* **Done when** the check, zones, automatic routing, voltage drop, 3D view and Gerber follow the curve within
+  0.01 mm; the randomised test of `A2` passes with arcs; arcs and teardrops of a KiCad board come in and go
+  out as such.
+
+### A7 · More layers, blind, buried and micro vias — size L · needs `A6`
+
+* **Owns** the layer stack in `electura-core` and its dialog; the via part of `electura-route` and
+  `electura-autoroute`.
+* **Builds** up to 32 copper layers; a stack with the thickness and material of every layer; vias from any
+  layer to any other, and micro vias, each kind with its own sizes and only between the layers the board house
+  can drill; a drill file per pair of layers. `Via.from` and `Via.to` exist already.
+* **Rules** a via between layers the stack does not allow; a micro via that crosses more than it may; stacked
+  and staggered vias that are too close.
+* **Done when** an eight-layer board with blind and buried vias is routed by hand and automatically, checks
+  clean here and in KiCad, and its drill files match KiCad's; the check after an edit stays within the time of
+  ARCHITECTURE §10 on a board with 16 layers.
+
+### A8 · Rules of your own — size M · needs `A7`
+
+* **Owns** a new `rules.rs` in `electura-core`, `ui/src/features/rules/`.
+* **Builds** rules with a condition (net, class, layer, component, area) and a limit, made in a table with
+  words, not in a language one has to learn; clearance between two classes; longest track, difference in length
+  within a group, also as a delay in picoseconds from the layer stack; an explanation of which rule applies
+  between two things.
+* **Done when** routing by hand, automatic routing, zones and the check all follow the same rule; rules of a
+  KiCad board that have a counterpart come in and go out, and the others are named and kept.
+
+### L2 · A large library and detailed 3D models — size L
+
+* **Owns** `electura-library`, `electura-footprints`, `ui/src/library.js`, and the model part of
+  `ui/src/features/view3d/`.
+* **Builds** KiCad's libraries in one step, from an installed KiCad or downloaded after the user says so, kept
+  on the user's computer and searched together with the built-in ones; more symbols and footprints of our own
+  for what is used most; STEP models of components, from a file or from KiCad's folder, in the 3D view and in
+  the STEP export.
+* **Rules** libraries of others are not put in this repository or in the installers; their terms are shown
+  before the download. A project carries the symbols and footprints it uses, as now; for a model it keeps the
+  name, and a simple body stands in where the file is missing.
+* **Done when** search over 20,000 symbols answers within 100 ms; a part from KiCad's library goes from search to
+  the board with its footprint and 3D model; the app starts as fast as without them.
+
+### B4 · A library for a company or team — size M
+
+* **Owns** a source of its own in `electura-parts`, `ui/src/features/teamlib/`.
+* **Builds** approved parts from a shared folder, a git repository, a database or a web service, with own part
+  numbers and fields; a mark on parts in a design that are not in it or have changed since.
+* **Done when** two computers use the same library and see a change after a refresh; without a connection the last
+  copy works; a library in the format of KiCad's web service can be read.
+
+### F2 · ODB++ and IPC-2581 — size M
+
+* **Owns** two new modules in `electura-fab`.
+* **Builds** export of a board configuration in both formats, next to Gerber, with the layer stack, nets,
+  components and parts list; the preview reads them back. IPC-2581 comes first.
+* **Done when** both files of three boards show the same copper, holes and components as KiCad's export of the same
+  boards, and a viewer that is not ours opens them.
+* **Decide first** whether the terms of the ODB++ specification allow it in an open-source program.
+
+### G3 · More programs to import from — size L
+
+* **Owns** a new crate per format.
+* **Builds** import of schematic and board, each format complete before the next: EasyEDA (Standard and Pro),
+  PADS, Allegro, CADSTAR, gEDA/Lepton. What could not be carried over is listed, as with Eagle and Altium.
+  Until then the way is through KiCad, and the File menu says so.
+* **Done when**, per format, freely licensed sample designs come in with the same nets and pad positions as KiCad's
+  importer finds.
+
+### X1 · Plugins and scripts — size L
+
+* **Owns** a new crate `electura-plugin`, `ui/src/features/plugins/`.
+* **Builds** plugins that add commands, menu entries, panels and checks through the registry and the commands the app
+  itself uses; scripts in Python that work on a project file through the same commands; a changed design as a
+  proposal; installing from a file or a git address, switching off and removing.
+* **Rules** a plugin says beforehand what it may do (read, change, network, files) and gets nothing more; a
+  plugin that fails does not take the app or the project with it.
+* **Done when** three examples work on three systems: a check of one's own, a parts list in another format, and a
+  generator that places components; a script does the same without the app.
+
+### I1 · Languages — size M
+
+* **Owns** `ui/src/i18n/`; touches the text in every interface file, so nothing else that changes the interface
+  runs at the same time.
+* **Builds** the texts of the interface, findings and help apart from the code, one file per language that people can
+  translate without programming; the language of the system at the start, and a choice in the app. Findings have a
+  stable code already; their text is made from it. Files, the command line and its codes stay in English.
+* **Done when** one language besides English is complete and read by a native speaker; a test fails on a text that
+  cannot be translated, and lists what a language lacks; long words do not break the layout.
+
 ### T1 · Hands-on round — size M · needs stage 1
 
 Tests show that the parts work; this shows that a person can make a board with them.
@@ -477,6 +578,8 @@ Tests show that the parts work; this shows that a person can make a board with t
     assembled and measured, also against the calculated voltage drop.
   * Opening, saving, exporting and the folder dialogs on macOS, Windows and Linux.
   * The assistant with a live service and with a local model; the MCP server with a real client program.
+  * Mouser and Digi-Key with real keys; commit, push and pull with GitHub itself.
+  * Exported Eagle and Altium files, opened in those programs.
   * The STEP file in a mechanical CAD program; a large project, for speed.
   * The FMEDA: formulas and limits against the text of the standards, and a finished FMEDA to compare.
 * **Done when** the board has gone through all three viewers without errors, no fault that loses work or
@@ -506,6 +609,9 @@ Tests show that the parts work; this shows that a person can make a board with t
 | Which board the hands-on round makes, and whether it is ordered | `T1` |
 | Signing accounts for macOS and Windows | `R1` |
 | Circuit simulation: a solver of our own (proposed), or ngspice built in | `S4` |
+| Whether the terms of the ODB++ specification allow it in an open-source program | `F2` |
+| Which language comes first besides English, and who reads it over | `I1` |
+| How plugins run: WebAssembly (proposed, as it keeps them apart from the app and works in the browser), or programs of their own | `X1` |
 
 ---
 
