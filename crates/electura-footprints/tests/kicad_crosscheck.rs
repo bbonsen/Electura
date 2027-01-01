@@ -79,6 +79,30 @@ const ACCEPTED: &[Accepted] = &[
         extra_pads: false,
         reason: "KiCad's 0.5 mm wide pads at 0.65 mm pitch leave a 0.15 mm gap; 0.4 mm wide pads here (the width KiCad uses for 0.65 mm pitch TSSOP)",
     },
+    Accepted {
+        applies: |n| n == "Relay_DPDT_Finder_40.52",
+        centre: 7.51,
+        size: SIZE,
+        drill: DRILL,
+        extra_pads: false,
+        reason: "KiCad has the two rows as Finder draws them, which is seen from the copper side; here they are as seen from above (tested in tests/datasheets.rs)",
+    },
+    Accepted {
+        applies: |n| n == "Potentiometer_Bourns_PTV09A-1_Single_Vertical",
+        centre: 5.01,
+        size: SIZE,
+        drill: DRILL,
+        extra_pads: false,
+        reason: "KiCad has pins 1 and 3 the other way round than the layout in Bourns' data sheet (tested in tests/datasheets.rs)",
+    },
+    Accepted {
+        applies: |n| n == "Diode_Bridge_Vishay_KBU" || n == "Diode_Bridge_Vishay_KBL",
+        centre: CENTRE,
+        size: 0.41,
+        drill: 0.21,
+        extra_pads: false,
+        reason: "KiCad's 1.4 mm hole leaves 0.08 mm around the thickest lead (1.32 mm); 1.6 mm here, as for the GBU",
+    },
 ];
 
 /// Compares a generated footprint with KiCad's. Returns the differences beyond the default
