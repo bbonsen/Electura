@@ -190,12 +190,12 @@ What the circuit does before there is a board, from the same schematic.
 
 | Feature | State | Package |
 |---|---|---|
-| Operating point, with the voltages and currents shown on the sheet | ○ | `S4` |
-| Signals over time, sweeps of a source or a value, and frequency response | ○ | `S4` |
-| Sources, probes and the settings of a run placed on the sheet and kept in the project | ○ | `S4` |
-| SPICE models: simple ones built in for the basic parts, those of a maker loaded from a file | ○ | `S4` |
-| Graphs with cursors, results as CSV, and the circuit as a SPICE netlist for other simulators | ○ | `S4` |
-| Says which parts have no model and what a run leaves out, rather than guessing | ○ | `S4` |
+| Operating point, with the voltages and currents shown on the sheet | ✓ | `S4` |
+| Signals over time, sweeps of a source or a value, and frequency response | ✓ | `S4` |
+| Sources, probes and the settings of a run placed on the sheet and kept in the project | ✓ | `S4` |
+| SPICE models: simple ones built in for the basic parts, those of a maker loaded from a file | ✓ | `S4` |
+| Graphs with cursors, results as CSV, and the circuit as a SPICE netlist for other simulators | ✓ | `S4` |
+| Says which parts have no model and what a run leaves out, rather than guessing | ✓ | `S4` |
 
 ### 2.14 Help
 
@@ -258,7 +258,7 @@ Electura/
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop, current and heat
-│   ├── electura-spice/       circuit simulation                               planned  S4
+│   ├── electura-spice/       circuit simulation
 │   ├── electura-fmeda/       failure rates, failure modes, safety metrics, the report as a workbook
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
@@ -465,7 +465,7 @@ the network come in pairs: one makes the request (`parts.search`), one reads the
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`.
+`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `spice.*` `S4`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -534,6 +534,7 @@ to the menu bar (`menus.rs`), which answers with the entry that was picked.
 | `board/` | the board: model, drawing, editor, panels, footprint chooser |
 | `board/route/` | tools for tracks, pairs and meanders, dragging tracks, the panel Lengths |
 | `features/github/` | comparing and merging versions with a drawing of its own, the repository of a project |
+| `features/simulation/` | simulation of the circuit: what is set up, the marks on the sheet, the graph |
 | `features/configurations/` | configuration picker and table, layouts |
 | `libedit/` | symbol and footprint editors on one shared drawing surface |
 | `core.js`, `platform.js` | bridge to the core; files and network for desktop and browser |
@@ -729,6 +730,32 @@ Plated holes are links from layer to layer.
   and what is missing grows with the copper around the part. No published board with a heat sink was compared.
 * *Not done.* A housing or heat sink whose resistance changes with temperature and moving air, enclosures,
   warming up over time, layers at unequal distances.
+
+**Circuit simulation** (`electura-spice`, `S4`). The netlist of a configuration is written as SPICE text, and
+that text is read and calculated. It is also what is exported, so another simulator gets exactly the circuit
+that was calculated here.
+
+* *What a part is.* Its property `model`, else the kind its symbol and value show. Resistors, capacitors and
+  inductors count as their value. Diodes, transistors, operational amplifiers, comparators, regulators, the
+  555 and switches get a typical model of our own, which is of no maker. What is none of these is left
+  out and named, with what to do. A connector conducts nothing.
+* *Models of makers.* `.model` and `.subckt` with parameters and expressions; of a file only what the chosen
+  model needs is kept in the project. Pins are matched by name, by what the comments in the file say, or by
+  the order SPICE prescribes; where that leaves a doubt the user is asked. A file is not trusted: its size,
+  its number of lines and elements, and how deep circuits and expressions go have limits; the tests cut a
+  circuit off and change it at random (`tests/hostile.rs`).
+* *Solving.* Equations of the nodes, sparse, by Newton's method with exact derivatives. Where the first try
+  finds nothing: with leakage that is taken away in steps, with sources that come up in steps, and with time.
+  Over time by the trapezoid rule with steps that follow the error, and short ones at every edge. A circuit
+  that oscillates has no settled state; then a run over time begins at the moment the power comes on, and
+  says so.
+* *How good it is.* RC, RLC, rectifier, amplifier and oscillator match their formulas within 1 %
+  (`tests/known.rs`). A set of circuits with the elements and the typical models is calculated by ngspice
+  too, settled, over time, at frequencies and from −40 to 150 °C (`tests/ngspice.rs`, which uses the one in
+  KiCad): the largest difference is 0.84 %. The 555 of the example blinks at 1.51 Hz, where its formula says 1.52.
+* *Not done.* MOS models other than level 1, level 3 and VDMOS (so most chip makers' BSIM models), encrypted
+  models, digital parts, transmission lines, cores that saturate, noise, spread of values, and the resistance
+  of tracks.
 
 **Functional safety** (`electura-fmeda`, `S3`). Starts from the fitted components of the chosen
 configuration. A component gets a class (film resistor, ceramic capacitor, MOSFET, connector, …) from

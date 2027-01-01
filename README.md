@@ -138,6 +138,13 @@ you the first time; the release notes say how to open the app anyway.
   loss in the copper counts as well, and the voltage drop is given for copper as warm as it gets. Findings
   in words: what gets hottest, which part or net it comes from, and what would help. Every result says what
   it assumes and how far it was off on published boards; a small package came out clearly too warm there.
+* **Circuit simulation** (*Tools → Simulate the circuit*) — what the circuit does, before there is a board.
+  Click on a wire to give it a voltage or a signal, and on another to see what happens there: where it
+  settles, over time as on an oscilloscope, with other values, or at each frequency. Graphs with two cursors,
+  voltages on the sheet, CSV. Common parts have a typical model, so many circuits run at once; for exact
+  values you load the SPICE model of the maker. Electura names every part it has no model for. The
+  calculation is its own and agrees with ngspice within 1 % on the circuits it is tested with; the same
+  circuit can be saved as a netlist for other simulators.
 * **Functional safety** (*Tools → Functional safety (FMEDA)*) — for ISO 26262 and IEC 61508. Every
   fitted part gets a failure rate and failure modes from public handbooks, from a table you load or
   from what you enter. You say what each failure does to your safety goals and which mechanism
@@ -160,7 +167,7 @@ you the first time; the release notes say how to open the app anyway.
 * **For outside agents** — a Model Context Protocol server with the same tools, for the one project
   file you name: see [Connect an agent](#connect-an-agent).
 * **Command line** — `electura check | netlist | bom | cost | annotate | find | plot | board | config |
-  diff | merge | drc | place | route | autoboard | sim | heat | fmeda | fab | step | import-kicad | export-kicad |
+  diff | merge | drc | place | route | autoboard | sim | heat | spice | fmeda | fab | step | import-kicad | export-kicad |
   export-kicad-pcb | import-kicad-pcb | import-kicad-rules | import-eagle | export-eagle |
   import-altium | export-altium`. `--config <name>` picks a board configuration.
 
