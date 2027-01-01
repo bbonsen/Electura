@@ -1,6 +1,8 @@
-//! What a page is made of: paths and lines of text.
+//! What a page is made of: paths, lines of text and pictures.
 
 use crate::font::width;
+use electura_core::picture::Info;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color(pub u8, pub u8, pub u8);
@@ -52,6 +54,8 @@ pub enum Shape {
         fill: Option<Color>,
         /// Colour and width of the line, whose ends and corners are round.
         stroke: Option<(Color, f64)>,
+        /// Lengths drawn and left out in turn; empty for a whole line.
+        dash: Vec<f64>,
     },
     Text {
         /// On the baseline.
@@ -60,10 +64,25 @@ pub enum Shape {
         size: f64,
         anchor: Anchor,
         bold: bool,
+        italic: bool,
         /// Reads upward instead of to the right.
         up: bool,
         color: Color,
     },
+    Picture {
+        /// Left, top, width and height.
+        frame: [f64; 4],
+        image: Arc<Image>,
+    },
+}
+
+/// A picture that was checked, with only what makes up the picture in its file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    /// A number, to name it by in a file.
+    pub name: String,
+    pub info: Info,
+    pub file: Vec<u8>,
 }
 
 impl Shape {
@@ -71,11 +90,18 @@ impl Shape {
     pub fn place(&self, scale: f64, by: Point) -> Shape {
         let to = |p: Point| [p[0] * scale + by[0], p[1] * scale + by[1]];
         match self {
-            Shape::Path { segs, fill, stroke } => {
-                Shape::Path { segs: segs.iter().map(|s| s.map(to)).collect(), fill: *fill, stroke: stroke.map(|(c, w)| (c, w * scale)) }
+            Shape::Path { segs, fill, stroke, dash } => Shape::Path {
+                segs: segs.iter().map(|s| s.map(to)).collect(),
+                fill: *fill,
+                stroke: stroke.map(|(c, w)| (c, w * scale)),
+                dash: dash.iter().map(|d| d * scale).collect(),
+            },
+            Shape::Text { at, text, size, anchor, bold, italic, up, color } => {
+                Shape::Text { at: to(*at), text: text.clone(), size: size * scale, anchor: *anchor, bold: *bold, italic: *italic, up: *up, color: *color }
             }
-            Shape::Text { at, text, size, anchor, bold, up, color } => {
-                Shape::Text { at: to(*at), text: text.clone(), size: size * scale, anchor: *anchor, bold: *bold, up: *up, color: *color }
+            Shape::Picture { frame: [x, y, w, h], image } => {
+                let [x, y] = to([*x, *y]);
+                Shape::Picture { frame: [x, y, w * scale, h * scale], image: image.clone() }
             }
         }
     }
@@ -83,6 +109,7 @@ impl Shape {
     /// Box around it: left, top, right, bottom.
     pub fn bounds(&self) -> [f64; 4] {
         match self {
+            Shape::Picture { frame: [x, y, w, h], .. } => [*x, *y, x + w, y + h],
             Shape::Path { segs, stroke, .. } => {
                 let r = stroke.map_or(0.0, |s| s.1 / 2.0);
                 let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -129,7 +156,7 @@ pub struct Drawing(pub Vec<Shape>);
 
 impl Drawing {
     pub fn path(&mut self, segs: Vec<Seg>, fill: Option<Color>, stroke: Option<(Color, f64)>) {
-        self.0.push(Shape::Path { segs, fill, stroke });
+        self.0.push(Shape::Path { segs, fill, stroke, dash: Vec::new() });
     }
 
     pub fn line(&mut self, pts: &[Point], color: Color, width: f64) {
@@ -149,7 +176,7 @@ impl Drawing {
                 Base::Bottom => -0.21,
             };
         let at = if up { [at[0] + drop, at[1]] } else { [at[0], at[1] + drop] };
-        self.0.push(Shape::Text { at, text: text.to_string(), size, anchor, bold, up, color });
+        self.0.push(Shape::Text { at, text: text.to_string(), size, anchor, bold, italic: false, up, color });
     }
 }
 
@@ -230,7 +257,7 @@ mod tests {
 
     #[test]
     fn boxes_of_text() {
-        let text = |anchor, up| Shape::Text { at: [100.0, 50.0], text: "00".into(), size: 10.0, anchor, bold: false, up, color: Color::BLACK };
+        let text = |anchor, up| Shape::Text { at: [100.0, 50.0], text: "00".into(), size: 10.0, anchor, bold: false, italic: false, up, color: Color::BLACK };
         assert_eq!(text(Anchor::Start, false).bounds(), [100.0, 42.5, 111.12, 52.2]);
         assert_eq!(text(Anchor::End, false).bounds()[2], 100.0);
         // Upward, a text that starts at a point is above it.

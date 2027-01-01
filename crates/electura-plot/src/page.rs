@@ -1,12 +1,15 @@
 //! From sheets to pages: the paper, the frame, the title block, and where the drawing goes.
 
+use crate::drawing::Images;
 use crate::font::width;
-use crate::shape::{bounds, rect, Anchor, Base, Color, Drawing, Shape};
+use crate::shape::{bounds, rect, Anchor, Base, Color, Drawing, Image, Shape};
 use crate::sheet::{draw, Palette};
 use electura_core::netlist::netlist;
+use electura_core::picture::plain;
 use electura_core::{Project, MM_PER_UNIT};
 use serde::Deserialize;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Paper sizes, landscape, in millimetres. The ISO sizes come first, from small to large.
 pub const PAPERS: [(&str, f64, f64); 7] =
@@ -67,6 +70,9 @@ pub fn pages(project: &Project, options: &Options) -> Result<Vec<Page>, String> 
     let unfitted: BTreeSet<(String, String)> = list.components.iter().filter(|c| c.dnp).flat_map(|c| c.units.iter().map(|u| (u.path.clone(), u.part.clone()))).collect();
     let root = project.sheet(&project.root).map_or("", |s| s.name.as_str());
     let colors = if options.mono { Palette::MONO } else { Palette::COLOR };
+    // Only pictures that are sound get on paper.
+    let sound = project.pictures.iter().filter_map(|(key, p)| p.read().ok().map(|(file, info)| (key, info, plain(&file, info.kind))));
+    let images: Images = sound.enumerate().map(|(i, (key, info, file))| (key.clone(), Arc::new(Image { name: (i + 1).to_string(), info, file }))).collect();
     let mut out = Vec::new();
     for (i, inst) in list.instances.iter().enumerate() {
         if options.sheet.as_ref().is_some_and(|s| *s != inst.key) {
@@ -77,7 +83,7 @@ pub fn pages(project: &Project, options: &Options) -> Result<Vec<Page>, String> 
             "/" => root.to_string(),
             below => format!("{root}{}", below.replace('/', " / ")),
         };
-        let drawing = draw(project, sheet, &inst.key, &unfitted, &colors);
+        let drawing = draw(project, sheet, &inst.key, &unfitted, &images, &colors);
         let (paper, scale, by) = lay_out(&drawing, paper);
         let mut page = Page {
             path: inst.key.clone(),

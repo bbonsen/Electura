@@ -1,6 +1,8 @@
 //! The example and some hard sheets on paper: what is on each page, where it is, and whether the files
 //! hold together.
 
+use electura_core::drawing::{Align, Cell, Dash, SheetDrawing, SheetFill, SheetShape, Table, Words};
+use electura_core::picture::Picture;
 use electura_core::{Label, LabelKind, Part, PortDir, Project, Text, Wire};
 use electura_plot::{pages, pdf, svg, Color, Options, Page, Seg, Shape, PAPERS};
 
@@ -140,6 +142,7 @@ fn black_only_means_black_only() {
         let used = match shape {
             Shape::Path { fill, stroke, .. } => vec![*fill, stroke.map(|s| s.0)],
             Shape::Text { color, .. } => vec![Some(*color)],
+            Shape::Picture { .. } => vec![],
         };
         assert!(used.into_iter().flatten().all(|c| c == Color::BLACK || c == Color::WHITE), "{shape:?}");
     }
@@ -212,4 +215,138 @@ fn pdf_holds_together() {
     // Something that is no date is left out rather than written wrong.
     assert!(!String::from_utf8_lossy(&pdf::write(&all, "x", Some("last (week)")).data).contains("/CreationDate"));
     assert_eq!(check_pdf(&pdf::write(&[], "none", None).data), 0);
+}
+
+/// A picture of two dots, grey and nearly transparent, with or without transparency.
+fn dots(clear: bool) -> Vec<u8> {
+    let chunk = |name: &[u8; 4], data: &[u8]| [&(data.len() as u32).to_be_bytes()[..], name, data, &[0; 4]].concat();
+    let raw: &[u8] = if clear { &[0, 9, 255, 90, 10] } else { &[0, 9, 90] };
+    let n = raw.len() as u16;
+    let packed = [&[0x78, 1, 1][..], &n.to_le_bytes(), &(!n).to_le_bytes(), raw, &[0; 4]].concat();
+    [b"\x89PNG\r\n\x1a\n".to_vec(), chunk(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 1, 8, if clear { 4 } else { 0 }, 0, 0, 0]), chunk(b"IDAT", &packed), chunk(b"IEND", b"")].concat()
+}
+
+/// A sheet with every kind of drawing.
+fn drawn() -> Project {
+    let mut p = Project::new("Drawn");
+    let mut keys = Vec::new();
+    for clear in [true, false] {
+        let (key, picture, _) = Picture::new(&dots(clear)).unwrap();
+        p.pictures.insert(key.clone(), picture);
+        keys.push(key);
+    }
+    let words = |text: &str| Words { text: text.into(), size: 5.0, ..Default::default() };
+    let shapes = vec![
+        SheetShape::Line { pts: vec![[0.0, 0.0], [50.0, 0.0], [50.0, 30.0]], closed: false },
+        SheetShape::Curve { pts: [[0.0, 0.0], [10.0, 0.0], [20.0, 20.0], [30.0, 20.0]] },
+        SheetShape::Rect { x: 0.0, y: 50.0, w: 60.0, h: 40.0, r: 5.0 },
+        SheetShape::Circle { cx: 90.0, cy: 20.0, r: 15.0 },
+        SheetShape::Arc { cx: 130.0, cy: 20.0, r: 15.0, a1: 0.0, a2: 90.0 },
+        SheetShape::Box { x: 70.0, y: 50.0, w: 60.0, h: 40.0, words: Words { align: Align::End, italic: true, bold: true, ..words("In a box") } },
+        SheetShape::Table(Table { x: 150.0, y: 50.0, cols: vec![30.0, 30.0], rows: vec![12.0], cells: vec![Cell { words: words("left"), ..Default::default() }, Cell { words: words("right"), fill: SheetFill::Solid, fill_color: Some("#00ff00".into()), ..Default::default() }], border: true, header: true, row_lines: true, col_lines: true, inner: None }),
+        SheetShape::Picture { x: 0.0, y: 110.0, w: 40.0, h: 20.0, picture: keys[0].clone() },
+        SheetShape::Picture { x: 50.0, y: 110.0, w: 40.0, h: 20.0, picture: keys[1].clone() },
+        SheetShape::Picture { x: 100.0, y: 110.0, w: 40.0, h: 20.0, picture: "gone".into() },
+    ];
+    p.sheets[0].drawings = shapes.into_iter().enumerate().map(|(i, s)| SheetDrawing::new(&format!("d{i}"), s)).collect();
+    let d = &mut p.sheets[0].drawings;
+    (d[0].dash, d[0].color) = (Dash::Dash, Some("#ff0000".into()));
+    d[2].fill = SheetFill::HatchCross;
+    (d[3].fill, d[3].fill_color) = (SheetFill::Solid, Some("#0000ff80".into()));
+    p
+}
+
+#[test]
+fn drawings_are_on_the_page_behind_the_circuit() {
+    let mut p = drawn();
+    p.sheets[0].wires = vec![Wire { id: "w1".into(), x1: 0.0, y1: 0.0, x2: 100.0, y2: 0.0, bus: false }];
+    let page = plot(&p, Options::default()).remove(0);
+    check_place(&page);
+    let at = |test: &dyn Fn(&Shape) -> bool| page.shapes.iter().position(test).expect("is not there");
+    let picture = at(&|s| matches!(s, Shape::Picture { .. }));
+    let blue = at(&|s| matches!(s, Shape::Path { fill: Some(Color(r, g, 255)), .. } if r == g && *r > 100));
+    let red = at(&|s| matches!(s, Shape::Path { stroke: Some((Color(255, 0, 0), _)), dash, .. } if !dash.is_empty()));
+    let end = at(&|s| matches!(s, Shape::Text { text, italic: true, bold: true, .. } if text == "In a box"));
+    assert!(picture < blue && blue < red && red < end, "{picture} {blue} {red} {end}");
+    assert_eq!(page.shapes.iter().filter(|s| matches!(s, Shape::Picture { .. })).count(), 2);
+    for text in ["left", "right", "picture missing"] {
+        assert!(texts(&page).contains(&text), "{text}");
+    }
+    let mut bare = p.clone();
+    bare.sheets[0].drawings.clear();
+    assert!(page.shapes.len() > plot(&bare, Options::default())[0].shapes.len() + 12);
+}
+
+#[test]
+fn drawings_as_svg() {
+    let text = svg::write(&plot(&drawn(), Options::default())[0]);
+    assert_eq!(text.matches("<image ").count(), 2);
+    assert_eq!(text.matches("href=\"data:image/png;base64,").count(), 2);
+    assert!(text.contains("stroke-dasharray=\"") && text.contains("font-style=\"italic\""));
+    assert!(!text.contains("NaN") && !text.contains("<script") && !text.contains("http://www.w3.org/1999/xlink"));
+}
+
+#[test]
+fn drawings_as_pdf() {
+    let all = plot(&drawn(), Options::default());
+    let made = pdf::write(&all, "Drawn", None);
+    assert_eq!(check_pdf(&made.data), 1);
+    let text = String::from_utf8_lossy(&made.data).into_owned();
+    // The picture that one sees through has its transparency as a picture of its own.
+    assert_eq!((text.matches("/Subtype /Image").count(), text.matches("/SMask ").count()), (3, 1));
+    assert!(text.contains(" d\n") && text.contains("Oblique"));
+    // The picture is on a page once however often it is shown.
+    let mut twice = drawn();
+    let again = twice.sheets[0].drawings[7].clone();
+    twice.sheets[0].drawings.push(SheetDrawing { id: "again".into(), ..again });
+    let made = pdf::write(&plot(&twice, Options::default()), "Drawn", None);
+    assert_eq!(String::from_utf8_lossy(&made.data).matches("/Subtype /Image").count(), 3);
+}
+
+#[test]
+fn black_only_keeps_drawings_legible() {
+    for shape in plot(&drawn(), Options { mono: true, ..Default::default() }).iter().flat_map(|p| &p.shapes) {
+        match shape {
+            Shape::Path { fill, stroke, .. } => {
+                assert!(fill.is_none_or(|c| c == Color::BLACK || c == Color::WHITE), "{shape:?}");
+                assert!(stroke.is_none_or(|(c, _)| c.0 == c.1 && c.1 == c.2), "{shape:?}");
+            }
+            Shape::Text { color, .. } => assert_eq!(*color, Color::BLACK),
+            Shape::Picture { .. } => {}
+        }
+    }
+}
+
+#[test]
+fn a_picture_that_is_no_picture_never_gets_on_paper() {
+    let mut p = drawn();
+    for picture in p.pictures.values_mut() {
+        picture.data = electura_core::base64::encode(b"<svg onload=\"alert(1)\"/>");
+    }
+    let all = plot(&p, Options::default());
+    assert!(all[0].shapes.iter().all(|s| !matches!(s, Shape::Picture { .. })));
+    assert_eq!(texts(&all[0]).iter().filter(|t| **t == "picture missing").count(), 3);
+    assert!(!svg::write(&all[0]).contains("<image"));
+}
+
+#[test]
+fn notes_keep_their_looks() {
+    let mut p = notes(&[[0.0, 0.0]]);
+    let plain = plot(&p, Options::default()).remove(0);
+    let t = &mut p.sheets[0].texts[0];
+    (t.bold, t.italic, t.color, t.align, t.rot) = (true, true, Some("#ff0000".into()), Align::Middle, 90);
+    let page = plot(&p, Options::default()).remove(0);
+    let note = |page: &Page| page.shapes.iter().find(|s| matches!(s, Shape::Text { text, .. } if text == "note 0")).unwrap().clone();
+    assert!(matches!(note(&plain), Shape::Text { bold: false, italic: false, up: false, .. }));
+    assert!(matches!(note(&page), Shape::Text { bold: true, italic: true, up: true, color: Color(255, 0, 0), .. }));
+}
+
+#[test]
+fn a_pen_without_width_draws_nothing() {
+    let mut p = drawn();
+    p.sheets[0].drawings.truncate(1);
+    let n = |p: &Project| plot(p, Options::default())[0].shapes.iter().filter(|s| matches!(s, Shape::Path { dash, .. } if !dash.is_empty())).count();
+    assert_eq!(n(&p), 1);
+    p.sheets[0].drawings[0].width = Some(0.0);
+    assert_eq!(n(&p), 0);
 }
