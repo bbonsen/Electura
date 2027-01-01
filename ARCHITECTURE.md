@@ -56,7 +56,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 
 | Feature | State | Package |
 |---|---|---|
-| Built-in library: 488 symbols and about 400 standard footprints | ✓ | |
+| Built-in library: 1,235 symbols and 742 standard footprints | ✓ | |
 | LCSC / JLCPCB part search with symbol and footprint | ✓ | |
 | Mouser and Digi-Key with stock and price, next to LCSC (not yet tried with real keys) | ◐ | `B3` |
 | Octopart: built, switched off until Nexar agrees to the use | ◐ | `B3` |
@@ -66,7 +66,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Package wizard: rows, four-sided, ball grid, header, chip part | ✓ | `L1` |
 | Check of a footprint against its symbol: missing pads, overlaps, silkscreen on copper | ✓ | `L1` |
 | Whole KiCad libraries, symbols and footprint folders; deleting what is yours | ✓ | `B2` |
-| KiCad's libraries in one step, searched together with the built-in ones | ○ | `L2` |
+| KiCad's libraries in one step, searched together with the built-in ones | ✓ | `L2` |
 | A library of approved parts for a company or team, from a folder, repository, database or web service | ○ | `B4` |
 | Components from the PDF of a datasheet: pins and package sizes read from its text, reviewed next to the page (not yet tried in the desktop app) | ✓ | `D3` |
 
@@ -87,7 +87,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Board with components as a STEP file (vias are left out) | ✓ | `A3` |
 | Curved tracks, and teardrops at pads and vias | ○ | `A6` |
 | Up to 32 copper layers; blind, buried and micro vias | ○ | `A7` |
-| Detailed 3D models of components, from STEP files | ○ | `L2` |
+| Detailed 3D models of components, from STEP files | ✓ | `L2` |
 
 ### 2.5 Board configurations
 
@@ -249,6 +249,7 @@ Electura/
 │   ├── electura-library/     built-in symbols, box-symbol generator
 │   ├── electura-footprints/  standard packages, package wizard
 │   ├── electura-kicad/       KiCad, all file types
+│   ├── electura-step/        STEP models of components: reading as triangles, taking over into ours
 │   ├── electura-easyeda/     LCSC / EasyEDA components
 │   ├── electura-eagle/       Eagle: schematic, board, library, in and out
 │   ├── electura-altium/      Altium: compound file, records, sheets, boards, libraries
@@ -449,7 +450,7 @@ the network come in pairs: one makes the request (`parts.search`), one reads the
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
+`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3` `L2`, `index.*` `L2`, `sim.*` `S1` `S2`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -514,6 +515,7 @@ to the menu bar (`menus.rs`), which answers with the entry that was picked.
 | `store.js`, `view.js` | the open projects and their state, navigation, selection, undo and redo; which layout is in view |
 | `geom.js`, `render.js`, `editor.js` | the schematic: geometry, drawing, tools |
 | `library.js` | built-in library plus the user's libraries in IndexedDB, search |
+| `kicad/` | KiCad's libraries on this computer: index, one symbol, footprint or model at a time, the copy a browser keeps |
 | `panels/` | component picker, new component, inspector, sheet tree, nets, check list |
 | `board/` | the board: model, drawing, editor, panels, footprint chooser |
 | `board/route/` | tools for tracks, pairs and meanders, dragging tracks, the panel Lengths |
@@ -644,14 +646,48 @@ at, are compared for collisions, and are written to STEP as exact solids with ro
   copper, print) on whole nanometres (`clip.rs`). It is built in a job, `solid.board`.
 * *A component* gets its outline and pins from its footprint and its shape from the package family
   (`solid/body.rs`). Its height is the one entered as `Part.props.height`, else what the name of the
-  footprint says, else what is usual for the family, else a guess from its size; `basis` says which. No
-  models are included, and none are read from KiCad.
+  footprint says, else what is usual for the family, else a guess from its size; `basis` says which. Where
+  there is a detailed model of it, that takes the place of the body (see below).
 * *Collisions* are bodies that share more than 0.02 mm in height and width. A module on pins leaves room
   beneath it, and pins that come through the board are compared with what is mounted on the other side.
 * *STEP rather than glTF*, because a board leaves this program in three dimensions to get an enclosure
   around it. That needs solids to measure and to subtract, and glTF has only triangles to look at.
   `electura-api/tests/solid.rs` has KiCad's geometry kernel read the file and compares size and volume.
 * *Drawing* is WebGL 2 without a library: one program, and a picture only when something has changed.
+
+**Detailed models** (`electura-step`, `electura-core/src/solid/model.rs`, `ui/src/features/view3d/models.js`,
+`L2`). A footprint names its models, and a project keeps that name and never the model: chosen here
+(`Footprint.models`), from the KiCad file it came from, or else the one KiCad's library names like the
+footprint. `solid.parts` says which files it would like; the host looks for them; the job `solid.models`
+makes triangles of them; with their sizes `solid.parts` leaves out the simple bodies, and heights and
+collisions are those of the models. What is not there keeps its simple body.
+
+* *Reading STEP* is our own: no library for it is small enough for the page. Entities are found first and
+  read when they are needed. A face is cut into strips along its surface, straight from the exact
+  geometry, to within 0.01 mm. All 7,256 models of KiCad 10 are read, a typical one in 3 ms and the largest in
+  about a second; KiCad's own geometry kernel finds the same volume within 2 % (`tests/kicad.rs`).
+  Two of them are known to come out wrong (Würth WE-HCFT-3540, a coil with a fault in its surface).
+* *In the STEP file of the board* a model is taken over as it is, with its exact surfaces, once for all
+  components that use it. One that is stretched cannot be, and gets its simple body.
+* *Not trusted:* size, number of entities, depth of an assembly, uses of a part, and triangles have limits.
+
+**KiCad's libraries** (`electura-kicad/src/index.rs`, `electura-app/src/libraries.rs`, `ui/src/kicad`, `L2`).
+They are used where they are and never put in this repository or the installers. The index has names,
+descriptions and a few facts of everything in them, made by running over the text once (22,911 symbols and
+15,468 footprints in about 2 s); the search runs in the page over that index. A drawing is read when a part is
+looked at or placed. When the app starts nothing of this is touched: the index is read at the first search.
+
+* *The desktop app* finds an installed KiCad, or takes a folder the user picks, and reads from it in place.
+  The page names a library and a name in it, never a path; what that leads to must be inside the folder,
+  also through links. The index is kept with the app's data until the folder changes.
+* *Without KiCad* the symbols and footprints can be downloaded from KiCad's own site, after their terms have
+  been shown and accepted; models then come one at a time when a board first needs them, if the user wants
+  that. The addresses are fixed in the app and not in `hosts.json`, so the page cannot ask for others.
+* *A browser* gets the folder from the user and copies symbols and footprints, compressed, into its own
+  store. Models are read from the folder until the page is closed; those that were shown are kept. The
+  download is offered only by the desktop app, and the browser build says so.
+* *Which footprint counts.* One of the project, then the user's own, then ours by that name, then KiCad's. A
+  part placed from KiCad's library brings KiCad's.
 
 **Voltage drop** (`electura-sim`, `S1`). One net at a time, for direct current. Its copper (tracks,
 pads, poured zones) is united per layer and cut into triangles, small at edges, contacts and bends
