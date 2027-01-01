@@ -24,6 +24,13 @@ the boards, the design rules and the net classes. It opens in a new tab.
 
 What Electura does not know on a board, it keeps and gives back to KiCad.
 
+Lines, shapes, text boxes, tables and pictures on the sheets come along and go back. Pictures have to be PNG or JPEG,
+at most 5 MB each, 25 MB together and 10,000 points wide or high. Others are named and left out. Electura keeps only
+the picture itself, without notes in the file such as where a photo was taken.
+
+A variant of KiCad becomes a [configuration](configurations.md). When a variant also gives a part another value or
+part number, Electura names it and gives it back to KiCad, but does not use it: the parts list has the usual value.
+
 Each piece also goes by itself:
 
 | In the menu File | Does |

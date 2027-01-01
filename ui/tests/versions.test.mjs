@@ -67,6 +67,20 @@ test('what is drawn: new, gone and moved, with the rest behind it', { skip }, ()
   }
 });
 
+test('drawings are marked as any other change, behind the circuit', { skip }, () => {
+  const box = (x) => ({ id: 'd91', t: 'box', x, y: 0, w: 50, h: 20, words: { text: 'Inputs', size: 5 } });
+  const before = example((p) => { p.sheets[0].drawings.push(box(0), { id: 'd92', t: 'rect', x: 0, y: 0, w: 9, h: 9, fill: 'solid' }, { id: 'd93', t: 'picture', x: 0, y: 0, w: 9, h: 9, picture: 'gone' }); });
+  const after = example((p) => { p.sheets[0].drawings.push(box(100), before.sheets[0].drawings[1], before.sheets[0].drawings[2]); });
+  const marks = new Map([[markKey('drawings', 'd91'), {}]]);
+  const scene = sceneOf({ before, after, place: { kind: 'sheet', id: before.sheets[0].id }, marks, show: 'both' });
+  assert.deepEqual(scene.slice(0, 2).map((e) => e.item.id), ['d93', 'd92'], 'the picture is behind');
+  const marked = scene.filter((e) => e.key);
+  assert.deepEqual(marked.map((e) => [e.ghost, e.status, entryBox(e).x1]), [[true, 'change', 0], [false, 'change', 100]]);
+  showComparison({ before, after });
+  assert.match(dialog().textContent, /Text box "Inputs": moved/);
+  dialog().close();
+});
+
 test('merging asks only about what both changed, and is one step to undo', { skip }, async () => {
   const mine = example((p) => { part(p, 'R1').value = '2k2'; });
   const theirs = example((p) => { part(p, 'R1').value = '4k7'; part(p, 'R2').value = '33k'; part(p, 'C1').value = '1u'; p.layouts[0].board.components[1].x += 3; });

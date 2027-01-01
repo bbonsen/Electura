@@ -36,6 +36,7 @@ field. `Ctrl+Shift+P` finds every command by its name.
 | `S` | Sub-sheet block |
 | `Q` | No-connect flag |
 | `T` | Note |
+| `D` | Line, rectangle or text box |
 | `R` | Turn what is selected or being placed |
 | `X` | Flip left to right |
 | `Y` | Flip top to bottom |

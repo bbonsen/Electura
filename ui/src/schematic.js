@@ -124,7 +124,7 @@ function annotate(reset) {
 
 function drawEmptyState() {
   const sheet = currentSheet();
-  const empty = state.mode === 'schematic' && sheet && !sheet.parts.length && !sheet.wires.length && !sheet.blocks.length && !sheet.labels.length && state.tool === 'select';
+  const empty = state.mode === 'schematic' && sheet && !sheet.parts.length && !sheet.wires.length && !sheet.blocks.length && !sheet.labels.length && !sheet.drawings.length && state.tool === 'select';
   let el = document.querySelector('.empty-state');
   if (!empty) return void el?.remove();
   if (!el) {
@@ -148,6 +148,7 @@ export function initSchematic({ save, open }) {
     openPicker: () => openPicker(),
     openPower: openPowerMenu,
     editPart: () => focusField('value'),
+    editWords: () => focusField('words'),
     footprint: (id) => lib.findFootprint(id),
   });
   initPicker(place, (existing) => openNewPart(existing));

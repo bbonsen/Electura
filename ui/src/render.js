@@ -1,8 +1,9 @@
 // Canvas renderer for schematic sheets and symbol previews.
 
-import { state, currentSheet, symbolOf, refOf, unitSuffix, pathKey, sheetById } from './store.js';
+import { state, emit, currentSheet, symbolOf, refOf, unitSuffix, pathKey, sheetById } from './store.js';
 import * as G from './geom.js';
 import { sourceOf, useOf } from './panels/fit.js';
+import { drawDrawings, drawingBox, drawNote } from './drawings.js';
 
 /** Colours, read from the CSS custom properties `--sch-*` so themes live in style.css. */
 export const theme = {};
@@ -470,6 +471,9 @@ function drawGrid(ctx, w, h) {
   }
 }
 
+/** A picture has been read: show it. */
+const redraw = () => emit('draw');
+
 /**
  * Paint the current sheet. `overlay(ctx)` draws tool previews in sheet coordinates.
  */
@@ -498,6 +502,10 @@ export function render(canvas, overlay) {
   const nets = state.analysis?.netlist?.itemNets;
   const key = pathKey();
   const lit = (id) => state.highlightNet !== null && nets && nets[`${key}|${id}`] === state.highlightNet;
+
+  // Drawings are behind the circuit.
+  const drawings = (sheet.drawings || []).filter((d) => G.boxesTouch(viewBox, drawingBox(d)));
+  if (drawings.length) drawDrawings(ctx, drawings, { project: state.project, px, ready: redraw }, (d) => (sel.has(d.id) ? theme.select : null));
 
   // Blocks first: wires run on top of them.
   for (const b of sheet.blocks) {
@@ -553,13 +561,7 @@ export function render(canvas, overlay) {
     ctx.stroke();
   }
 
-  for (const t of sheet.texts) {
-    font(ctx, t.size || 5);
-    ctx.fillStyle = sel.has(t.id) ? theme.select : theme.note;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    (t.text || '').split('\n').forEach((line, i) => ctx.fillText(line, t.x, t.y + i * (t.size || 5) * 1.3));
-  }
+  for (const t of sheet.texts) drawNote(ctx, t, sel.has(t.id) ? theme.select : null);
 
   // Live check markers: a ring where something needs attention. Unconnected pins get a small
   // quiet one, since most pins are unconnected while a design is being drawn.

@@ -13,6 +13,7 @@ import { boardInspector, openFootprintChooser } from '../board/panels.js';
 import { centerOnBoard } from '../board/editor.js';
 import { isComponent, fitField, sourceOf } from './fit.js';
 import { openPicker } from './picker.js';
+import { drawingView, noteView } from './drawing.js';
 
 let root;
 
@@ -238,15 +239,8 @@ function blockView(b) {
   ];
 }
 
-function textView(t) {
-  return [
-    h('div', {}, h('h3', {}, 'Note')),
-    h('div', { class: 'fields' },
-      h('textarea', { rows: 4, value: t.text, onchange: (e) => edit(t.id, (item) => { item.text = e.target.value; }), onkeydown: (e) => e.stopPropagation() }),
-      selectField('Size', String(t.size || 5), [['4', 'Small'], ['5', 'Normal'], ['8', 'Large'], ['12', 'Title']], (v) => edit(t.id, (item) => { item.size = +v; }))),
-    actions(act('Delete', 'trash', deleteSelection, 'danger')),
-  ];
-}
+/** What the views of notes and drawings are made with. */
+const tools = { edit, selectField, actions, act, remove: () => act('Delete', 'trash', deleteSelection, 'danger'), rotate: () => act('Rotate', 'rotate', rotateSelection), duplicate: () => act('Duplicate', 'plus', duplicateSelection) };
 
 function multiView(items) {
   const parts = items.filter((i) => i.kind === 'parts' && isComponent(i.item));
@@ -304,7 +298,7 @@ function draw() {
   else {
     const { kind, item } = items[0];
     view = kind === 'parts' ? partView(item) : kind === 'labels' ? labelView(item) : kind === 'wires' ? wireView(item)
-      : kind === 'blocks' ? blockView(item) : kind === 'texts' ? textView(item)
+      : kind === 'blocks' ? blockView(item) : kind === 'texts' ? noteView(item, tools) : kind === 'drawings' ? drawingView(item, tools)
         : [h('div', {}, h('h3', {}, 'No-connect flag'), h('div', { class: 'sub' }, 'Marks a pin as intentionally unconnected.')), actions(act('Delete', 'trash', deleteSelection, 'danger'))];
   }
   root.replaceChildren(...view.flat().filter(Boolean));

@@ -27,7 +27,7 @@ export function readProject(text, name = 'This file') {
   if (p?.format !== 'electura-project' || !Array.isArray(p.sheets)) throw new Error(`${name} is not an Electura project.`);
   p.symbols ||= {};
   p.footprints ||= {};
-  for (const s of p.sheets) for (const list of ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts']) s[list] ||= [];
+  for (const s of p.sheets) for (const list of ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts', 'drawings']) s[list] ||= [];
   return p;
 }
 

@@ -15,7 +15,7 @@ the selection.
 * Drag to move. Wires follow. Hold `Alt` for finer steps.
 * `R` turns, `X` and `Y` flip, `Del` deletes, `Ctrl+D` makes a copy.
 * `Ctrl+C` and `Ctrl+V` copy and paste, also to another sheet.
-* Double-click a part, label or note to change its text.
+* Double-click a part, label, note or text box to change its text.
 
 The panel **Properties** on the right shows the selection: value, footprint, part number and so on. Select
 several parts to give all of them the same value or footprint.
@@ -120,7 +120,31 @@ tool/schematic/flag
 tool/schematic/text
 -->
 
-`T` puts text on the sheet. It is for people only and connects nothing. Its size is set on the right.
+`T` puts text on the sheet. It is for people only and connects nothing. Its size, colour and alignment are set on
+the right. `R` turns it, so that it reads upward.
+
+## Lines, frames and text boxes
+
+<!-- help
+tool/schematic/draw
+-->
+
+`D` draws what explains the circuit. Choose at the top what it is:
+
+* **Line**: click from corner to corner. `Enter` or a double click ends it, and so does a click on the first point,
+  which closes the shape. `Shift` keeps it straight. `Backspace` takes back a corner.
+* **Rectangle**: drag from one corner to the other.
+* **Text box**: drag a frame, then type the text on the right. It is wrapped at the edge of the frame.
+
+Drawings lie behind the circuit and connect nothing. Click one on its line to select it; a text box, a table or a
+picture anywhere. Then drag it, pull its corner, turn it or delete it, and choose its line, colour and filling on the
+right. They are on the printed sheets too.
+
+Circles, arcs, tables and pictures come in with a [KiCad schematic](import-export.md#kicad). You can move, copy and
+delete them. Electura cannot draw new ones yet, nor change the text in a table.
+
+On a dark sheet, colours that would be hard to see are shown lighter or darker. The file and the paper keep them as
+they are.
 
 ## Number the parts
 
