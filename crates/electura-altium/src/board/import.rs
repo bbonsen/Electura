@@ -363,7 +363,7 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
     let edge = path::drawn(&path::corners(&pcb.board));
     let outline = edge.ring().points().into_owned();
     let mut pieces = Vec::new();
-    let (mut curved, mut drawn) = (0, 0);
+    let mut drawn = 0;
     for i in &loose {
         let on = layers.of(i.layer);
         let on_all = i.layer == layer::MULTI;
@@ -405,12 +405,9 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
                     notes.lost.add("lines in the copper of plane layers");
                     continue;
                 }
-                let (pts, width) = match &i.what {
-                    What::Track { a, b, width } => (vec![*a, *b], *width),
-                    What::Arc { c, r, from, to, width } => {
-                        curved += 1;
-                        (path::arc_points(*c, *r, *from, *to), *width)
-                    }
+                let (parts, width) = match &i.what {
+                    What::Track { a, b, width } => (vec![(*a, *b, 0.0)], *width),
+                    What::Arc { c, r, from, to, width } => (path::bends(*c, *r, *from, *to), *width),
                     _ => continue,
                 };
                 let net = nets.name(pcb.net(i));
@@ -421,7 +418,7 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
                 }
                 let all: Vec<usize> = on.map_or_else(|| (0..layers.order.len()).collect(), |l| vec![l]);
                 for l in all {
-                    pieces.extend(pts.windows(2).map(|w| path::Piece { a: w[0], b: w[1], width, layer: l, net: net.clone(), locked: i.locked }));
+                    pieces.extend(parts.iter().map(|&(a, b, angle)| path::Piece { a, b, angle, width, layer: l, net: net.clone(), locked: i.locked }));
                 }
             }
             What::Fill { a, b, rot } if on.is_some() || on_all => {
@@ -470,7 +467,6 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
         }
     }
     notes.lost.many("lines without a net in copper, finer than any track (a picture or a logo)", drawn);
-    notes.simpler.many("arcs of tracks (straight pieces here, up to 0.005 mm beside them)", curved);
     board.tracks = path::tracks(&pieces);
 
     polygons(pcb, &layers, &outline, &read, &mut board, &mut nets, notes);

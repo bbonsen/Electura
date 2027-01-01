@@ -144,3 +144,18 @@ fn a_finer_mesh_changes_less_than_the_stated_accuracy() {
         }
     }
 }
+
+/// A track in three quarters of a circle: as long as its middle, `R = ρ 2π r · 3/4 / (w t)`.
+#[test]
+fn a_track_in_an_arc() {
+    for (width, r) in [(0.25, 12.0), (1.0, 12.0), (0.5, 3.0)] {
+        let mut b = Bench::new(80.0, 80.0);
+        let pad = |rot: f64| electura_core::Pad { rot, ..smd("1", 0.0, 0.0, 0.2, width) };
+        b.source("J1", [40.0, 40.0 - r], pad(0.0));
+        b.load("U1", [40.0 - r, 40.0], pad(90.0), 1.0);
+        b.track(0, width, &[[40.0, 40.0 - r], [40.0 - r, 40.0]]);
+        b.board().tracks[0].arcs = vec![electura_core::ArcSide { at: 0, angle: 270.0 }];
+        let long = 1.5 * PI * r;
+        within(resistance(&b.run(1.0)), square() * (long - 0.2) / width, ACCURACY, &format!("{width} mm around {r} mm"));
+    }
+}

@@ -597,7 +597,7 @@ impl<P: Places, R: Routes> CoOptimiser<P, R> {
         }
         let (old, new) = (board(&self.given), board(&self.picture));
         let mut components: Vec<Value> = old.components.iter().zip(&new.components).filter(|(a, b)| a != b).map(|(_, c)| json!([c.reference, c.x, c.y, c.rot])).collect();
-        let mut lines: Vec<Value> = new.tracks.iter().filter(|t| !old.tracks.iter().any(|o| o.id == t.id && o.pts == t.pts)).flat_map(|t| t.pts.windows(2).map(|s| json!([t.layer, t.width, s[0][0], s[0][1], s[1][0], s[1][1]]))).collect();
+        let mut lines: Vec<Value> = new.tracks.iter().filter(|t| !old.tracks.iter().any(|o| o.id == t.id && (&o.pts, &o.arcs) == (&t.pts, &t.arcs))).flat_map(|t| t.points().windows(2).map(|s| json!([t.layer, t.width, s[0][0], s[0][1], s[1][0], s[1][1]])).collect::<Vec<_>>()).collect();
         let mut vias: Vec<Value> = new.vias.iter().filter(|v| !old.vias.iter().any(|o| o.id == v.id && [o.x, o.y] == [v.x, v.y])).map(|v| json!([v.x, v.y, v.diameter])).collect();
         if let Some(mut live) = live {
             let mut more = |key: &str| live[key].as_array_mut().map(std::mem::take).unwrap_or_default();
@@ -677,7 +677,7 @@ fn round(v: f64) -> f64 {
 
 fn state(project: Project, report: &DrcReport, open: Vec<Open>) -> State {
     let b = board(&project);
-    let length: f64 = b.tracks.iter().flat_map(|t| t.pts.windows(2)).map(|s| (s[0][0] - s[1][0]).hypot(s[0][1] - s[1][1])).sum();
+    let length: f64 = b.tracks.iter().map(crate::Track::length).sum();
     let cost = length + 4.0 * b.vias.len() as f64;
     State { waiting: waiting(&project).len(), unrouted: report.ratsnest.unrouted, cost, open, project }
 }

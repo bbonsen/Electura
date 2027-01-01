@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::model::Track;
+use crate::model::{ArcSide, Track};
 
 /// A circular arc in the y-down frame: centre, radius and the canvas-convention angles
 /// (`a1` → `a2` with increasing angle, `a1` in `[0, 360)`, `a2` in `(a1, a1 + 360]`).
@@ -86,11 +86,13 @@ pub struct Path {
     pub closed: bool,
 }
 
-/// One straight piece of a track, as most file formats have it.
-#[derive(Clone, Debug, PartialEq)]
+/// One piece of a track, as most file formats have it: a straight line or an arc.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Segment {
     pub a: [f64; 2],
     pub b: [f64; 2],
+    /// How far it turns on its way, as [`ArcSide::angle`]; 0 is a straight line.
+    pub angle: f64,
     pub width: f64,
     pub layer: usize,
     pub net: String,
@@ -136,6 +138,7 @@ pub fn chain_tracks(segments: Vec<Segment>) -> (Vec<Track>, usize) {
         }
         let group = group_of[i];
         let mut pts: VecDeque<[f64; 2]> = VecDeque::from([segments[i].a, segments[i].b]);
+        let mut angles = VecDeque::from([segments[i].angle]);
         // Grow at the end, then at the start.
         for forward in [true, false] {
             let mut last = i;
@@ -151,11 +154,14 @@ pub fn chain_tracks(segments: Vec<Segment>) -> (Vec<Track>, usize) {
                 }
                 used[next] = true;
                 let s = &segments[next];
-                let far = if key(s.a) == key(tip) { s.b } else { s.a };
+                let away = key(s.a) == key(tip);
+                let far = if away { s.b } else { s.a };
                 if forward {
                     pts.push_back(far);
+                    angles.push_back(if away { s.angle } else { -s.angle });
                 } else {
                     pts.push_front(far);
+                    angles.push_front(if away { -s.angle } else { s.angle });
                 }
                 last = next;
             }
@@ -167,6 +173,7 @@ pub fn chain_tracks(segments: Vec<Segment>) -> (Vec<Track>, usize) {
             layer: s.layer,
             width: s.width,
             pts: pts.into_iter().collect(),
+            arcs: angles.into_iter().enumerate().filter(|(_, a)| *a != 0.0).map(|(at, angle)| ArcSide { at, angle }).collect(),
             locked: s.locked,
             ..Default::default()
         });
@@ -197,7 +204,7 @@ mod tests {
 
     #[test]
     fn segments_join_where_two_meet() {
-        let seg = |a: [f64; 2], b: [f64; 2], layer: usize| Segment { a, b, width: 0.25, layer, net: "N".into(), locked: false };
+        let seg = |a: [f64; 2], b: [f64; 2], layer: usize| Segment { a, b, width: 0.25, layer, net: "N".into(), ..Default::default() };
         let (tracks, dropped) = chain_tracks(vec![
             // Given out of order and against the direction of travel.
             seg([1.0, 0.0], [2.0, 0.0], 0),
@@ -216,5 +223,25 @@ mod tests {
         assert_eq!(tracks[0].pts, vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 1.0]]);
         assert_eq!(tracks[0].id, "t1");
         assert!(tracks.iter().all(|t| t.net == "N"));
+    }
+
+    #[test]
+    fn arcs_stay_arcs_whichever_way_they_are_given() {
+        let seg = |a: [f64; 2], b: [f64; 2], angle: f64| Segment { a, b, angle, width: 0.25, net: "N".into(), ..Default::default() };
+        // To the right, round a corner and down; then the same with the arc from its other end.
+        for arc in [seg([1.0, 0.0], [2.0, 1.0], 90.0), seg([2.0, 1.0], [1.0, 0.0], -90.0)] {
+            for first in 0..3 {
+                let mut all = vec![seg([0.0, 0.0], [1.0, 0.0], 0.0), arc.clone(), seg([2.0, 1.0], [2.0, 2.0], 0.0)];
+                all.rotate_left(first);
+                let (tracks, _) = chain_tracks(all);
+                assert_eq!(tracks.len(), 1);
+                let t = &tracks[0];
+                assert_eq!(t.arcs.len(), 1);
+                assert!((t.length() - (2.0 + std::f64::consts::FRAC_PI_2)).abs() < 1e-9, "{t:?}");
+                // The middle of the arc lies on the outside of the corner.
+                let by = [1.0 + std::f64::consts::FRAC_1_SQRT_2, 1.0 - std::f64::consts::FRAC_1_SQRT_2];
+                assert!(t.points().iter().any(|p| (p[0] - by[0]).hypot(p[1] - by[1]) < 1e-9), "{t:?}");
+            }
+        }
     }
 }

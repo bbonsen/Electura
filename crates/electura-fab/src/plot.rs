@@ -330,7 +330,7 @@ pub fn plot(project: &Project, netlist: &Netlist, pours: &[PouredZone], preset: 
         }
     }
     for t in board.tracks.iter().filter(|t| t.layer <= bottom && !t.pts.is_empty() && t.width > 0.0) {
-        let draw = Draw::Line { pts: t.pts.clone(), width: t.width };
+        let draw = if t.arcs.is_empty() { Draw::Line { pts: t.pts.clone(), width: t.width } } else { Draw::Path { path: t.path(), width: t.width } };
         sheets.add(LayerKind::Copper(t.layer), Object { draw, used: Use::Conductor, net: Some(t.net.clone()), pin: None });
     }
 

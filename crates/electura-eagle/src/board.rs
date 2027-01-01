@@ -5,7 +5,7 @@
 //! | layer 20, closed | outline (the largest shape) and cut-outs |
 //! | element | component; one that is not in the schematic is free |
 //! | hole on the board | a free component with one hole |
-//! | wire in a signal on layers 1 to 16 | track; an arc as short pieces |
+//! | wire in a signal on layers 1 to 16 | track, with its arcs |
 //! | wire on layer 19 | nothing: what is not connected yet follows from the nets |
 //! | polygon in a signal | zone, larger by half the pen Eagle draws its edge with |
 //! | cut-out polygon | keep-out area for the copper of zones |
@@ -34,8 +34,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub(crate) const HOLE: &str = "eagle:hole:";
 /// The most lines an outline is put together from: that takes the square of it.
 const MAX_EDGES: usize = 5_000;
-/// The most tracks, vias, areas and drawings, and the most pieces of tracks after curves became
-/// straight pieces.
+/// The most tracks, vias, areas and drawings, and the most short lines the curves of tracks come to.
 const MAX_ITEMS: usize = 200_000;
 
 /// The layers of drawings, by Eagle's number.
@@ -311,7 +310,6 @@ impl Reader<'_> {
 
     fn signals(&mut self, signals: &[&Element], drc: &crate::rules::Drc, classes: &[crate::rules::Class]) {
         let mut segments: Vec<Segment> = Vec::new();
-        let mut arcs = 0;
         let ranks: Vec<u32> = signals.iter().flat_map(|s| s.all("polygon")).filter(|p| p.get("pour") != "cutout").map(rank).collect();
         let last = ranks.iter().max().copied().unwrap_or(1);
         for s in signals {
@@ -326,10 +324,9 @@ impl Reader<'_> {
                             continue;
                         };
                         let width = Some(e.n("width")).filter(|w| *w > 0.0).or(class.map(|c| c.width).filter(|w| *w > 0.0)).unwrap_or(self.out.rules.track_width);
-                        let curve = curve_of(e);
-                        arcs += usize::from(curve != 0.0);
-                        let pts = along(self.frame.at(e, "x1", "y1"), self.frame.at(e, "x2", "y2"), curve);
-                        segments.extend(pts.windows(2).map(|w| Segment { a: w[0], b: w[1], width: r6(width), layer, net: net.clone(), locked: false }));
+                        let (a, b) = (self.frame.at(e, "x1", "y1"), self.frame.at(e, "x2", "y2"));
+                        // Eagle's bends are counter-clockwise.
+                        segments.push(Segment { a, b, angle: 0.0 - curve_of(e), width: r6(width), layer, net: net.clone(), locked: false });
                     }
                     "via" => self.via(e, &net, drc),
                     "polygon" => self.zone(e, &net, last),
@@ -337,7 +334,6 @@ impl Reader<'_> {
                 }
             }
         }
-        self.notes.simpler.many("curved tracks (as short straight pieces)", arcs);
         let (tracks, dropped) = chain_tracks(segments);
         self.out.tracks = tracks;
         self.notes.lost.many("tracks without a length", dropped);

@@ -40,7 +40,7 @@ pub fn outcome(given: &Project, found: &Project, netlist: &Netlist, mut report: 
     // What a person drew and is as it was is still theirs.
     let new = found.board.as_mut().expect("has one");
     for t in &mut new.tracks {
-        if let Some(o) = old.tracks.iter().find(|o| o.id == t.id && (&o.pts, &o.net, o.layer, o.width) == (&t.pts, &t.net, t.layer, t.width)) {
+        if let Some(o) = old.tracks.iter().find(|o| o.id == t.id && (&o.pts, &o.arcs, &o.net, o.layer, o.width) == (&t.pts, &t.arcs, &t.net, t.layer, t.width)) {
             t.auto = o.auto;
         }
     }
@@ -145,7 +145,7 @@ pub fn outcome(given: &Project, found: &Project, netlist: &Netlist, mut report: 
 fn of_nets(given: &Project, found: &Project) -> BTreeMap<String, OfNet> {
     let mut nets: BTreeMap<String, OfNet> = BTreeMap::new();
     let (old, new) = (board(given), board(found));
-    let lines = |t: &crate::Track| t.pts.windows(2).map(|s| (Some(t.layer), Shape::capsule(s[0], s[1], t.width / 2.0))).collect::<Vec<Copper>>();
+    let lines = |t: &crate::Track| t.points().windows(2).map(|s| (Some(t.layer), Shape::capsule(s[0], s[1], t.width / 2.0))).collect::<Vec<Copper>>();
     let was: BTreeMap<&str, &crate::Track> = old.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
     let is: BTreeMap<&str, &crate::Track> = new.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
     for t in old.tracks.iter().filter(|t| is.get(t.id.as_str()) != Some(t)) {
@@ -156,7 +156,7 @@ fn of_nets(given: &Project, found: &Project) -> BTreeMap<String, OfNet> {
     for t in new.tracks.iter().filter(|t| was.get(t.id.as_str()) != Some(t)) {
         let n = nets.entry(t.net.clone()).or_default();
         n.items.push(format!("t:{}", t.id));
-        n.length += t.pts.windows(2).map(|s| (s[0][0] - s[1][0]).hypot(s[0][1] - s[1][1])).sum::<f64>();
+        n.length += t.length();
         n.added.extend(lines(t));
     }
     let hole = |v: &crate::Via| (None, Shape::circle(v.x, v.y, v.diameter / 2.0));

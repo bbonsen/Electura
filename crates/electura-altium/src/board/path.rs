@@ -2,7 +2,7 @@
 
 use crate::record::Props;
 use electura_core::shape::{self, Drawn};
-use electura_core::Track;
+use electura_core::{ArcSide, Track};
 use std::collections::{HashMap, VecDeque};
 
 pub type P = [f64; 2];
@@ -44,6 +44,17 @@ pub fn arc_points(c: P, r: f64, from: f64, to: f64) -> Vec<P> {
             [c[0] + r * k, c[1] - r * s]
         })
         .collect()
+}
+
+/// The same arc as its ends and how far it turns, in parts that are no more than half a circle.
+pub fn bends(c: P, r: f64, from: f64, to: f64) -> Vec<(P, P, f64)> {
+    let sweep = match (to - from).rem_euclid(360.0) {
+        s if s < 1e-6 => 360.0,
+        s => s,
+    };
+    let at = |a: f64| [c[0] + r * a.to_radians().cos(), c[1] - r * a.to_radians().sin()];
+    let n = (sweep / 180.0 - 1e-9).ceil().max(1.0);
+    (0..n as usize).map(|i| (at(from + sweep * i as f64 / n), at(from + sweep * (i + 1) as f64 / n), -sweep / n)).collect()
 }
 
 /// The polygon of an outline.
@@ -143,10 +154,12 @@ pub fn thick(a: P, b: P, width: f64) -> Vec<P> {
     tidy(vec![at(a, -1.0, -1.0), at(b, 1.0, -1.0), at(b, 1.0, 1.0), at(a, -1.0, 1.0)])
 }
 
-/// A straight piece of a track.
+/// A straight or round piece of a track.
 pub struct Piece {
     pub a: P,
     pub b: P,
+    /// As [`ArcSide::angle`]; 0 is straight.
+    pub angle: f64,
     pub width: f64,
     pub layer: usize,
     pub net: String,
@@ -177,6 +190,7 @@ pub fn tracks(pieces: &[Piece]) -> Vec<Track> {
         }
         used[i] = true;
         let mut pts = VecDeque::from([p.a, p.b]);
+        let mut angles = VecDeque::from([p.angle]);
         if key(p.a) != key(p.b) {
             for forward in [true, false] {
                 let mut last = i;
@@ -191,8 +205,15 @@ pub fn tracks(pieces: &[Piece]) -> Vec<Track> {
                         break;
                     }
                     let n = &pieces[next];
-                    let far = if key(n.a) == key(tip) { n.b } else { n.a };
-                    if forward { pts.push_back(far) } else { pts.push_front(far) }
+                    let away = key(n.a) == key(tip);
+                    let far = if away { n.b } else { n.a };
+                    if forward {
+                        pts.push_back(far);
+                        angles.push_back(if away { n.angle } else { -n.angle });
+                    } else {
+                        pts.push_front(far);
+                        angles.push_front(if away { -n.angle } else { n.angle });
+                    }
                     last = next;
                 }
             }
@@ -203,6 +224,7 @@ pub fn tracks(pieces: &[Piece]) -> Vec<Track> {
             layer: p.layer,
             width: r6(p.width),
             pts: pts.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect(),
+            arcs: angles.into_iter().enumerate().filter(|(_, a)| *a != 0.0).map(|(at, angle)| ArcSide { at, angle }).collect(),
             locked: p.locked,
             ..Default::default()
         });
@@ -229,7 +251,7 @@ mod tests {
 
     #[test]
     fn pieces_become_one_track_up_to_a_branch() {
-        let p = |a: P, b: P| Piece { a, b, width: 0.2, layer: 0, net: "A".into(), locked: false };
+        let p = |a: P, b: P| Piece { a, b, angle: 0.0, width: 0.2, layer: 0, net: "A".into(), locked: false };
         let t = tracks(&[p([0., 0.], [1., 0.]), p([2., 0.], [1., 0.]), p([2., 0.], [3., 0.]), p([2., 0.], [2., 5.])]);
         assert_eq!(t.iter().map(|t| t.pts.len()).collect::<Vec<_>>(), [3, 2, 2]);
     }

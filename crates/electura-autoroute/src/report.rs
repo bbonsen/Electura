@@ -82,7 +82,7 @@ fn kept(r: &Router, board: &Board) -> Kept {
             None => {}
         }
     }
-    let whole = |t: &Track| t.pts.windows(2).map(|s| dist(s[0], s[1])).sum::<f64>();
+    let whole = |t: &Track| t.points().windows(2).map(|s| dist(s[0], s[1])).sum::<f64>();
     let layers = board.stackup.copper.len();
     let tracks = board.tracks.iter().zip(&length).map(|(t, l)| !t.auto || t.locked || t.layer < layers && (whole(t) - l).abs() < 1e-4).collect();
     Kept { tracks, vias }
@@ -210,7 +210,7 @@ pub fn check(r: &mut Router) -> bool {
     let board = now.board.as_ref().expect("still there");
     let mut spots: Vec<(Option<usize>, P, P)> = Vec::new();
     for t in board.tracks.iter().filter(|t| bad.contains(t.id.as_str())) {
-        spots.extend(t.pts.windows(2).map(|s| (Some(t.layer), s[0], s[1])));
+        spots.extend(t.points().windows(2).map(|s| (Some(t.layer), s[0], s[1])));
     }
     spots.extend(board.vias.iter().filter(|v| bad.contains(v.id.as_str())).map(|v| (None, [v.x, v.y], [v.x, v.y])));
     r.take_back(&|w| {
@@ -344,7 +344,7 @@ pub fn routed(r: &Router) -> Routed {
     let mut nets: BTreeMap<&str, OfNet> = BTreeMap::new();
     let have: BTreeSet<&str> = now.tracks.iter().map(|t| t.id.as_str()).collect();
     let have_vias: BTreeSet<&str> = now.vias.iter().map(|v| v.id.as_str()).collect();
-    let lines = |t: &Track| t.pts.windows(2).map(|s| (Some(t.layer), s[0], s[1], t.width / 2.0)).collect::<Vec<_>>();
+    let lines = |t: &Track| t.points().windows(2).map(|s| (Some(t.layer), s[0], s[1], t.width / 2.0)).collect::<Vec<_>>();
     for t in old.tracks.iter().filter(|t| !have.contains(t.id.as_str())) {
         let n = nets.entry(&t.net).or_default();
         n.items.push(format!("t:{}", t.id));
@@ -358,7 +358,7 @@ pub fn routed(r: &Router) -> Routed {
     for t in now.tracks.iter().filter(|t| new.contains(&format!("t:{}", t.id))) {
         let n = nets.entry(&t.net).or_default();
         n.items.push(format!("t:{}", t.id));
-        n.length += t.pts.windows(2).map(|s| dist(s[0], s[1])).sum::<f64>();
+        n.length += t.length();
         n.added.extend(lines(t));
     }
     for v in now.vias.iter().filter(|v| new.contains(&format!("v:{}", v.id))) {

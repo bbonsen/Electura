@@ -88,6 +88,8 @@ fn the_board_is_all_there() {
     assert_eq!((b.zones[1].priority, b.zones[0].priority, b.zones[1].thermal.map(|t| t.gap)), (1, 0, Some(0.0)));
     assert_eq!(b.keepouts.iter().map(|k| (k.layers.clone(), k.tracks, k.vias, k.copper, k.components)).collect::<Vec<_>>(), [(vec![1], false, false, true, false), (vec![0], true, false, true, true), (vec![], false, true, false, false)]);
     assert_eq!(b.vias.iter().map(|v| (v.net.as_str(), v.diameter, v.drill, v.from, v.to)).collect::<Vec<_>>(), [("SIG", 0.7, 0.4, 0, 1), ("N$2", 0.7, 0.3, 0, 1)].map(|v| (if v.0 == "N$2" { b.vias[1].net.as_str() } else { v.0 }, v.1, v.2, v.3, v.4)));
+    // A curved track is an arc here as well.
+    assert_eq!(b.tracks.iter().map(|t| t.arcs.len()).sum::<usize>(), 1);
     // What is not routed yet leaves no track.
     assert!(b.tracks.iter().all(|t| t.net != "VCC" || t.width == 0.6));
     assert_eq!(b.drawings.iter().map(|d| d.layer.as_str()).collect::<Vec<_>>(), ["silk-top", "silk-top", "silk-bottom"]);
@@ -95,7 +97,7 @@ fn the_board_is_all_there() {
     assert_eq!((r.clearance, r.track_width, r.min_track_width, r.via_drill, r.edge_clearance, r.hole_clearance), (0.1524, 0.2, 0.15, 0.3, 0.3, Some(0.25)));
     assert_eq!((r.classes["power"].nets.clone(), r.classes["power"].track_width, r.classes["power"].clearance), (vec!["VCC".to_string()], Some(0.6), Some(0.25)));
     assert_eq!(b.stackup.thickness, 1.6);
-    assert!(has(&notes, "1 × curved tracks") && has(&notes, "1 × dimensions") && has(&notes, "1 × texts on other layers"), "{notes:#?}");
+    assert!(!has(&notes, "curved tracks") && has(&notes, "1 × dimensions") && has(&notes, "1 × texts on other layers"), "{notes:#?}");
     assert_eq!(p.footprints["eagle:test:PIN2"].pads.iter().map(|p| (p.number.as_str(), p.shape, p.w)).collect::<Vec<_>>(), [("1", PadShape::Rect, 1.8), ("2", PadShape::Oval, 3.0), ("M1", PadShape::Polygon, 2.4), ("M2", PadShape::Polygon, 2.4)]);
 }
 

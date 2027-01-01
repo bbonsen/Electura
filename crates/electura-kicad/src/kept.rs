@@ -7,7 +7,7 @@
 //! | [`electura_core::Board::foreign`] | [`KICAD`] | whole items of the board, in board coordinates |
 //! | | [`DRAWINGS`] | texts and lines that Electura shows in a simpler form |
 //! | | [`EDGES`] | the lines and curves the outline and the cut-outs are made of |
-//! | | [`ARCS`] | tracks that are arcs |
+//! | | [`ARCS`] | tracks that are arcs in KiCad and short lines here: boards that came in before tracks had arcs |
 //! | | [`PROJECT`] | the project file, as JSON |
 //! | | [`RULES`] | custom design rules, one by one |
 //! | [`electura_core::Footprint::foreign`] | [`KICAD`] | items of the footprint |

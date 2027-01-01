@@ -341,7 +341,7 @@ fn sizes(board: &Board, pads: &[PlacedPad], out: &mut Vec<BoardIssue>) {
     let rules = &board.rules;
     let layers = board.stackup.copper.len();
     for t in board.tracks.iter().filter(|t| t.pts.len() >= 2) {
-        let at = Some([(t.pts[0][0] + t.pts[1][0]) / 2.0, (t.pts[0][1] + t.pts[1][1]) / 2.0]);
+        let at = t.path().first().map(shape::Piece::middle);
         let layer = (t.layer < layers).then_some(t.layer);
         let on = if t.net.is_empty() { String::new() } else { format!(" on {}", t.net) };
         if t.width < rules.min_track_width - TOUCH {
@@ -667,8 +667,8 @@ fn unequal_lengths(board: &Board, pads: &[PlacedPad], ratsnest: &Ratsnest, out: 
         // Without a target the longest net sets it, which only counts when all are there.
         let whole = rule.target.is_some() || rule.nets.iter().all(|n| routed(n));
         for n in found.nets.iter().filter(|n| whole && !n.ok && routed(&n.net)) {
-            let track = board.tracks.iter().filter(|t| t.net == n.net && t.pts.len() >= 2).max_by(|a, b| lengths::along(&a.pts).total_cmp(&lengths::along(&b.pts)));
-            let at = track.map(|t| centroid(&t.pts[..2]));
+            let track = board.tracks.iter().filter(|t| t.net == n.net && t.pts.len() >= 2).max_by(|a, b| a.length().total_cmp(&b.length()));
+            let at = track.and_then(|t| t.path().first().map(shape::Piece::middle));
             let how = if n.off < 0.0 { "shorter" } else { "longer" };
             out.push(issue(
                 Severity::Warning,
@@ -1122,7 +1122,7 @@ fn keepouts(project: &Project, board: &Board, out: &mut Vec<BoardIssue>) {
             out.push(issue(Severity::Error, "keepout", format!("{what} is in an area that is kept free of it. Move it out, or change the area."), Some(at), layer, vec![id.to_string(), k.id.clone()]));
         };
         for t in board.tracks.iter().filter(|t| k.tracks && on(t.layer, t.layer)) {
-            if let Some(seg) = t.pts.windows(2).map(|s| Shape::capsule(s[0], s[1], t.width / 2.0)).find(|s| hits(s)) {
+            if let Some(seg) = t.points().windows(2).map(|s| Shape::capsule(s[0], s[1], t.width / 2.0)).find(|s| hits(s)) {
                 let name = if t.net.is_empty() { "A track".to_string() } else { format!("A track on {}", t.net) };
                 // Where the track is in the area: the middle, unless only an end is.
                 let mid = centroid(&seg.pts);

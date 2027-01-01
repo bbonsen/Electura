@@ -168,7 +168,8 @@ pub enum Owner {
         reference: String,
         number: String,
     },
-    /// Segment `segment` (from point `segment` to `segment + 1`) of the track with this id.
+    /// Segment `segment` of the track with this id: from point `segment` to `segment + 1` of
+    /// [`Track::points`], so an arc is several.
     Track { id: Id, segment: usize },
     Via { id: Id },
 }
@@ -328,7 +329,7 @@ pub fn copper_items(project: &Project, netlist: &Netlist) -> Vec<CopperItem> {
         }
     }
     for track in &board.tracks {
-        for (i, seg) in track.pts.windows(2).enumerate() {
+        for (i, seg) in track.points().windows(2).enumerate() {
             items.push(CopperItem {
                 shape: Shape::capsule(seg[0], seg[1], track.width / 2.0),
                 first_layer: track.layer,

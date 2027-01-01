@@ -1,7 +1,7 @@
 //! Electura board → `.kicad_pcb` (the KiCad 8 format, which KiCad 8, 9 and 10 read).
 //!
 //! Written: the copper layers with their names and thicknesses, the nets that appear on the
-//! board, every component as a footprint with its pads and drawings, tracks as segments, vias,
+//! board, every component as a footprint with its pads and drawings, tracks as segments and arcs, vias,
 //! zone outlines with their clearance, priority and thermal bridges (KiCad fills them: press B, or
 //! `kicad-cli pcb drc --refill-zones`), keep-out areas, text and drawings on the board, and the
 //! board outline and its cut-outs on `Edge.Cuts`. What came from KiCad and has no counterpart in
@@ -118,11 +118,15 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     for (ti, track) in board.tracks.iter().enumerate() {
         let layer = ctx.copper(track.layer, &format!("track {}", label(&track.id, ti)))?;
         let mut si = 0;
-        while si + 1 < track.pts.len() {
-            let arc = arcs.iter().find_map(|a| a.along(&layer, track.width, &track.pts[si..]));
+        let path = track.path();
+        while si < path.len() {
+            let arc = arcs.iter().filter(|_| track.arcs.is_empty()).find_map(|a| a.along(&layer, track.width, &track.pts[si..]));
             let (tag, ends, step) = arc.unwrap_or_else(|| {
                 let end = |tag: &str, p: [f64; 2]| nums(tag, &[r6(p[0]), r6(p[1])]);
-                ("segment", vec![end("start", track.pts[si]), end("end", track.pts[si + 1])], 1)
+                match &path[si] {
+                    Piece::Line([a, b]) => ("segment", vec![end("start", *a), end("end", *b)], 1),
+                    Piece::Arc(a) => ("arc", vec![end("start", a.from), end("mid", a.middle()), end("end", a.to)], 1),
+                }
             });
             let mut seg_items = ends;
             seg_items.push(nums("width", &[r6(track.width)]));
@@ -220,7 +224,7 @@ pub fn export_board(project: &Project) -> Result<String, String> {
     Ok(sexpr::to_string(&node("kicad_pcb", items)))
 }
 
-/// A track that KiCad had as an arc, and the points it was turned into.
+/// A track that KiCad had as an arc, and the points it was turned into when tracks had no arcs here.
 struct TrackArc {
     ends: [(f64, f64); 3],
     layer: String,

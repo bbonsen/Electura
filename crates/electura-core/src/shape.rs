@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::geom::{point_in_polygon, points_box, signed_area2};
-use crate::model::{ArcSide, Board, Corner, CornerCut, RingShape};
+use crate::model::{ArcSide, Board, Corner, CornerCut, RingShape, Track};
 
 type P = [f64; 2];
 
@@ -234,7 +234,7 @@ impl Piece {
         }
     }
 
-    fn middle(&self) -> P {
+    pub fn middle(&self) -> P {
         match self {
             Piece::Line([a, b]) => [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
             Piece::Arc(a) => a.middle(),
@@ -272,7 +272,7 @@ impl Piece {
     }
 }
 
-/// The points of a closed line.
+/// The points of a closed line; of a line with two ends all but the last.
 pub fn points_of(path: &[Piece]) -> Vec<P> {
     let mut out = Vec::new();
     for piece in path {
@@ -282,6 +282,55 @@ pub fn points_of(path: &[Piece]) -> Vec<P> {
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tracks
+
+/// The line through these points, with the parts that are arcs.
+pub fn open_path(pts: &[P], arcs: &[ArcSide]) -> Vec<Piece> {
+    let mut path = Piece::lines(pts, false);
+    for a in arcs {
+        if let Some(piece) = path.get_mut(a.at) {
+            *piece = Piece::new(piece.from(), piece.to(), a.angle);
+        }
+    }
+    path
+}
+
+/// All points of a line with two ends, close enough together to follow its arcs.
+pub fn open_points(path: &[Piece]) -> Vec<P> {
+    let mut out = points_of(path);
+    out.extend(path.last().map(Piece::to));
+    out
+}
+
+/// What the model keeps of a line: the ends of its parts, and which of them are arcs.
+pub fn kept_of(path: &[Piece]) -> (Vec<P>, Vec<ArcSide>) {
+    let pts = path.iter().map(Piece::from).chain(path.last().map(Piece::to)).collect();
+    let arcs = path.iter().enumerate().filter_map(|(at, p)| if let Piece::Arc(a) = p { Some(ArcSide { at, angle: a.angle }) } else { None }).collect();
+    (pts, arcs)
+}
+
+impl Track {
+    /// Its middle as lines and arcs, for what knows arcs.
+    pub fn path(&self) -> Vec<Piece> {
+        open_path(&self.pts, &self.arcs)
+    }
+
+    /// Its middle as points, for what works with straight lines. They lie on the curve, and the lines
+    /// between them stray at most [`ERROR`] from it. Without arcs these are its own points.
+    pub fn points(&self) -> Cow<'_, [P]> {
+        if self.arcs.is_empty() { Cow::Borrowed(&self.pts) } else { Cow::Owned(open_points(&self.path())) }
+    }
+
+    pub fn length(&self) -> f64 {
+        if self.arcs.is_empty() { crate::lengths::along(&self.pts) } else { self.path().iter().map(Piece::length).sum() }
+    }
+
+    pub fn set_path(&mut self, path: &[Piece]) {
+        (self.pts, self.arcs) = kept_of(path);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -205,7 +205,6 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     let mut segments: Vec<Segment> = Vec::new();
     let mut edge_items: Vec<Sexpr> = Vec::new();
     let mut skipped: BTreeMap<&'static str, usize> = BTreeMap::new();
-    let mut arcs: Vec<Sexpr> = Vec::new();
     let mut drawn: Vec<Drawing> = Vec::new();
     // Items as KiCad has them: drawings that are simpler here, and what there is no counterpart for.
     let (mut simpler, mut simpler_items) = (Count::default(), Vec::new());
@@ -227,10 +226,10 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
             Some("arc") => {
                 let (Some(s), Some(m), Some(e)) = (xy(item, "start"), xy(item, "mid"), xy(item, "end")) else { continue };
                 if let Some(layer) = layers.of(item) {
-                    arcs.push(kept::clean(item, false));
                     let net = nets.name(&net_names.of(item));
-                    let pts = arc_points(s, m, e);
-                    segments.extend(pts.windows(2).map(|w| segment(item, &[(w[0][0], w[0][1]), (w[1][0], w[1][1])], layer, net.clone())));
+                    // Three points on a line are a straight track.
+                    let angle = Arc::through([s.0, s.1], [m.0, m.1], [e.0, e.1]).map_or(0.0, |a| (a.angle * 1e7).round() / 1e7);
+                    segments.push(Segment { angle, ..segment(item, &[s, e], layer, net) });
                 }
             }
             Some("via") => {
@@ -367,10 +366,6 @@ pub fn import_board(text: &str, project: &mut Project) -> Result<Vec<String>, St
     kept::write(&mut board.foreign, kept::KICAD, &kept_items);
     if zero_length > 0 {
         *skipped.entry("track segments of zero length").or_default() += zero_length;
-    }
-    if !arcs.is_empty() {
-        kept::write(&mut board.foreign, kept::ARCS, &arcs);
-        notes.push(format!("{} curved track segments were approximated by short straight segments.", arcs.len()));
     }
 
     // --- Outline --------------------------------------------------------------------------------
@@ -823,6 +818,7 @@ fn segment(item: &Sexpr, ends: &[(f64, f64); 2], layer: usize, net: String) -> S
         layer,
         net,
         locked: is_locked(item),
+        ..Default::default()
     }
 }
 

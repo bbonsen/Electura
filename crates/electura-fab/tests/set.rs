@@ -290,3 +290,22 @@ fn holes_go_to_the_file_of_their_kind() {
         }
     }
 }
+
+/// A track with an arc is a true arc in the Gerber file, and lies where it should.
+#[test]
+fn arcs_of_tracks_are_true_arcs() {
+    let mut p = routed_example();
+    let b = p.board.as_mut().unwrap();
+    b.zones.clear();
+    b.tracks = vec![electura_core::Track { id: "t1".into(), net: "GND".into(), width: 0.3, pts: vec![[20.0, 10.0], [30.0, 20.0]], arcs: vec![electura_core::ArcSide { at: 0, angle: 90.0 }], ..Default::default() }];
+    let plot = plot(&p, &netlist(&p), &[], find("jlcpcb", 2).unwrap().0).unwrap();
+    let layer = plot.layers.iter().find(|l| l.kind == LayerKind::Copper(0)).unwrap();
+    let text = gerber::write(layer, &header(&plot, 2));
+    assert_eq!(text.matches("G02*").count() + text.matches("G03*").count(), 1);
+    let image = read(&text).unwrap();
+    let on: Vec<[f64; 2]> = image.items.iter().filter_map(|i| if let electura_fab::read::Form::Line { a, b, r } = i.form { ((r - 0.15).abs() < 1e-6).then_some([a, b]) } else { None }).flatten().collect();
+    assert!(on.len() > 20);
+    // The circle has its centre below the one end and beside the other.
+    let c = [on[0][0], on[on.len() - 1][1]];
+    assert!(on.iter().all(|q| ((q[0] - c[0]).hypot(q[1] - c[1]) - 10.0).abs() < 0.001), "{on:?}");
+}

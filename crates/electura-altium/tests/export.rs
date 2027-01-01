@@ -173,3 +173,29 @@ fn the_shape_of_the_board_comes_back() {
     assert!(shape::cutout_rings(is).any(|r| r.circle().is_some_and(|c| (c.1 - 6.0).abs() < 1e-3)));
     assert!(shape::cutout_rings(is).any(|r| r.slot().is_some_and(|c| (c.2 - 2.0).abs() < 1e-3)), "{:?}", is.cutout_shapes);
 }
+
+/// Tracks with arcs are as round on the way back.
+#[test]
+fn arcs_in_tracks_come_back() {
+    use electura_core::{ArcSide, Track};
+    let mut p = routed_project("Round", &[asym3()], 2);
+    let b = p.board.as_mut().unwrap();
+    let (net, layer) = (b.tracks[0].net.clone(), b.tracks[0].layer);
+    // To the right, a round corner down, back in half a circle and on; far from everything else.
+    let pts = vec![[200.0, 200.0], [210.0, 200.0], [212.0, 202.0], [212.0, 206.0], [215.0, 206.0], [215.0, 200.0]];
+    let arcs = vec![ArcSide { at: 1, angle: 90.0 }, ArcSide { at: 3, angle: -180.0 }];
+    b.tracks = vec![Track { id: "round".into(), net, layer, width: 0.3, pts, arcs, ..Default::default() }];
+    let was = b.tracks[0].clone();
+    let (_, back) = there_and_back(&p);
+    let q = &back.project;
+    let tracks = &q.board.as_ref().unwrap().tracks;
+    assert_eq!(tracks.len(), 1, "{tracks:?}");
+    let is = &tracks[0];
+    let mut angles: Vec<f64> = is.arcs.iter().map(|a| a.angle).collect();
+    if (is.pts[0][0] - is.pts[1][0]).abs() < 1e-6 {
+        angles.reverse();
+        angles.iter_mut().for_each(|a| *a = -*a);
+    }
+    assert!(angles.len() == 2 && (angles[0] - 90.0).abs() < 1e-3 && (angles[1] + 180.0).abs() < 1e-3, "{is:?}");
+    assert!((is.length() - was.length()).abs() < 1e-3 && (is.width - 0.3).abs() < 1e-5, "{} {}", is.length(), was.length());
+}
