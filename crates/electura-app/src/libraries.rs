@@ -266,7 +266,8 @@ fn fingerprint(p: &Place) -> String {
     for dir in [&p.symbols, &p.footprints].into_iter().flatten() {
         all.push(dir.to_string_lossy().into_owned());
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let Ok(m) = e.metadata() else { continue };
+            // Asked of the file itself: the list of a folder on Windows can be behind with its times.
+            let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
             let time = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
             all.push(format!("{} {} {time}", e.file_name().to_string_lossy(), m.len()));
         }
