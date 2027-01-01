@@ -392,13 +392,24 @@ pub mod tests {
         for cut in (0..gz.len()).step_by(7) {
             assert!(run(&gz[..cut], &LIMITS).is_err(), "cut at {cut}");
         }
-        let mut wrong = 0;
+        // Some damage changes nothing: in a run of equal bytes a copy from one place further back is the same.
+        // Which bytes those are depends on the program that packed it.
+        let contents = |gz: &[u8]| {
+            let mut files = Vec::new();
+            unpack(gz, &LIMITS, |_| true, |n, d| { files.push((n.to_string(), d)); Ok(()) }).map(|()| files)
+        };
+        let whole = contents(&gz).unwrap();
+        let (mut refused, mut tried) = (0, 0);
         for at in (10..gz.len()).step_by(5) {
             let mut bad = gz.clone();
             bad[at] ^= 0x55;
-            wrong += usize::from(run(&bad, &LIMITS).is_err());
+            tried += 1;
+            match contents(&bad) {
+                Ok(files) => assert!(files == whole, "damage at {at} gives other files"),
+                Err(_) => refused += 1,
+            }
         }
-        assert_eq!(wrong, (10..gz.len()).step_by(5).count(), "the check at the end finds what the rest does not");
+        assert!(refused * 2 > tried, "only {refused} of {tried} refused");
         assert!(run(b"<html><body>No such page", &LIMITS).unwrap_err().to_string().contains("asked for"));
         assert!(run(&gz, &Limits { file: 1000, ..LIMITS }).unwrap_err().to_string().contains("too large"));
         assert!(run(&gz, &Limits { files: 1, ..LIMITS }).unwrap_err().to_string().contains("more files"));
