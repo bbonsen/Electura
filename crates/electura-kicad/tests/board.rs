@@ -6,7 +6,7 @@ use common::board_fixture::{asym3, board_difference, odd, routed_project, PLACEM
 use electura_core::board::{pad_nets, placed_pads, sync};
 use electura_core::netlist::netlist;
 use electura_core::sexpr;
-use electura_core::{shape, Block, Board, BoardComponent, BoardSide, Corner, CornerCut, Drawing, Fill, Footprint, Graphic, Keepout, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Thermal, Zone};
+use electura_core::{shape, Block, Board, BoardComponent, BoardSide, Corner, CornerCut, Drawing, Fill, Footprint, Graphic, Keepout, NetClass, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Teardrops, Thermal, Zone};
 use electura_kicad::{export_board, export_schematic, import_board};
 
 const TOL: f64 = 1e-4;
@@ -249,7 +249,7 @@ fn imports_a_board_in_the_kicad_10_form() {
         "1 components on the board are not in the schematic, so their pads have no net: TP2_2.",
         "1 lines on the Edge.Cuts layer do not form a closed shape and are not part of the board here.",
         "Kept for the way back to KiCad, but not shown, checked or manufactured here: 1 dimensions, 1 drawings on copper.",
-        "Not imported: 1 teardrops.",
+        "Teardrops: 1 of 2 nets with tracks have them in KiCad. Here all nets have them; switch them off in the net classes that should have none.",
         "1 nets have copper on the board but no pad the schematic knows; their tracks, vias and zones keep the KiCad net name: Net-(X1-Pad1).",
         "Design rules are not part of a KiCad board file: the default rules are used.",
     ];
@@ -585,4 +585,39 @@ fn a_rounded_rectangle_keeps_its_radius() {
     let b = project.board.unwrap();
     assert_eq!(b.outline_shape.corners.iter().map(|c| c.cut).collect::<Vec<_>>(), [CornerCut::Fillet(2.5); 4]);
     assert_eq!((b.cutouts.len(), b.cutout_shapes[0].arcs.len() + b.cutout_shapes[0].corners.len()), (1, 1));
+}
+
+/// A via and two pads on one net with teardrops, and a net of a class that has none.
+#[test]
+fn teardrops_go_out_as_settings_and_copper_and_come_back_as_a_rule() {
+    let mut project = routed_project("Drops", &[asym3()], 2);
+    let count = |p: &Project| electura_core::teardrop::teardrops(p, &netlist(p)).len();
+    for how in [Teardrops::default(), Teardrops { length: 0.8, max_width: 1.5, curved: true, ..Default::default() }] {
+        project.board.as_mut().unwrap().rules.teardrops = Some(how);
+        let text = export_board(&project).unwrap();
+        assert!(count(&project) > 20);
+        assert_eq!(text.matches("(attr (teardrop (type padvia)))").count(), count(&project));
+        for keep in [true, false] {
+            let (back, notes) = round_trip(&project, keep);
+            let board = back.board.as_ref().unwrap();
+            assert_eq!(board.rules.teardrops, Some(how));
+            assert_eq!((board.zones.len(), count(&back)), (project.board.as_ref().unwrap().zones.len(), count(&project)));
+            assert!(!notes.iter().any(|n| n.contains("eardrop")), "{notes:?}");
+            assert!(back.footprints.values().all(|f| f.foreign.is_empty()), "no pad is kept for its teardrops");
+        }
+    }
+    // What the rules say per class stays as long as the file says the same.
+    let net = project.board.as_ref().unwrap().tracks[0].net.clone();
+    let quiet = NetClass { nets: vec![net], teardrops: Some(Teardrops { off: true, ..Default::default() }), ..Default::default() };
+    project.board.as_mut().unwrap().rules.classes.insert("quiet".into(), quiet);
+    let (back, notes) = round_trip(&project, true);
+    assert_eq!(back.board.unwrap().rules, project.board.as_ref().unwrap().rules);
+    assert!(!notes.iter().any(|n| n.contains("eardrop")), "{notes:?}");
+    let (_, notes) = round_trip(&project, false);
+    assert!(notes.iter().any(|n| n.starts_with("Teardrops: ") && n.contains(" nets with tracks have them in KiCad.")), "{notes:?}");
+    // Switched off in KiCad they are off here.
+    let plain = { let mut p = project.clone(); let r = &mut p.board.as_mut().unwrap().rules; (r.teardrops, r.classes) = (None, Default::default()); export_board(&p).unwrap() };
+    assert!(!plain.contains("teardrop_padvia") && !plain.contains("(teardrops"));
+    import_board(&plain, &mut project).unwrap();
+    assert_eq!(count(&project), 0);
 }

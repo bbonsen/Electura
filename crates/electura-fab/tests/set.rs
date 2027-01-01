@@ -309,3 +309,16 @@ fn arcs_of_tracks_are_true_arcs() {
     let c = [on[0][0], on[on.len() - 1][1]];
     assert!(on.iter().all(|q| ((q[0] - c[0]).hypot(q[1] - c[1]) - 10.0).abs() < 0.001), "{on:?}");
 }
+
+#[test]
+fn teardrops_are_copper() {
+    let mut p = routed_example();
+    let lit = |p: &Project| {
+        let plot = plot(p, &netlist(p), &[], find("jlcpcb", 2).unwrap().0).unwrap();
+        plot.layers.iter().filter(|l| matches!(l.kind, LayerKind::Copper(_))).map(|l| read(&gerber::write(l, &header(&plot, 2))).unwrap().items.len()).sum::<usize>()
+    };
+    let before = lit(&p);
+    p.board.as_mut().unwrap().rules.teardrops = Some(Default::default());
+    let count = electura_core::teardrop::teardrops(&p, &netlist(&p)).len();
+    assert!(count > 0 && lit(&p) >= before + count, "{count} teardrops");
+}

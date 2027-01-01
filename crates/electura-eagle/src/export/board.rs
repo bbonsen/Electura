@@ -11,6 +11,7 @@ use electura_core::shape;
 use electura_core::board::pad_nets;
 use electura_core::connectivity::ratsnest;
 use electura_core::netlist::natural_cmp;
+use electura_core::teardrop::teardrops;
 use electura_core::{BoardSide, Fill, Graphic, Keepout, PadKind};
 use std::collections::{BTreeMap, HashMap};
 
@@ -135,6 +136,7 @@ pub(super) fn write(shared: &mut Shared) -> Option<Element> {
         list.extend(t.path().iter().map(|piece| wire(piece.from(), piece.to(), t.width, layer(t.layer)).with_opt("curve", bend(piece))));
         shared.notes.lost.many("locks on tracks", usize::from(t.locked));
     }
+    shared.notes.lost.many("teardrops", teardrops(project, &shared.list).len());
     for v in &board.vias {
         let e = Element::new("via").with("x", number(v.x)).with("y", number(-v.y)).with("extent", format!("{}-{}", layer(v.from), layer(v.to)));
         let e = e.with("drill", number(v.drill)).with("diameter", number(v.diameter)).with_opt("locked", v.locked.then_some("yes"));

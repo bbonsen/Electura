@@ -169,6 +169,7 @@ pub fn board(p: &Project, b: &Board, find: &dyn Fn(&str) -> Option<Footprint>, n
             w.notes.lost.add("pads of components whose footprint is not there");
         }
     }
+    w.notes.lost.many("teardrops", electura_core::teardrop::teardrops(p, &list).len());
     w.routing(b);
     w.areas(b);
     for d in &b.drawings {

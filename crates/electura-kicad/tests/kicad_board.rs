@@ -727,3 +727,34 @@ fn kicad_checks_the_exported_rules() {
     assert!(of("skew_out_of_range").len() == 1 && of("skew_out_of_range")[0].contains("max skew 2.0000 mm"));
     println!("clearance of a net class, track width, distance to the edge, length and difference in length: KiCad finds each");
 }
+
+/// Teardrops as KiCad sees them: its check finds nothing wrong with the copper, before and after it
+/// fills the zones, and the board it saves itself still says the same.
+#[test]
+#[ignore]
+fn kicad_knows_the_teardrops() {
+    let dir = common::scratch_dir("board-teardrops");
+    for (layers, curved) in [(2, false), (4, true)] {
+        let mut project = routed_project(&format!("drops{layers}"), &footprints(), layers);
+        let rule = electura_core::Teardrops { curved, max_width: 1.8, ..Default::default() };
+        project.board.as_mut().unwrap().rules.teardrops = Some(rule);
+        let count = electura_core::teardrop::teardrops(&project, &netlist(&project)).len();
+        let path = write_board(&dir, &project, &format!("drops{layers}"));
+        for refill in [false, true] {
+            let result = drc(&path, refill);
+            println!("{layers} layers, {count} teardrops, filled again {refill}: {} unconnected, errors {:?}, warnings {:?}", result.unconnected, result.errors, result.warnings);
+            assert!(count > 50 && result.errors.is_empty());
+            assert_eq!(result.unconnected, usize::from(!refill));
+        }
+        common::run_cli(&cli(), &["pcb", "upgrade", "--force", path.to_str().unwrap()]);
+        let resaved = std::fs::read_to_string(&path).unwrap();
+        assert!(resaved.contains("(generator \"pcbnew\")"));
+        assert_eq!(resaved.matches("(type padvia)").count(), count);
+        let mut back = project.clone();
+        back.board.as_mut().unwrap().rules.teardrops = None;
+        let notes = import_board(&resaved, &mut back).expect("import");
+        assert_eq!(back.board.as_ref().unwrap().rules.teardrops, Some(rule), "{notes:?}");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(board_difference(&project, &back, 1e-4, false), None);
+    }
+}
