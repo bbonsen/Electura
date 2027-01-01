@@ -155,7 +155,7 @@ pub fn pad(p: &raw::Pad, on: u8, place: &Place, notes: &mut Notes) -> Option<Pad
                 return Some(Paste::NONE);
             }
             let coverage = (w * h / (land.w * land.h)).min(1.0);
-            (coverage < 0.999).then(|| Paste { coverage: (coverage * 1000.0).round() / 1000.0, cols: 1, rows: 1 })
+            (coverage < 0.999).then_some(Paste { coverage: (coverage * 1000.0).round() / 1000.0, cols: 1, rows: 1 })
         });
     }
     out.mask_margin = p.mask.filter(|m| m.abs() < 5.0).map(r6);
