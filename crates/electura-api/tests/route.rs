@@ -71,3 +71,40 @@ fn what_is_in_the_way_is_said_and_nothing_changes() {
     assert_eq!(bad(json!({ "project": p, "kind": "pair", "at": [0, 0], "net": "A" })), "'A' is not part of a differential pair");
     assert_eq!(bad(json!({ "project": p, "kind": "fly", "at": [0, 0] })), "unknown kind 'fly': track, pair, drag or tune");
 }
+
+#[test]
+fn corners_get_a_radius_and_what_does_not_fit_is_told() {
+    let mut p = project();
+    p["board"]["tracks"] = json!([
+        { "id": "t1", "net": "N", "layer": 0, "width": 0.25, "pts": [[10, 30], [20, 30], [20, 31], [30, 31]] },
+        { "id": "t2", "net": "N", "layer": 1, "width": 0.25, "pts": [[10, 35], [20, 35], [20, 38]], "locked": true },
+    ]);
+    let r = call("route.round", &json!({ "project": p, "ids": ["t1", "t2"], "radius": 2 })).unwrap();
+    assert_eq!(r["locked"], json!(["t2"]));
+    assert_eq!(r["round"], 2);
+    let limited = r["limited"].as_array().unwrap();
+    assert_eq!(limited.len(), 2);
+    assert!(limited.iter().all(|l| l["asked"] == 2.0 && (l["got"].as_f64().unwrap() - 0.5).abs() < 1e-3), "{limited:?}");
+    let round = &r["project"];
+    assert_eq!(round["board"]["tracks"][0]["arcs"].as_array().unwrap().len(), 2);
+    assert_eq!(round["board"]["tracks"][1], call("route.round", &json!({ "project": p, "ids": [], "radius": 2 })).unwrap()["project"]["board"]["tracks"][1]);
+    // And back to what it was.
+    let sharp = call("route.round", &json!({ "project": round, "ids": ["t1"], "radius": 0 })).unwrap();
+    assert_eq!(sharp["project"]["board"]["tracks"][0].get("arcs"), None);
+    assert!(call("route.round", &json!({ "project": p, "ids": ["t1"], "radius": -1 })).is_err());
+}
+
+#[test]
+fn teardrops_come_with_the_check_and_on_their_own() {
+    let mut p = project();
+    p["board"]["vias"] = json!([{ "id": "v1", "net": "N", "x": 10, "y": 30, "diameter": 0.8, "drill": 0.4, "from": 0, "to": 1 }]);
+    p["board"]["tracks"] = json!([{ "id": "t1", "net": "N", "layer": 0, "width": 0.25, "pts": [[10, 30], [20, 30]] }]);
+    assert_eq!(call("board.teardrops", &json!({ "project": p })).unwrap(), json!([]));
+    p["board"]["rules"] = json!({ "clearance": 0.2, "trackWidth": 0.25, "minTrackWidth": 0.15, "viaDiameter": 0.6, "viaDrill": 0.3, "minDrill": 0.3, "minAnnularRing": 0.13, "edgeClearance": 0.3, "componentClearance": 0.25 });
+    p["board"]["rules"]["teardrops"] = json!({ "length": 0.5, "maxLength": 1, "width": 1, "maxWidth": 2 });
+    let drops = call("board.teardrops", &json!({ "project": p })).unwrap();
+    assert_eq!(drops.as_array().unwrap().len(), 1);
+    assert_eq!((&drops[0]["track"], &drops[0]["layer"]), (&json!("t1"), &json!(0)));
+    assert_eq!(call("board.drc", &json!({ "project": p, "copper": true })).unwrap()["teardrops"], drops);
+    assert_eq!(call("board.drc", &json!({ "project": p })).unwrap().get("teardrops"), None);
+}

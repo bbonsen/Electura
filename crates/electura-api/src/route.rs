@@ -6,7 +6,7 @@ use crate::{Area, Command};
 use electura_core::board::placed_pads;
 use electura_core::netlist::netlist;
 use electura_core::{lengths, Project};
-use electura_route::{Begin, How, Mode, Posture, Session, Step, Wish, P};
+use electura_route::{round, Begin, How, Mode, Posture, Session, Step, Wish, P};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -21,7 +21,7 @@ pub const AREA: Area = Area {
         },
         Command {
             name: "route.step",
-            about: "{session, to: [x, y], mode?: push|around|free, posture?: diagonal|straight, exact?, via?, width?, place?} -> {patch: {tracks, vias, removed}, end, blocked: {why, at, items}|null, lengths, layer, placed}: what it is like to go on to a point. The patch is against the project of route.begin; new tracks and vias have an empty id. `place` keeps the step.",
+            about: "{session, to: [x, y], mode?: push|around|free, posture?: diagonal|straight, exact?, via?, width?, radius?, place?} -> {patch: {tracks, vias, removed}, end, blocked: {why, at, items}|null, lengths, layer, placed, radius?}: what it is like to go on to a point. With `radius` corners are round; where there is no room for it they get less, and the answer has the smallest. The patch is against the project of route.begin; new tracks and vias have an empty id. `place` keeps the step.",
             run: step,
         },
         Command { name: "route.back", about: "{session} -> as route.step: take back what was placed last.", run: back },
@@ -29,8 +29,13 @@ pub const AREA: Area = Area {
         Command { name: "route.cancel", about: "{session} -> null: drop a session.", run: cancel },
         Command {
             name: "route.run",
-            about: "{project, config?, kind, at, …, path: [{to, via?, exact?}], mode?, posture?} -> {project, made: [id], lengths, blocked: {why, at, items, step}|null}: a whole track, pair, drag or meander at once, with the arguments of route.begin. Blocked: nothing is changed.",
+            about: "{project, config?, kind, at, …, path: [{to, via?, exact?}], mode?, posture?, radius?} -> {project, made: [id], lengths, blocked: {why, at, items, step}|null}: a whole track, pair, drag or meander at once, with the arguments of route.begin. Blocked: nothing is changed.",
             run,
+        },
+        Command {
+            name: "route.round",
+            about: "{project, config?, ids: [id], radius} -> {project, round, limited: [{at, asked, got}], locked: [id]}: give the corners of these tracks a radius, or with radius 0 make them sharp. A corner without the room gets less. Corners where other copper joins stay, and so do locked tracks.",
+            run: rounded,
         },
         Command {
             name: "route.lengths",
@@ -110,6 +115,7 @@ fn how(args: &Value) -> Result<How, String> {
         posture: opt::<Posture>(args, "posture")?.unwrap_or_default(),
         exact: opt(args, "exact")?.unwrap_or(false),
         via: opt(args, "via")?.unwrap_or(false),
+        radius: opt::<f64>(args, "radius")?.filter(|r| *r > 0.0),
     })
 }
 
@@ -182,6 +188,19 @@ fn run(args: &Value) -> Result<Value, String> {
         Ok((made, lengths, Value::Null))
     })?;
     Ok(json!({ "project": project, "made": made, "lengths": lengths, "blocked": blocked }))
+}
+
+fn rounded(args: &Value) -> Result<Value, String> {
+    let (ids, radius): (Vec<String>, f64) = (arg(args, "ids")?, arg(args, "radius")?);
+    if !(radius.is_finite() && radius >= 0.0) {
+        return Err("'radius' has to be a length in mm, or 0 for sharp corners".to_string());
+    }
+    let (project, r) = change(args, |p| {
+        let r = round(p, &netlist(p), &ids, radius)?;
+        r.patch.apply(p.board.as_mut().ok_or("the project has no board")?);
+        Ok(r)
+    })?;
+    Ok(json!({ "project": project, "round": r.round, "limited": r.limited, "locked": r.locked }))
 }
 
 fn all_lengths(args: &Value) -> Result<Value, String> {
