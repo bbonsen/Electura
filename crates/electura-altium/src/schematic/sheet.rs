@@ -686,7 +686,7 @@ impl<'a> Work<'a, '_> {
             self.cx.notes.simpler.add("upright texts");
         }
         let id = self.cx.ids.next("t");
-        self.out.sheet.texts.push(Text { id, x: x + if boxed { 2.0 } else { 0.0 }, y, text: text.to_string(), size: shapes::round(size) });
+        self.out.sheet.texts.push(Text { id, x: x + if boxed { 2.0 } else { 0.0 }, y, text: text.to_string(), size: shapes::round(size), ..Default::default() });
     }
 }
 

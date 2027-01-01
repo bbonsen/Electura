@@ -17,13 +17,13 @@
 //! | `board-name` `omitted` | name of the layout, components it leaves out |
 //! | `layout:<id>` `config:<id>` | a further layout, a configuration, each as a whole |
 //! | `board` | the board as a whole, where there was none or will be none |
-//! | `s:<sheet id>/<item id>` | part, wire, label, block, flag or text on a sheet |
+//! | `s:<sheet id>/<item id>` | part, wire, label, block, flag, text or drawing on a sheet |
 //! | `sheet:<id>` | the name of a sheet, or the whole sheet where it is new or removed |
 //! | `sym:<id>` `fp:<id>` | an embedded symbol or footprint |
 //! | `name` `root` `refs` `meta` | project name, top sheet, references per instance, project facts |
 //! | `simulation` | sources, probes, models and settings of the simulation, as a whole |
 //!
-//! Embedded symbols and footprints that a change needs come along without being named.
+//! Embedded symbols, footprints and pictures that a change needs come along without being named.
 
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -268,6 +268,7 @@ impl Key {
                     .or_else(|| of(s.blocks.iter().find(|x| x.id == *id)))
                     .or_else(|| of(s.flags.iter().find(|x| x.id == *id)))
                     .or_else(|| of(s.texts.iter().find(|x| x.id == *id)))
+                    .or_else(|| of(s.drawings.iter().find(|x| x.id == *id)))
             }
             Key::Board => board.map(|_| json!(true)),
             // The corners and arcs belong to the points they count.
@@ -312,6 +313,7 @@ impl Key {
                 take(&mut m.blocks, &t.blocks, |x| x.id == *id);
                 take(&mut m.flags, &t.flags, |x| x.id == *id);
                 take(&mut m.texts, &t.texts, |x| x.id == *id);
+                take(&mut m.drawings, &t.drawings, |x| x.id == *id);
             }
             Key::Layout(id) => take(&mut mine.layouts, &theirs.layouts, |x| x.id == *id),
             Key::Configuration(id) => take(&mut mine.configurations, &theirs.configurations, |x| x.id == *id),
@@ -363,6 +365,7 @@ impl Key {
                     .or_else(|| s.labels.iter().find(|x| x.id == *id).map(|x| format!("label {}", x.text)))
                     .or_else(|| s.blocks.iter().find(|x| x.id == *id).map(|x| format!("block {}", x.name)))
                     .or_else(|| s.flags.iter().find(|x| x.id == *id).map(|_| "a no-connect flag".into()))
+                    .or_else(|| s.drawings.iter().find(|x| x.id == *id).map(|x| x.name()))
                     .unwrap_or_else(|| "a note".into());
                 format!("{what} on sheet {}", s.name)
             }
@@ -393,7 +396,7 @@ fn keys_of(p: &Project) -> Vec<Key> {
     for s in &p.sheets {
         out.push(Key::Sheet(s.id.clone()));
         let ids = s.parts.iter().map(|x| &x.id).chain(s.wires.iter().map(|x| &x.id)).chain(s.labels.iter().map(|x| &x.id));
-        let ids = ids.chain(s.blocks.iter().map(|x| &x.id)).chain(s.flags.iter().map(|x| &x.id)).chain(s.texts.iter().map(|x| &x.id));
+        let ids = ids.chain(s.blocks.iter().map(|x| &x.id)).chain(s.flags.iter().map(|x| &x.id)).chain(s.texts.iter().map(|x| &x.id)).chain(s.drawings.iter().map(|x| &x.id));
         out.extend(ids.map(|id| Key::Item(s.id.clone(), id.clone())));
     }
     out.push(Key::Refs);
@@ -411,7 +414,7 @@ fn keys_of(p: &Project) -> Vec<Key> {
     out
 }
 
-/// Copy the symbols and footprints `mine` refers to but does not have.
+/// Copy the symbols, footprints and pictures `mine` refers to but does not have.
 fn embed(mine: &mut Project, theirs: &Project) {
     let mut footprints: Vec<String> = mine.board.iter().chain(mine.layouts.iter().map(|l| &l.board)).flat_map(|b| &b.components).map(|c| c.footprint.clone()).collect();
     for part in mine.sheets.iter().flat_map(|s| &s.parts) {
@@ -423,6 +426,12 @@ fn embed(mine: &mut Project, theirs: &Project) {
     for id in footprints {
         if let (false, Some(fp)) = (mine.footprints.contains_key(&id), theirs.footprints.get(&id)) {
             mine.footprints.insert(id, fp.clone());
+        }
+    }
+    let shown: Vec<String> = mine.pictures_shown().filter(|id| !mine.pictures.contains_key(*id)).map(String::from).collect();
+    for id in shown {
+        if let Some(picture) = theirs.pictures.get(&id) {
+            mine.pictures.insert(id, picture.clone());
         }
     }
 }

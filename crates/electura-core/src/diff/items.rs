@@ -2,7 +2,8 @@
 //! independently of each other. The value of a resistor and its place are two facets; its x and its y
 //! are one, because a place put together from two people's coordinates is nobody's.
 //!
-//! [`Flat::of`] and [`Flat::build`] are each other's inverse.
+//! [`Flat::of`] and [`Flat::build`] are each other's inverse, but for the pictures: the name of a picture
+//! follows from its contents, so nobody can change one, and who puts a project together brings them along.
 
 use crate::model::*;
 use crate::safety::Safety;
@@ -24,6 +25,8 @@ pub enum Kind {
     Wire,
     Flag,
     Text,
+    /// A line, shape, text box, table or picture on a sheet.
+    SheetDrawing,
     /// Reference of a part in one use of its sheet; the scope is the path.
     Ref,
     /// A layout; the first one has the scope ''. The items on it have the same scope.
@@ -64,7 +67,7 @@ impl Kind {
             Kind::Via => "vias",
             Kind::Zone => "zones",
             Kind::Keepout => "keepouts",
-            Kind::Drawing => "drawings",
+            Kind::Drawing | Kind::SheetDrawing => "drawings",
             Kind::Configuration => "configurations",
             Kind::Safety | Kind::Failure => "safety",
             Kind::Goal => "goals",
@@ -75,7 +78,7 @@ impl Kind {
         }
     }
     pub fn on_sheet(self) -> bool {
-        (Kind::Part..=Kind::Text).contains(&self)
+        (Kind::Part..=Kind::SheetDrawing).contains(&self)
     }
     pub fn on_board(self) -> bool {
         (Kind::Component..=Kind::Drawing).contains(&self)
@@ -147,8 +150,12 @@ fn facet_of(kind: Kind, field: &str) -> &str {
         (Kind::Label, "kind" | "dir") => "kind",
         (Kind::Block, "x" | "y") => "place",
         (Kind::Block, "w" | "h") => "size",
-        (Kind::Flag | Kind::Text, "x" | "y") => "place",
+        (Kind::Flag | Kind::Text, "x" | "y") | (Kind::Text, "rot" | "align" | "valign") => "place",
         (Kind::Text, _) => "text",
+        // The points of a line and the columns of a table hang together, and a picture keeps its shape.
+        (Kind::SheetDrawing, "width" | "dash" | "color" | "fill" | "fillColor") => "looks",
+        (Kind::SheetDrawing, "words" | "foreign") => field,
+        (Kind::SheetDrawing, _) => "shape",
         (Kind::Component, "x" | "y" | "rot" | "side") => "place",
         // Who draws a track himself takes it out of the hands of the router: `auto` goes with the path.
         (Kind::Track, "pts" | "arcs" | "layer" | "auto") => "path",
@@ -375,6 +382,7 @@ impl Flat {
             f.list(Kind::Block, &s.id, &s.blocks, |x| x.id.clone());
             f.list(Kind::Flag, &s.id, &s.flags, |x| x.id.clone());
             f.list(Kind::Text, &s.id, &s.texts, |x| x.id.clone());
+            f.list(Kind::SheetDrawing, &s.id, &s.drawings, |x| x.id.clone());
         }
         for (path, refs) in &p.instance_refs {
             for (part, reference) in refs {
@@ -449,6 +457,7 @@ impl Flat {
                 blocks: self.all(Kind::Block, &key.id)?,
                 flags: self.all(Kind::Flag, &key.id)?,
                 texts: self.all(Kind::Text, &key.id)?,
+                drawings: self.all(Kind::SheetDrawing, &key.id)?,
             });
         }
         p.board = self.build_board("")?;

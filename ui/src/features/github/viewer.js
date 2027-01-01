@@ -5,11 +5,12 @@ import * as G from '../../geom.js';
 import * as M from '../../board/model.js';
 import { trackPoints, traceTrack } from '../../board/route/arcs.js';
 import { outlineOf, cutoutsOf } from '../../board/shape.js';
-import { theme, FONT, drawSymbol, drawLabel, labelBox, partTexts, partColors, textWidth } from '../../render.js';
+import { theme, FONT, drawSymbol, drawLabel, labelBox, partTexts, partColors } from '../../render.js';
 import { colors, layerColor, drawPadShape, drawHole, drawGraphics, strokeGraphic } from '../../board/render.js';
+import { drawDrawings, drawingBox, drawNote, noteBox } from '../../drawings.js';
 import { nextFrame } from '../../frame.js';
 
-export const SHEET_LISTS = ['blocks', 'wires', 'parts', 'labels', 'flags', 'texts'];
+export const SHEET_LISTS = ['drawings', 'blocks', 'wires', 'parts', 'labels', 'flags', 'texts'];
 export const BOARD_LISTS = ['zones', 'keepouts', 'components', 'tracks', 'vias', 'drawings'];
 
 /** Status -> CSS custom property. Removed things are dashed too, so that colour is not all there is. */
@@ -52,7 +53,9 @@ export function sceneOf({ before, after, place, marks, show }) {
     else if (old && show === 'both') marked.push(entry(old, before, true));
     if (now && show !== 'before') marked.push(entry(now, mark.after || after));
   }
-  const order = (e) => lists.indexOf(e.list);
+  // Of the drawings on a sheet the pictures are behind, then the coloured areas.
+  const order = (e) => lists.indexOf(e.list) + (e.list !== 'drawings' || place.kind === 'board' ? 0 : e.item.t === 'picture' ? 0 : e.item.fill ? 0.3 : 0.6);
+  plain.sort((a, b) => order(a) - order(b));
   marked.sort((a, b) => b.ghost - a.ghost || order(a) - order(b));
   return [...plain, ...marked];
 }
@@ -72,20 +75,14 @@ export function entryBox({ list, item, project }) {
     case 'labels': return labelBox(item);
     case 'blocks': return { x1: item.x, y1: item.y - 8, x2: item.x + item.w, y2: item.y + item.h };
     case 'wires': return boxOf([[item.x1, item.y1], [item.x2, item.y2]], 1);
-    case 'texts': return textBox(item);
+    case 'texts': return noteBox(item);
     case 'components': { const b = M.componentBox(item, project.footprints?.[item.footprint]); return { x1: b[0], y1: b[1], x2: b[2], y2: b[3] }; }
     case 'tracks': return boxOf(trackPoints(item), item.width / 2);
     case 'vias': return boxOf([[item.x, item.y]], item.diameter / 2);
-    case 'drawings': { const b = M.drawingBox(item); return { x1: b[0], y1: b[1], x2: b[2], y2: b[3] }; }
+    case 'drawings': { if (!item.layer) return drawingBox(item); const b = M.drawingBox(item); return { x1: b[0], y1: b[1], x2: b[2], y2: b[3] }; }
     case 'zones': case 'keepouts': return boxOf(item.outline || []);
     default: return boxOf([[item.x, item.y]], 3);
   }
-}
-
-function textBox(t) {
-  const size = t.size || 5;
-  const lines = (t.text || '').split('\n');
-  return { x1: t.x, y1: t.y, x2: t.x + Math.max(...lines.map((l) => textWidth(l, size))), y2: t.y + lines.length * size * 1.3 };
 }
 
 const join = (boxes) => boxes.filter((b) => isFinite(b.x1)).reduce((a, b) => (a ? { x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2) } : b), null);
@@ -161,10 +158,8 @@ const onSheet = {
     ctx.moveTo(f.x + 2.5, f.y - 2.5); ctx.lineTo(f.x - 2.5, f.y + 2.5);
     ctx.stroke();
   },
-  texts(ctx, { item: t }, color) {
-    const size = t.size || 5;
-    (t.text || '').split('\n').forEach((line, i) => write(ctx, line, t.x, t.y + i * size * 1.3, size, color || theme.note, { baseline: 'top' }));
-  },
+  texts(ctx, { item: t }, color) { drawNote(ctx, t, color); },
+  drawings(ctx, { item, project, ready }, color, px) { drawDrawings(ctx, [item], { project, px, ready }, () => color); },
 };
 
 function withComponent(ctx, c, fn) {
@@ -264,7 +259,7 @@ function drawEdges(ctx, scene, px, css) {
 }
 
 /** Paint a scene on a canvas. `view` is { x, y, k }: the corner of the canvas and the scale. */
-export function paint(canvas, scene, view, lit) {
+export function paint(canvas, scene, view, lit, ready) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -300,7 +295,7 @@ export function paint(canvas, scene, view, lit) {
     ctx.globalAlpha = e.ghost ? 0.4 : e.key ? 1 : quiet ? 0.45 : 1;
     if (e.ghost || e.status === 'remove') ctx.setLineDash([4 * px, 3 * px]);
     const color = e.key ? css(e.status) : null;
-    draw[e.list](ctx, board ? { ...e, board: boardOf(e.project, scene.place.id) } : e, color, px, view.k >= 1.1);
+    draw[e.list](ctx, board ? { ...e, board: boardOf(e.project, scene.place.id) } : { ...e, ready }, color, px, view.k >= 1.1);
     ctx.restore();
   }
   // Where a thing that moved came from.
@@ -327,7 +322,7 @@ export function createViewer(canvas, { onPick } = {}) {
   let scene = null, lit = null;
   let view = { x: 0, y: 0, k: 1 };
   let cancel = null;
-  const redraw = () => { cancel?.(); cancel = nextFrame(() => { cancel = null; if (scene && canvas.clientWidth) paint(canvas, scene, view, lit); }); };
+  const redraw = () => { cancel?.(); cancel = nextFrame(() => { cancel = null; if (scene && canvas.clientWidth) paint(canvas, scene, view, lit, redraw); }); };
 
   /** Bring everything, or the entries with these keys, into view. */
   function fit(keys = null) {

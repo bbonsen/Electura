@@ -29,6 +29,7 @@
 //! junctions, and the exporter writes a junction wherever Electura connects something to the
 //! middle of a wire.
 
+mod drawing;
 mod export;
 mod flag;
 mod import;

@@ -508,7 +508,7 @@ impl<'a> Importer<'a, '_> {
                 _ => x - widest / 2.0,
             };
             let round = |v: f64| crate::shape::round(v, 100.0);
-            page.sheet.texts.push(Text { id: self.ids.next("t"), x: round(left), y: round(y - size / 2.0), text: e.text.trim_end().to_string(), size: round(*size) });
+            page.sheet.texts.push(Text { id: self.ids.next("t"), x: round(left), y: round(y - size / 2.0), text: e.text.trim_end().to_string(), size: round(*size), ..Default::default() });
         }
     }
 
@@ -689,7 +689,7 @@ impl<'a> Importer<'a, '_> {
                     }
                 }
             }
-            self.project.configurations.push(Configuration { id: format!("c{}", i + 1), name: v.get("name").to_string(), layout: None, fitted });
+            self.project.configurations.push(Configuration { id: format!("c{}", i + 1), name: v.get("name").to_string(), layout: None, fitted, ..Default::default() });
         }
     }
 

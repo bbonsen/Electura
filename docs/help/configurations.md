@@ -19,7 +19,8 @@ fitted. Each product is a **configuration**. It has a name, a layout, and a list
 
 What the project was so far becomes the first configuration.
 
-Values and part numbers are the same in all configurations. Only the layout and what is fitted differ.
+Values and part numbers are the same in all configurations. Only the layout and what is fitted differ. When a KiCad
+project says otherwise, the import tells you for which parts.
 
 ## Choose what is fitted
 

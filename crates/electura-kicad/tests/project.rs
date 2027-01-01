@@ -242,9 +242,9 @@ fn product() -> Project {
     p.instance_refs.insert("/b2".into(), [("p5".to_string(), "R6".to_string())].into());
     let fitted = |list: &[(&str, bool)]| list.iter().map(|(s, f)| (s.to_string(), *f)).collect::<BTreeMap<_, _>>();
     p.configurations = vec![
-        Configuration { id: "c1".into(), name: "Default".into(), layout: None, fitted: BTreeMap::new() },
-        Configuration { id: "c2".into(), name: "Lite".into(), layout: None, fitted: fitted(&[("/|p2", false), ("/|p3", false), ("/b2|p5", false)]) },
-        Configuration { id: "c3".into(), name: "Pro".into(), layout: Some("board2".into()), fitted: fitted(&[("/|p6", true)]) },
+        Configuration { id: "c1".into(), name: "Default".into(), layout: None, fitted: BTreeMap::new(), ..Default::default() },
+        Configuration { id: "c2".into(), name: "Lite".into(), layout: None, fitted: fitted(&[("/|p2", false), ("/|p3", false), ("/b2|p5", false)]), ..Default::default() },
+        Configuration { id: "c3".into(), name: "Pro".into(), layout: Some("board2".into()), fitted: fitted(&[("/|p6", true)]), ..Default::default() },
     ];
     let board = p.board.as_mut().unwrap();
     let all = [("X1", "/|p1"), ("R1", "/|p2"), ("U1", "/|p3"), ("R2", "/|p6"), ("R5", "/b1|p5"), ("R6", "/b2|p5")];
@@ -318,7 +318,7 @@ fn what_a_configuration_cannot_say_is_named() {
     files.insert("Other.kicad_pcb".into(), files["Rules.kicad_pcb"].clone());
     let back = import_project(&files, "Rules.kicad_sch").unwrap();
     assert_eq!(back.project.layouts.len(), 1);
-    assert!(back.warnings.iter().any(|w| w.contains("not carried over: R1.")), "{:?}", back.warnings);
+    assert!(back.warnings.iter().any(|w| w.contains("in Lite R1 is in the parts list and has the value 9k.")), "{:?}", back.warnings);
     assert!(back.warnings.iter().any(|w| w == "Not used: Other.kicad_pcb, notes.txt."));
 }
 

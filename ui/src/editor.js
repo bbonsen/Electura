@@ -9,7 +9,8 @@ import { toolKey, toolPointer, toolPress, drawOverlays } from './shell.js';
 import { nextFrame } from './frame.js';
 import * as G from './geom.js';
 import { pinAt, placesFor, grabPin, dragPin } from './blockpins.js';
-import { render, labelBox, drawLabel, drawPart, partColors, theme, textWidth } from './render.js';
+import { render, labelBox, drawLabel, drawPart, partColors, theme } from './render.js';
+import { drawingBox, noteBox, onDrawing, shiftDrawing, turnDrawing, turnNote, canTurn, gripOf, resizeDrawing } from './drawings.js';
 
 let canvas = null;
 let hooks = {};
@@ -65,12 +66,8 @@ function itemBox(kind, item) {
     case 'labels': return labelBox(item);
     case 'blocks': return { x1: item.x, y1: item.y - 8, x2: item.x + item.w, y2: item.y + item.h };
     case 'flags': return { x1: item.x - 3, y1: item.y - 3, x2: item.x + 3, y2: item.y + 3 };
-    case 'texts': {
-      const lines = (item.text || '').split('\n');
-      const size = item.size || 5;
-      const w = Math.max(...lines.map((l) => textWidth(l, size)), 4);
-      return { x1: item.x, y1: item.y, x2: item.x + w, y2: item.y + lines.length * size * 1.3 };
-    }
+    case 'texts': return noteBox(item);
+    case 'drawings': return drawingBox(item);
   }
 }
 
@@ -139,7 +136,9 @@ function hitTest(x, y) {
   if (best) return best;
   for (const t of sheet.texts) if (G.inBox(itemBox('texts', t), x, y, 1)) return t.id;
   for (const b of sheet.blocks) if (G.inBox(itemBox('blocks', b), x, y, 1)) return b.id;
-  return null;
+  // Drawings are behind everything, the pictures behind the rest.
+  const drawn = sheet.drawings.filter((d) => onDrawing(d, x, y, tol));
+  return (drawn.findLast((d) => d.t !== 'picture') || drawn.at(-1))?.id ?? null;
 }
 
 /** Connection points of the sheet: pin ends, block pins and wire ends. */
@@ -187,6 +186,7 @@ function snapPoint(x, y) {
 
 const shift = (kind, item, dx, dy) => {
   if (kind === 'wires') { item.x1 += dx; item.y1 += dy; item.x2 += dx; item.y2 += dy; }
+  else if (kind === 'drawings') shiftDrawing(item, dx, dy);
   else { item.x += dx; item.y += dy; }
 };
 
@@ -261,10 +261,17 @@ export function rotateSelection() {
     return;
   }
   const items = selected();
-  if (!items.length) return;
+  if (!items.length || (items.length === 1 && items[0].kind === 'drawings' && !canTurn(items[0].item))) return;
+  const around = (cx, cy) => (x, y) => [cx - (y - cy), cy + (x - cx)];
+  const middle = (b) => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2];
   mutate(() => {
     if (items.length === 1) {
       const { kind, item } = items[0];
+      if (kind === 'texts') turnNote(item, around(...middle(noteBox(item))), G.snap);
+      if (kind === 'drawings') {
+        const [x, y] = middle(drawingBox(item));
+        turnDrawing(item, around(G.snap(x), G.snap(y)));
+      }
       if (kind === 'parts' || kind === 'labels') item.rot = ((item.rot || 0) + 90) % 360;
       return;
     }
@@ -273,13 +280,14 @@ export function rotateSelection() {
       const ib = itemBox(kind, item);
       b = b ? { x1: Math.min(b.x1, ib.x1), y1: Math.min(b.y1, ib.y1), x2: Math.max(b.x2, ib.x2), y2: Math.max(b.y2, ib.y2) } : ib;
     }
-    const cx = G.snap((b.x1 + b.x2) / 2, 10), cy = G.snap((b.y1 + b.y2) / 2, 10);
-    const turn = (x, y) => [cx - (y - cy), cy + (x - cx)];
+    const turn = around(...middle(b).map((v) => G.snap(v, 10)));
     for (const { kind, item } of items) {
       if (kind === 'wires') {
         [item.x1, item.y1] = turn(item.x1, item.y1);
         [item.x2, item.y2] = turn(item.x2, item.y2);
-      } else if (kind !== 'blocks') {
+      } else if (kind === 'drawings') turnDrawing(item, turn);
+      else if (kind === 'texts') turnNote(item, turn, G.snap);
+      else if (kind !== 'blocks') {
         [item.x, item.y] = turn(item.x, item.y);
         if (kind === 'parts' || kind === 'labels') item.rot = ((item.rot || 0) + 90) % 360;
       }
@@ -308,7 +316,8 @@ export function flipSelection(axis) {
 export function copySelection() {
   const items = selected();
   if (!items.length) return;
-  clipboard = { items: JSON.parse(JSON.stringify(items)), at: [mouse.x, mouse.y] };
+  const pictures = items.filter(({ item }) => item.picture).map(({ item }) => [item.picture, state.project.pictures?.[item.picture]]);
+  clipboard = { items: JSON.parse(JSON.stringify(items)), at: [mouse.x, mouse.y], pictures: Object.fromEntries(pictures.filter(([, p]) => p)) };
 }
 
 export function paste(offset = null) {
@@ -322,7 +331,9 @@ export function paste(offset = null) {
   const dy = offset ? offset[1] : G.snap(mouse.y - (b.y1 + b.y2) / 2, 10);
   const ids = [];
   mutate((project, sheet) => {
-    const prefix = { parts: 'p', wires: 'w', labels: 'l', blocks: 'b', flags: 'f', texts: 't' };
+    const prefix = { parts: 'p', wires: 'w', labels: 'l', blocks: 'b', flags: 'f', texts: 't', drawings: 'd' };
+    // It may be another project than the one they were copied from.
+    if (Object.keys(clipboard.pictures).length) project.pictures = { ...clipboard.pictures, ...project.pictures };
     const refMap = new Map();
     for (const { kind, item } of clipboard.items) {
       const copy = JSON.parse(JSON.stringify(item));
@@ -543,7 +554,10 @@ async function editText(id) {
   const hit = find(id);
   if (!hit) return;
   const { kind, item } = hit;
-  if (kind === 'labels' || kind === 'texts') {
+  // The line on the sheet has room for one line of text.
+  if (kind === 'drawings' || (kind === 'texts' && item.text?.includes('\n'))) {
+    hooks.editWords?.(id);
+  } else if (kind === 'labels' || kind === 'texts') {
     const text = await promptText(item.x, item.y, item.text);
     if (text && text !== item.text) {
       mutate((_, sheet) => {
@@ -615,13 +629,14 @@ function drawOverlay(ctx, px) {
     ctx.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
     ctx.setLineDash([]);
   }
-  // Resize grip of a selected block.
+  // Resize grip of a selected block or drawing.
   if (tool === 'select' && state.selection.size === 1) {
     const hit = find([...state.selection][0]);
-    if (hit?.kind === 'blocks') {
-      const b = hit.item;
+    const grip = hit && gripAt(hit);
+    if (grip) {
+      const r = hit.kind === 'blocks' ? 2 : Math.min(2, 4 * px);
       ctx.fillStyle = theme.select;
-      ctx.fillRect(b.x + b.w - 2, b.y + b.h - 2, 4, 4);
+      ctx.fillRect(grip.x - r, grip.y - r, 2 * r, 2 * r);
     }
   }
 }
@@ -640,12 +655,14 @@ function updateMouse(e) {
 /** The pointer as tools of features get it: sheet coordinates, also snapped to the grid. */
 const at = (event) => ({ x: mouse.x, y: mouse.y, gx: G.snap(mouse.x), gy: G.snap(mouse.y), event });
 
+/** The corner that changes the size of a block or drawing, if it has one. */
+const gripAt = ({ kind, item: b }) => (kind === 'blocks' ? { x: b.x + b.w, y: b.y + b.h } : kind === 'drawings' ? gripOf(b) : null);
+
 function resizeGrip() {
   if (state.selection.size !== 1) return null;
   const hit = find([...state.selection][0]);
-  if (hit?.kind !== 'blocks') return null;
-  const b = hit.item;
-  return Math.abs(mouse.x - (b.x + b.w)) < 3.5 && Math.abs(mouse.y - (b.y + b.h)) < 3.5 ? b : null;
+  const grip = hit && gripAt(hit);
+  return grip && Math.abs(mouse.x - grip.x) < 3.5 && Math.abs(mouse.y - grip.y) < 3.5 ? hit.item : null;
 }
 
 /** The block pin under the pointer; in a larger selection the block moves with the rest instead. */
@@ -699,7 +716,7 @@ function onPointerDown(e) {
   const grip = resizeGrip();
   if (grip) {
     beginGesture();
-    drag = { type: 'resize', id: grip.id };
+    drag = { type: 'resize', id: grip.id, ratio: grip.h / grip.w || 1 };
     return;
   }
   const pin = e.shiftKey || e.metaKey || e.ctrlKey ? null : pinGrip();
@@ -753,8 +770,12 @@ function onPointerMove(e) {
   } else if (drag.type === 'pin') {
     movePin(e);
   } else if (drag.type === 'resize') {
-    const b = find(drag.id)?.item;
+    const { kind, item: b } = find(drag.id) || {};
     if (!b) return;
+    if (kind === 'drawings') {
+      resizeDrawing(b, G.snap(mouse.x), G.snap(mouse.y), drag.ratio);
+      return touch();
+    }
     let minW = 20, minH = 20;
     for (const p of b.pins || []) {
       if (p.side === 'left' || p.side === 'right') minH = Math.max(minH, p.pos + 10);

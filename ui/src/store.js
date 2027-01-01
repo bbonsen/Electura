@@ -3,7 +3,7 @@
 
 import { seenAs, layoutSeen, hasLayout, markAs } from './view.js';
 
-export const KINDS = ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts'];
+export const KINDS = ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts', 'drawings'];
 
 /** What the interface shows. What belongs to the project in view is that of its tab: see newTab(). */
 export const state = {
@@ -116,7 +116,7 @@ export function learnIds(project) {
   scanIds(project.configurations);
   // What is said about components that are gone must not come to belong to a new one.
   const keys = [project.board, ...(project.layouts || []).map((l) => l.board)].flatMap((b) => b?.omitted || []);
-  for (const c of project.configurations || []) keys.push(...Object.keys(c.fitted || {}));
+  for (const c of project.configurations || []) keys.push(...[c.fitted, ...Object.values(c.foreign || {})].flatMap((said) => Object.keys(said || {})));
   scanIds(keys.map((k) => ({ id: k.split('|').pop() })));
 }
 
@@ -124,7 +124,7 @@ export function learnIds(project) {
 // Project and navigation
 
 export function blankSheet(id, name) {
-  return { id, name, parts: [], wires: [], labels: [], blocks: [], flags: [], texts: [] };
+  return { id, name, parts: [], wires: [], labels: [], blocks: [], flags: [], texts: [], drawings: [] };
 }
 
 export function blankProject(name = 'Untitled') {
@@ -389,8 +389,17 @@ export function showLayout(id) {
   return !!c && showConfiguration(c.id);
 }
 
-/** A copy of the project with every layout in its own place: as it is saved. */
-export const wholeProject = (project = state.project) => seenAs(JSON.parse(JSON.stringify(project)));
+// The pictures of a project can be megabytes of text. Nobody changes one: they are taken out, and put
+// back as they were, wherever a copy of the project is made.
+const textOf = (project) => JSON.stringify(project.pictures ? { ...project, pictures: 0 } : project);
+function fromText(text, pictures) {
+  const project = JSON.parse(text);
+  if (pictures) project.pictures = pictures;
+  return project;
+}
+
+/** A copy of the project with every layout in its own place: as it is saved. It shares the pictures. */
+export const wholeProject = (project = state.project) => seenAs(fromText(textOf(project), project.pictures));
 
 /** Put a changed copy from wholeProject() in the place of the project, as one undo step. */
 export function replaceWhole(next, config = state.config) {
@@ -401,9 +410,12 @@ export function replaceWhole(next, config = state.config) {
 // ---------------------------------------------------------------------------------------------
 // Editing with undo. Every step remembers the configuration it was made in, and undo goes back there.
 
+/** The project as it is, for going back to. */
+const snapshot = () => ({ text: textOf(state.project), pictures: state.project.pictures });
+
 function committed(before, config) {
   syncBlocks();
-  tab.undo.push({ text: before, config });
+  tab.undo.push({ ...before, config });
   if (tab.undo.length > 100) tab.undo.shift();
   tab.redo.length = 0;
   state.dirty = true;
@@ -413,7 +425,7 @@ function committed(before, config) {
 
 /** Apply an edit as one undo step. `fn` receives the project and the current sheet. */
 export function mutate(fn) {
-  const before = JSON.stringify(state.project), was = inView();
+  const before = snapshot(), was = inView();
   fn(state.project, currentSheet());
   look();
   repairNavigation();
@@ -433,7 +445,7 @@ export function replaceProject(next) {
 
 /** Start a drag or other multi-step edit: change the project directly, calling touch(). */
 export function beginGesture() {
-  gesture = JSON.stringify(state.project);
+  gesture = snapshot();
 }
 export function touch() {
   state.rev++;
@@ -443,11 +455,11 @@ export function endGesture() {
   if (gesture === null) return;
   const before = gesture;
   gesture = null;
-  if (before !== JSON.stringify(state.project)) committed(before, state.config);
+  if (before.text !== textOf(state.project)) committed(before, state.config);
 }
 export function cancelGesture() {
   if (gesture === null) return;
-  state.project = JSON.parse(gesture);
+  state.project = fromText(gesture.text, gesture.pictures);
   gesture = null;
   repairNavigation();
   state.rev++;
@@ -457,9 +469,9 @@ export const inGesture = () => gesture !== null;
 
 function restore(from, to) {
   if (!from.length) return;
-  const { text, config } = from.pop(), was = inView();
-  to.push({ text: JSON.stringify(state.project), config });
-  state.project = JSON.parse(text);
+  const { text, pictures, config } = from.pop(), was = inView();
+  to.push({ ...snapshot(), config });
+  state.project = fromText(text, pictures);
   look(config);
   repairNavigation();
   state.dirty = true;
@@ -627,7 +639,7 @@ export function renamePort(sheet, label, text) {
 /** How many blocks show a sheet, across the project. */
 export const usesOf = (sheetId) => state.project.sheets.reduce((n, s) => n + s.blocks.filter((b) => b.sheet === sheetId).length, 0);
 
-/** Project as saved: without symbols no part uses any more. */
+/** Project as saved: without symbols and pictures nothing uses any more. */
 export function serialize(project = state.project) {
   const p = wholeProject(project);
   const used = new Set();
@@ -639,5 +651,10 @@ export function serialize(project = state.project) {
   for (const s of p.sheets) for (const part of s.parts) if (part.props?.footprint) fps.add(part.props.footprint);
   for (const sym of Object.values(p.symbols)) if (sym.props?.footprint) fps.add(sym.props.footprint);
   for (const id of Object.keys(p.footprints || {})) if (!fps.has(id)) delete p.footprints[id];
+  const shown = new Set(p.sheets.flatMap((s) => s.drawings || []).map((d) => d.picture));
+  if (p.pictures) p.pictures = Object.fromEntries(Object.entries(p.pictures).filter(([id]) => shown.has(id)));
+  if (!Object.keys(p.pictures || {}).length) delete p.pictures;
+  // A file without drawings stays as it was before there were any.
+  for (const s of p.sheets) if (!s.drawings?.length) delete s.drawings;
   return JSON.stringify(p, null, 1) + '\n';
 }

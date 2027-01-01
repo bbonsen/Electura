@@ -6,6 +6,7 @@ use crate::notes::Notes;
 use crate::schematic::doc::kind;
 use crate::schematic::on_line;
 use crate::text::to_altium;
+use electura_core::drawing::Align;
 use electura_core::netlist::ComponentUnit;
 use electura_core::{bus, Fill, Graphic, Label, LabelKind, Part, PinDir, PinType, PortDir, Project, Sheet, Side, Symbol};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -224,10 +225,28 @@ impl<'a> Writer<'a> {
             let l = self.at(List::new(kind::NO_ERC).set("OWNERPARTID", -1), f.x, f.y).set("COLOR", 255).yes("ISACTIVE", true).yes("SUPPRESSALL", true);
             self.add(l);
         }
+        self.notes.lost.many("lines, shapes, text boxes, tables and pictures on sheets", self.s.drawings.len());
         for t in &self.s.texts {
             // A label of Altium is one line.
+            let pitch = t.size * 1.25;
+            let along = (t.align != Align::Start) as i64 + (t.align == Align::End) as i64;
+            let (justified, up) = match t.valign {
+                Align::Start => (if along > 0 { 6 } else { 0 }, 0.0),
+                Align::Middle => (3, (t.text.lines().count().max(1) - 1) as f64 * pitch / 2.0),
+                Align::End => (0, (t.text.lines().count().max(1) - 1) as f64 * pitch),
+            };
+            let turned = t.rot.rem_euclid(180) == 90;
             for (i, line) in t.text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
-                let l = self.at(List::new(kind::LABEL).set("OWNERPARTID", -1), t.x, t.y + i as f64 * t.size * 1.25).set("COLOR", NET).set("FONTID", self.font(t.size)).set("TEXT", line);
+                let down = i as f64 * pitch - up;
+                let (x, y) = if turned { (t.x + down, t.y) } else { (t.x, t.y + down) };
+                let mut l = self.at(List::new(kind::LABEL).set("OWNERPARTID", -1), x, y);
+                if justified + along > 0 {
+                    l = l.set("JUSTIFICATION", justified + along);
+                }
+                if turned {
+                    l = l.set("ORIENTATION", 1);
+                }
+                let l = l.set("COLOR", NET).set("FONTID", self.font(t.size)).set("TEXT", line);
                 self.add(l);
             }
         }

@@ -7,6 +7,7 @@
 //! most: at its true size the text is little over a millimetre high. On a paper that was asked for it
 //! is reduced when it has to be.
 
+mod drawing;
 mod font;
 mod page;
 pub mod pdf;
@@ -15,4 +16,4 @@ mod sheet;
 pub mod svg;
 
 pub use page::{pages, Options, Page, PAPERS};
-pub use shape::{Anchor, Color, Seg, Shape};
+pub use shape::{Anchor, Color, Image, Seg, Shape};

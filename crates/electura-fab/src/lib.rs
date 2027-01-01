@@ -8,7 +8,7 @@
 //!
 //! The copper of zones is whatever [`electura_core::pour::pour`] returns.
 
-pub mod base64;
+pub use electura_core::base64;
 pub mod check;
 pub mod drill;
 mod font;

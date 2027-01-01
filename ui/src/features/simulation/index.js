@@ -48,7 +48,7 @@ function check() {
 function basis() {
   const { sheets, symbols, simulation: sim } = state.project;
   const used = (sim?.sources || []).filter((s) => !s.off).map(({ offset, ...s }) => s);
-  return JSON.stringify([sheets.map(({ texts, ...s }) => s), symbols, used, (sim?.probes || []).filter((p) => p.current).map((p) => p.at), sim?.models, { ...sim?.run }, configuration()?.fitted]);
+  return JSON.stringify([sheets.map(({ texts, drawings, ...s }) => s), symbols, used, (sim?.probes || []).filter((p) => p.current).map((p) => p.at), sim?.models, { ...sim?.run }, configuration()?.fitted]);
 }
 
 /** What a probe is called. */

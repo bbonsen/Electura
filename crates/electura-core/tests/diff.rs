@@ -4,6 +4,8 @@ use electura_core::diff::{compare, findings, merge, Merged, Side, Unit};
 use electura_core::netlist::netlist;
 use electura_core::safety::*;
 use electura_core::model::Side as Edge;
+use electura_core::drawing::{SheetDrawing, SheetShape, Words};
+use electura_core::picture::Picture;
 use electura_core::*;
 use std::collections::BTreeMap;
 
@@ -655,4 +657,89 @@ fn the_simulation_is_compared_and_merged() {
     // One copy has a simulation and the other none.
     let m = merged(&example(), &base, &example(), &[]);
     assert_eq!(m.project, base);
+}
+
+/// The example with a frame, a text box and a picture on its first sheet.
+fn with_drawings() -> Project {
+    let mut p = example();
+    let (key, picture, _) = Picture::new(&dot(1)).unwrap();
+    p.pictures.insert(key.clone(), picture);
+    p.sheets[0].drawings = vec![
+        SheetDrawing::new("d901", SheetShape::Picture { x: 0.0, y: 0.0, w: 20.0, h: 20.0, picture: key }),
+        SheetDrawing::new("d902", SheetShape::Rect { x: 0.0, y: 0.0, w: 50.0, h: 40.0, r: 0.0 }),
+        SheetDrawing::new("d903", SheetShape::Box { x: 10.0, y: 10.0, w: 50.0, h: 40.0, words: Words { text: "Inputs".into(), size: 5.0, ..Default::default() } }),
+    ];
+    p
+}
+
+/// A picture of one grey dot.
+fn dot(grey: u8) -> Vec<u8> {
+    let chunk = |name: &[u8; 4], data: &[u8]| [&(data.len() as u32).to_be_bytes()[..], name, data, &[0; 4]].concat();
+    let raw = [0, grey];
+    let packed = [&[0x78, 1, 1, 2, 0, 0xfd, 0xff][..], &raw, &[0; 4]].concat();
+    [b"\x89PNG\r\n\x1a\n".to_vec(), chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]), chunk(b"IDAT", &packed), chunk(b"IEND", b"")].concat()
+}
+
+fn drawing<'a>(p: &'a mut Project, id: &str) -> &'a mut SheetDrawing {
+    p.sheets[0].drawings.iter_mut().find(|d| d.id == id).unwrap()
+}
+
+#[test]
+fn drawings_are_compared_and_merged() {
+    let base = with_drawings();
+    assert!(compare(base.clone(), base.clone()).changes.is_empty());
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    // One writes in the box and removes the picture, the other moves the box and makes the frame red.
+    if let SheetShape::Box { words, .. } = &mut drawing(&mut mine, "d903").shape {
+        words.text = "Outputs".into();
+    }
+    mine.sheets[0].drawings.remove(0);
+    mine.pictures.clear();
+    if let SheetShape::Box { x, .. } = &mut drawing(&mut theirs, "d903").shape {
+        *x = 200.0;
+    }
+    drawing(&mut theirs, "d902").color = Some("#ff0000".into());
+    // And another picture, which comes along with what shows it.
+    let (key, picture, _) = Picture::new(&dot(2)).unwrap();
+    theirs.pictures.insert(key.clone(), picture);
+    theirs.sheets[0].drawings.push(SheetDrawing::new("d904", SheetShape::Picture { x: 90.0, y: 0.0, w: 20.0, h: 20.0, picture: key.clone() }));
+
+    let m = merged(&base, &mine, &theirs, &[]);
+    assert_eq!(m.open, 0);
+    let said = texts(&m.changes);
+    for text in ["Text box \"Inputs\": moved", "Text box \"Inputs\": text \"Outputs\"", "Remove a picture", "Add a picture", "Rectangle: looks different"] {
+        assert!(said.iter().any(|s| s.ends_with(&format!(": {text}"))), "{text}: {said:#?}");
+    }
+    let mut p = m.project;
+    assert!(matches!(&drawing(&mut p, "d903").shape, SheetShape::Box { x, words, .. } if *x == 200.0 && words.text == "Outputs"));
+    assert_eq!(drawing(&mut p, "d902").color.as_deref(), Some("#ff0000"));
+    assert_eq!(p.pictures.keys().collect::<Vec<_>>(), [&key], "the picture that went is gone from the file");
+    assert_eq!(p.sheets[0].drawings.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["d902", "d903", "d904"]);
+    // Drawings connect nothing.
+    assert_eq!(netlist(&p).nets, netlist(&example()).nets);
+}
+
+#[test]
+fn new_drawings_of_both_with_the_same_id_are_two() {
+    let base = with_drawings();
+    let line = |x: f64| SheetDrawing::new("d950", SheetShape::Line { pts: vec![[x, 0.0], [x, 50.0]], closed: false });
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    mine.sheets[0].drawings.push(line(1.0));
+    theirs.sheets[0].drawings.push(line(2.0));
+    let m = merged(&base, &mine, &theirs, &[]);
+    assert_eq!((m.open, m.project.sheets[0].drawings.len()), (0, 5));
+    assert_eq!(texts(&m.changes).iter().filter(|t| t.ends_with(": Add a line")).count(), 2);
+}
+
+#[test]
+fn what_is_kept_for_another_program_follows_the_part() {
+    let base = example();
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    add_resistor(&mut mine, 90, "R9", "1k", 0.0);
+    add_resistor(&mut theirs, 90, "R9", "22k", 80.0);
+    theirs.configurations[0].foreign.entry("kicad".into()).or_default().insert("/|p90".into(), vec!["(in_bom no)".into()]);
+    let m = merged(&base, &mine, &theirs, &[]);
+    let source = m.project.configurations[0].foreign["kicad"].keys().next().unwrap();
+    let id = source.strip_prefix("/|").unwrap();
+    assert_eq!(m.project.sheets[0].parts.iter().find(|p| p.id == id).unwrap().value, "22k");
 }

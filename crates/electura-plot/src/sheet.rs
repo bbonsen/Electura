@@ -1,6 +1,7 @@
 //! One sheet as shapes, in schematic units. This follows `ui/src/render.js`, so that paper and screen
 //! show the same; what is only for the screen (grid, selection, findings) is left out.
 
+use crate::drawing::{self, Images};
 use crate::font::width;
 use crate::shape::{arc, circle, mapped, polyline, rect, Anchor, Base, Color, Drawing, Point, Seg};
 use electura_core::bus::is_bus;
@@ -13,7 +14,7 @@ pub struct Palette {
     wire: Color,
     bus: Color,
     outline: Color,
-    body: Color,
+    pub body: Color,
     pin: Color,
     pin_text: Color,
     reference: Color,
@@ -22,7 +23,7 @@ pub struct Palette {
     global: Color,
     port: Color,
     block: Color,
-    note: Color,
+    pub note: Color,
     power: Color,
     error: Color,
     /// How much of a colour an area gets that is only tinted.
@@ -54,6 +55,11 @@ impl Palette {
         let (label, global, port, block, note, power, error) = (k, k, k, k, k, k, k);
         Palette { wire, bus, outline, body: Color::WHITE, pin, pin_text, reference, value, label, global, port, block, note, power, error, tint: 0.0 }
     };
+
+    /// Black and white.
+    pub fn mono(&self) -> bool {
+        self.tint == 0.0
+    }
 }
 
 const PIN_NAME: f64 = 4.2;
@@ -343,7 +349,7 @@ impl Painter<'_> {
     }
 }
 
-fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> Vec<Seg> {
+pub fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> Vec<Seg> {
     let mut segs: Vec<Seg> = Vec::new();
     for (cx, cy, from) in [(x + w - r, y + r, 270.0), (x + w - r, y + h - r, 0.0), (x + r, y + h - r, 90.0), (x + r, y + r, 180.0)] {
         for s in arc(cx, cy, r, from, from + 90.0) {
@@ -402,9 +408,10 @@ fn junctions(project: &Project, sheet: &Sheet) -> Vec<(Point, bool)> {
 
 /// Draw the sheet as the instance `key` of it sees it: with its references, and without the parts in
 /// `unfitted`, given as `(instance key, part id)`.
-pub fn draw(project: &Project, sheet: &Sheet, key: &str, unfitted: &BTreeSet<(String, String)>, colors: &Palette) -> Drawing {
+pub fn draw(project: &Project, sheet: &Sheet, key: &str, unfitted: &BTreeSet<(String, String)>, images: &Images, colors: &Palette) -> Drawing {
     let c = colors;
     let mut p = Painter { d: Drawing::default(), c };
+    drawing::draw(&mut p.d, sheet, images, c);
     for b in &sheet.blocks {
         p.block(b, project.sheet(&b.sheet));
     }
@@ -429,9 +436,7 @@ pub fn draw(project: &Project, sheet: &Sheet, key: &str, unfitted: &BTreeSet<(St
         }
     }
     for t in &sheet.texts {
-        for (i, line) in t.text.split('\n').enumerate() {
-            p.d.text([t.x, t.y + i as f64 * t.size * 1.3], line, t.size, Anchor::Start, Base::Top, false, false, c.note);
-        }
+        drawing::note(&mut p.d, t, c);
     }
     p.d
 }

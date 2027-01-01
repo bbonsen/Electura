@@ -6,10 +6,11 @@ import * as M from '../board/model.js';
 import { trackPoints } from '../board/route/arcs.js';
 import { outlineOf } from '../board/shape.js';
 import { labelBox, drawSymbol, partColors, theme } from '../render.js';
+import { drawDrawings, drawingBox } from '../drawings.js';
 import { partBox } from '../geom.js';
 
 const LISTS = { c: 'components', t: 'tracks', v: 'vias', z: 'zones', k: 'keepouts', d: 'drawings' };
-const SHEET_LISTS = ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts'];
+const SHEET_LISTS = ['parts', 'wires', 'labels', 'blocks', 'flags', 'texts', 'drawings'];
 
 export const isBoardItem = (key) => /^[ctvzkd]:/.test(key) || ['board', 'outline', 'cutouts', 'stackup', 'rules'].includes(key);
 
@@ -37,7 +38,7 @@ export function itemAt(project, key) {
   if (!hit) return null;
   const { item, sheet } = hit;
   const pts = item.pts || item.outline;
-  if (pts?.length) return { x: pts.reduce((s, p) => s + p[0], 0) / pts.length, y: pts.reduce((s, p) => s + p[1], 0) / pts.length };
+  if (pts?.length) return { x: pts.reduce((s, p) => s + p[0], 0) / pts.length, y: pts.reduce((s, p) => s + p[1], 0) / pts.length, ...(sheet && { sheet }) };
   const x = item.x ?? item.x1 ?? item.cx, y = item.y ?? item.y1 ?? item.cy;
   return x == null ? null : { x, y, ...(sheet && { sheet }) };
 }
@@ -96,6 +97,7 @@ function sheetBox({ kind, item }, project) {
   if (kind === 'parts') return partBox(item, project.symbols[item.symbol]);
   if (kind === 'labels') return labelBox(item);
   if (kind === 'blocks') return { x1: item.x, y1: item.y, x2: item.x + item.w, y2: item.y + item.h };
+  if (kind === 'drawings') return drawingBox(item);
   return { x1: item.x - 4, y1: item.y - 4, x2: item.x + 4, y2: item.y + 4 };
 }
 
@@ -114,6 +116,7 @@ export function drawSheetPreview(ctx, { px }, open, shown) {
     }
     const symbol = now && hit.kind === 'parts' && project.symbols[hit.item.symbol];
     if (symbol) { ctx.save(); drawSymbol(ctx, symbol, hit.item, partColors(false)); ctx.restore(); }
+    if (now && hit.kind === 'drawings') drawDrawings(ctx, [hit.item], { project, px });
     const b = sheetBox(hit, project);
     ctx.setLineDash(now ? [] : [5 * px, 4 * px]);
     ctx.strokeRect(b.x1 - 3 * px, b.y1 - 3 * px, b.x2 - b.x1 + 6 * px, b.y2 - b.y1 + 6 * px);

@@ -236,3 +236,17 @@ fn a_proposal_for_a_configuration_changes_its_layout() {
     after["configurations"][0]["name"] = json!("Light");
     assert!(ask(&before, &after).is_err());
 }
+
+#[test]
+fn only_a_sound_picture_is_shown() {
+    let read = |kind: &str, file: &[u8]| call("picture.read", &json!({ "picture": { "kind": kind, "data": electura_core::base64::encode(file) } }));
+    let chunk = |name: &[u8; 4], data: &[u8]| [&(data.len() as u32).to_be_bytes()[..], name, data, &[0; 4]].concat();
+    let png = |more: Vec<u8>| [b"\x89PNG\r\n\x1a\n".to_vec(), chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]), more, chunk(b"IDAT", &[0x78, 1, 1, 2, 0, 0xfd, 0xff, 0, 7, 0, 0, 0, 0]), chunk(b"IEND", b"")].concat();
+    let plain = read("png", &png(vec![])).unwrap();
+    assert_eq!((&plain["width"], &plain["kind"]), (&json!(1), &json!("png")));
+    // Words in the file do not reach the window.
+    assert_eq!(read("png", &png(chunk(b"tEXt", b"Comment\0<script>"))).unwrap()["data"], plain["data"]);
+    assert!(read("jpeg", &png(vec![])).is_err());
+    assert!(read("png", b"<svg onload='alert(1)'/>").is_err());
+    assert!(read("svg", b"<svg/>").is_err());
+}

@@ -231,7 +231,7 @@ fn variants(settled: &Settled, instances: &[schematic::Instance], project: &mut 
         }
         notes.about(&format!("Variant '{name}' names parts that are not in the schematic: "), &unknown, ".");
         let id = format!("c{}", project.configurations.len() + 1);
-        project.configurations.push(Configuration { id, name, layout: None, fitted });
+        project.configurations.push(Configuration { id, name, layout: None, fitted, ..Default::default() });
     }
 }
 

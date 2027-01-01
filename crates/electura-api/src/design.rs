@@ -169,8 +169,18 @@ fn sheet(args: &Value) -> Result<Value, String> {
     let wires: Vec<Value> = s.wires.iter().map(|w| brief(json!({ "id": w.id, "from": at(w.x1, w.y1), "to": at(w.x2, w.y2), "bus": w.bus, "net": net(&w.id) }))).collect();
     let blocks: Vec<Value> = s.blocks.iter().map(|b| brief(json!({ "id": b.id, "name": b.name, "at": at(b.x, b.y), "size": at(b.w, b.h), "pins": b.pins.iter().map(|p| &p.name).collect::<Vec<_>>() }))).collect();
     let texts: Vec<Value> = s.texts.iter().map(|t| json!({ "id": t.id, "text": t.text, "at": at(t.x, t.y) })).collect();
+    // Of a drawing the assistant gets where it is and what it says, and never the picture itself.
+    let drawings: Vec<Value> = s
+        .drawings
+        .iter()
+        .map(|d| {
+            let [x1, y1, x2, y2] = d.bounds();
+            let text = d.words().iter().map(|w| w.text.as_str()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" | ");
+            brief(json!({ "id": d.id, "what": d.kind(), "at": at(x1, y1), "size": at(x2 - x1, y2 - y1), "text": text }))
+        })
+        .collect();
     let flags: Vec<Value> = s.flags.iter().map(|f| json!({ "id": f.id, "at": at(f.x, f.y) })).collect();
-    Ok(brief(json!({ "sheet": s.name, "units": "10 = one grid step, y down", "parts": parts, "labels": labels, "wires": wires, "blocks": blocks, "notes": texts, "leftOpen": flags })))
+    Ok(brief(json!({ "sheet": s.name, "units": "10 = one grid step, y down", "parts": parts, "labels": labels, "wires": wires, "blocks": blocks, "notes": texts, "drawings": drawings, "leftOpen": flags })))
 }
 
 fn change(args: &Value) -> Result<Value, String> {

@@ -25,7 +25,7 @@ use electura_core::trace::arc_points;
 use electura_core::board::{footprint_box, pad_nets, rotate, Shape};
 use electura_core::geom::{centroid, convex_pieces, margin_inside, signed_area2};
 use electura_core::netlist::{netlist, Component};
-use crate::variants::{variant_nodes, variants, Variant};
+use crate::variants::{variant_nodes, variants, Variant, ON_BOARD};
 use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
 use electura_core::shape::{self, Piece};
@@ -562,8 +562,8 @@ impl Ctx<'_> {
             items.push(node("attr", attr.iter().map(|w| atom(w)).collect()));
         }
 
-        if let Some(source) = part.and_then(|p| p.sources().into_iter().next()) {
-            items.extend(variant_nodes(self.variants.iter(), &source));
+        if let Some(part) = part {
+            items.extend(variant_nodes(self.variants.iter(), &part.sources(), ON_BOARD));
         }
 
         let different = comp.foreign.contains_key(kept::FOOTPRINT).then(|| kept::read(&comp.foreign, kept::FOOTPRINT));

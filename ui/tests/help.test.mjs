@@ -144,7 +144,7 @@ test('the keys that the drawings read themselves are in the list', () => {
   const reads = (path) => new Set([...read(path).matchAll(/(?:\bkey|\bk|e\.key(?:\.toLowerCase\(\))?) === '([^']+)'|case '([^']+)':/g)].map((m) => (m[1] || m[2]).toLowerCase()));
   const said = { ' ': 'space', delete: 'del', escape: 'esc' };
   /** Read elsewhere, or not a key for people: see the file. */
-  const elsewhere = { 'ui/src/editor.js': ['o', 's', 'n', 'parts', 'wires', 'labels', 'blocks', 'flags', 'texts'], 'ui/src/board/editor.js': ['o', 's', 'n'] };
+  const elsewhere = { 'ui/src/editor.js': ['o', 's', 'n', 'parts', 'wires', 'labels', 'blocks', 'flags', 'texts', 'drawings'], 'ui/src/board/editor.js': ['o', 's', 'n'] };
   for (const [path, have] of [
     ['ui/src/editor.js', listed('schematic')],
     ['ui/src/board/editor.js', listed('board')],

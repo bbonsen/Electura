@@ -2,6 +2,7 @@
 
 use crate::page::Page;
 use crate::shape::{Anchor, Color, Seg, Shape};
+use electura_core::base64::encode;
 use std::fmt::Write;
 
 /// A number with at most three decimals.
@@ -42,7 +43,7 @@ pub fn write(page: &Page) -> String {
     );
     for shape in &page.shapes {
         match shape {
-            Shape::Path { segs, fill, stroke } => {
+            Shape::Path { segs, fill, stroke, dash } => {
                 let mut d = String::new();
                 for s in segs {
                     let p = |p: &[f64; 2]| format!("{} {}", num(p[0]), num(p[1]));
@@ -57,9 +58,12 @@ pub fn write(page: &Page) -> String {
                 if let Some((color, width)) = stroke {
                     let _ = write!(out, " stroke=\"{}\" stroke-width=\"{}\"", hex(*color), num(*width));
                 }
+                if !dash.is_empty() {
+                    let _ = write!(out, " stroke-dasharray=\"{}\"", dash.iter().map(|d| num(*d)).collect::<Vec<_>>().join(" "));
+                }
                 out += "/>\n";
             }
-            Shape::Text { at, text, size, anchor, bold, up, color } => {
+            Shape::Text { at, text, size, anchor, bold, italic, up, color } => {
                 let (x, y) = (num(at[0]), num(at[1]));
                 let _ = write!(out, "<text x=\"{x}\" y=\"{y}\" font-size=\"{}\" fill=\"{}\" xml:space=\"preserve\"", num(*size), hex(*color));
                 match anchor {
@@ -70,10 +74,25 @@ pub fn write(page: &Page) -> String {
                 if *bold {
                     out += " font-weight=\"bold\"";
                 }
+                if *italic {
+                    out += " font-style=\"italic\"";
+                }
                 if *up {
                     let _ = write!(out, " transform=\"rotate(-90 {x} {y})\"");
                 }
                 let _ = writeln!(out, ">{}</text>", escape(text));
+            }
+            Shape::Picture { frame: [x, y, w, h], image } => {
+                let _ = writeln!(
+                    out,
+                    "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:{};base64,{}\"/>",
+                    num(*x),
+                    num(*y),
+                    num(*w),
+                    num(*h),
+                    image.info.kind.mime(),
+                    encode(&image.file)
+                );
             }
         }
     }

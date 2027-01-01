@@ -10,6 +10,7 @@ use super::Shared;
 use crate::shape::{mm, number, Rot};
 use crate::wiring::{Contact, Line, Wiring};
 use crate::xml::Element;
+use electura_core::drawing::Align;
 use electura_core::netlist::{effective_ref, marks_supply, natural_cmp};
 use electura_core::{bus, Block, Label, LabelKind, Part, PortDir, Sheet, Side};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -512,8 +513,24 @@ fn write_sheet(shared: &mut Shared, scope: &mut Scope, key: &str, sheet: &Sheet,
     }
 
     shared.notes.lost.many("marks that a pin stays open", sheet.flags.len());
+    shared.notes.lost.many("lines, shapes, text boxes, tables and pictures on sheets", sheet.drawings.len());
     let texts = sheet.texts.iter().map(|t| {
-        let e = at(Element::new("text"), t.x, t.y).with("size", number(mm(t.size))).with("layer", "97").with("align", "top-left");
+        let align = match (t.valign, t.align) {
+            (Align::Start, Align::Start) => "top-left",
+            (Align::Start, Align::Middle) => "top-center",
+            (Align::Start, Align::End) => "top-right",
+            (Align::Middle, Align::Start) => "center-left",
+            (Align::Middle, Align::Middle) => "center",
+            (Align::Middle, Align::End) => "center-right",
+            (Align::End, Align::Start) => "bottom-left",
+            (Align::End, Align::Middle) => "bottom-center",
+            (Align::End, Align::End) => "bottom-right",
+        };
+        let mut e = at(Element::new("text"), t.x, t.y).with("size", number(mm(t.size))).with("layer", "97");
+        if t.rot.rem_euclid(180) == 90 {
+            e = e.with("rot", "R90");
+        }
+        let e = e.with("align", align);
         Element { text: t.text.clone(), ..e }
     });
     Element::new("sheet").inside([

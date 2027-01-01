@@ -268,8 +268,8 @@ pub fn add(project: &mut Project, name: &str, layout: Option<&str>, like: Option
         project.configurations.push(Configuration { id: "c1".into(), name: first.into(), ..Default::default() });
     }
     let id = new_id("c", |id| project.configurations.iter().any(|c| c.id == id));
-    let fitted = like.map(|c| c.fitted).unwrap_or_default();
-    project.configurations.push(Configuration { id: id.clone(), name, layout: own_layout(&layout), fitted });
+    let (fitted, foreign) = like.map(|c| (c.fitted, c.foreign)).unwrap_or_default();
+    project.configurations.push(Configuration { id: id.clone(), name, layout: own_layout(&layout), fitted, foreign });
     Ok(id)
 }
 
@@ -400,8 +400,13 @@ pub fn leave_out(project: &mut Project, id: &str, wanted: &[String], out: bool, 
 /// and layouts say about components that are gone. Gives what changed, by layout.
 pub fn sync_all(project: &mut Project, footprints: Footprints) -> Vec<(Id, SyncReport)> {
     let known: BTreeSet<String> = components(project).iter().flat_map(Component::sources).collect();
+    // Another program may say something about symbols that are no components, such as supplies.
+    let parts: BTreeSet<&str> = project.sheets.iter().flat_map(|s| &s.parts).map(|p| p.id.as_str()).collect();
     for c in &mut project.configurations {
         c.fitted.retain(|s, _| known.contains(s));
+        for kept in c.foreign.values_mut() {
+            kept.retain(|s, _| known.contains(s) || s.rsplit_once('|').is_none_or(|(_, id)| parts.contains(id)));
+        }
     }
     for b in project.board.iter_mut().chain(project.layouts.iter_mut().map(|l| &mut l.board)) {
         b.omitted.retain(|s| known.contains(s));
