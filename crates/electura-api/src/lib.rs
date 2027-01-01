@@ -57,6 +57,7 @@ areas! {
     diff,
     place,
     sim,
+    spice,
     fmeda,
     autoroute,
     autoboard,
