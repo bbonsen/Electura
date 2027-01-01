@@ -1,4 +1,5 @@
-//! Just enough XML for Eagle files: elements, attributes and text.
+//! Just enough XML for the file formats that need it (Eagle, IPC-2581): elements, attributes and
+//! text.
 //!
 //! A file from outside is not trusted. There are no entities but the five of XML itself and
 //! character numbers, so nothing can refer to another file or grow without end; a document that
@@ -11,7 +12,7 @@ use std::fmt::Write;
 pub const MAX_BYTES: usize = 64_000_000;
 /// The most elements in one file.
 pub const MAX_ELEMENTS: usize = 2_000_000;
-/// The deepest nesting. Eagle's own format stays below 15.
+/// The deepest nesting. Eagle's own format and IPC-2581 stay below 15.
 pub const MAX_DEPTH: usize = 40;
 
 /// One element. Attributes keep their order.
@@ -190,7 +191,7 @@ impl<'a> Reader<'a> {
                 }
                 self.doctype()?;
             } else if rest.starts_with("<!") {
-                return self.fail("this is not XML as Eagle writes it");
+                return self.fail("this is not XML as it is read here");
             } else if rest.starts_with("</") {
                 self.at += 2;
                 let name = self.name()?;
@@ -260,7 +261,7 @@ impl<'a> Reader<'a> {
             };
             self.at += 1;
             let raw = self.skip_past(if quote == '"' { "\"" } else { "'" }, "a value")?;
-            // No element of Eagle has more than some twenty.
+            // No element of the formats read here has more than some twenty.
             if e.attrs.len() >= 100 {
                 return self.fail("an element has too many attributes");
             }
@@ -326,7 +327,7 @@ fn escape(text: &str, out: &mut String) {
     }
 }
 
-/// An element as text, one line for each element inside, as Eagle writes them.
+/// An element as text, one line for each element inside.
 pub fn to_text(e: &Element) -> String {
     let mut out = String::new();
     put(e, &mut out);
