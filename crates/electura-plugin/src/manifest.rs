@@ -151,7 +151,7 @@ impl Manifest {
 
     fn check(&self) -> Result<(), String> {
         if !is_id(&self.id) {
-            return Err(format!("its id '{}' is not 2 to 40 small letters, digits and hyphens", self.id.escape_debug()));
+            return Err(format!("its id '{}' is not up to 40 small letters, digits and hyphens, with a letter first", self.id.escape_debug()));
         }
         plain(&self.name, 60, "its name")?;
         plain(&self.about, 300, "what it says about itself")?;
