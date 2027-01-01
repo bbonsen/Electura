@@ -65,8 +65,7 @@ pub fn any(rules: &DesignRules) -> bool {
 pub fn teardrops(project: &Project, netlist: &crate::netlist::Netlist) -> Vec<Teardrop> {
     let Some(board) = project.board.as_ref().filter(|b| any(&b.rules)) else { return Vec::new() };
     let pads = crate::board::placed_pads(project, netlist);
-    let items = crate::board::copper_items(project, netlist);
-    let items: Vec<CopperItem> = items.into_iter().filter(|i| !is_teardrop(i)).collect();
+    let items = crate::board::without_teardrops(board, &pads);
     of_board(board, &pads, &items).into_iter().map(|t| t.1).collect()
 }
 

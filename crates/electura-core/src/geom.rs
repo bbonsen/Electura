@@ -22,8 +22,14 @@ fn cross(a: P, b: P) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
 
+/// `f64::hypot` takes half the time of a whole check in WebAssembly, and nothing on a board is so large or
+/// small that the difference would matter.
+pub(crate) fn length(x: f64, y: f64) -> f64 {
+    (x * x + y * y).sqrt()
+}
+
 fn dist(a: P, b: P) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+    length(a[0] - b[0], a[1] - b[1])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -112,7 +118,7 @@ pub fn points_box(pts: &[[f64; 2]]) -> [f64; 4] {
 pub fn box_gap(a: &[f64; 4], b: &[f64; 4]) -> f64 {
     let dx = (a[0] - b[2]).max(b[0] - a[2]).max(0.0);
     let dy = (a[1] - b[3]).max(b[1] - a[3]).max(0.0);
-    dx.hypot(dy)
+    length(dx, dy)
 }
 
 /// The middle of a point list (the centre of a pad, via or track segment outline).
@@ -194,7 +200,7 @@ pub(crate) fn figure_gap(a: &[P], b: &[P]) -> (f64, P, P) {
 fn penetration(a: &[P], b: &[P]) -> f64 {
     let mut depth = f64::INFINITY;
     let mut axis = |n: P| {
-        let len = n[0].hypot(n[1]);
+        let len = length(n[0], n[1]);
         if len <= 0.0 {
             return;
         }

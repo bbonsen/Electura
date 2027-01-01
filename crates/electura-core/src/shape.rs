@@ -58,11 +58,11 @@ fn cross(a: P, b: P) -> f64 {
 }
 
 fn dist(a: P, b: P) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+    crate::geom::length(a[0] - b[0], a[1] - b[1])
 }
 
 fn unit(a: P) -> P {
-    let l = a[0].hypot(a[1]);
+    let l = crate::geom::length(a[0], a[1]);
     if l > 0.0 { [a[0] / l, a[1] / l] } else { [0.0, 0.0] }
 }
 

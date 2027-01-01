@@ -707,7 +707,7 @@ fn board_edge(project: &Project, board: &Board, items: &[CopperItem], entities: 
         let mut best = (f64::INFINITY, p);
         for k in 0..outline.len() {
             let q = closest_on_segment(p, outline[k], outline[(k + 1) % outline.len()]);
-            let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+            let d = crate::geom::length(q[0] - p[0], q[1] - p[1]);
             if d < best.0 {
                 best = (d, q);
             }
@@ -1316,7 +1316,7 @@ fn middle_of_gap(a: &[[f64; 2]], b: &[[f64; 2]], gap: f64) -> [f64; 2] {
         for &p in from {
             for k in 0..to.len() {
                 let q = closest_on_segment(p, to[k], to[(k + 1) % to.len()]);
-                if (q[0] - p[0]).hypot(q[1] - p[1]) <= gap + TOUCH {
+                if crate::geom::length(q[0] - p[0], q[1] - p[1]) <= gap + TOUCH {
                     close.extend([p, q]);
                 }
             }

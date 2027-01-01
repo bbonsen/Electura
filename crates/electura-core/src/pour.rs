@@ -196,8 +196,7 @@ impl Near {
     fn lines_near(&self, shape: &Shape, reach: f64, mut found: impl FnMut(usize, f64)) {
         let b = shape.bbox();
         self.grid.query([b[0] - reach, b[1] - reach, b[2] + reach, b[3] + reach], |k| {
-            let line = Shape { pts: self.lines[k].to_vec(), r: 0.0 };
-            let gap = crate::geom::figure_gap(&line.pts, &shape.pts).0 - shape.r.max(0.0);
+            let gap = crate::geom::figure_gap(&self.lines[k], &shape.pts).0 - shape.r.max(0.0);
             if gap <= reach + 1e-6 {
                 found(k, gap);
             }

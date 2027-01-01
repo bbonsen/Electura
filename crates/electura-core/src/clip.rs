@@ -120,6 +120,16 @@ fn offset_ring(ring: &[Point], delta: f64, outside: bool) -> Vec<Point> {
                 continue;
             }
         }
+        if sin * delta >= 0.0 && cos > 0.9 {
+            // A slight outer corner, as in a chain that stands for an arc: one point is enough, where
+            // the shifted sides meet or on the arc around the corner.
+            let half = ((1.0 + cos) / 2.0).sqrt();
+            if delta.abs() * (1.0 / half - 1.0) <= ARC_ERROR / 2.0 {
+                let k = if outside { 2.0 * half * half } else { 2.0 * half };
+                out.push(at(p, [(m1[0] + m2[0]) / k, (m1[1] + m2[1]) / k]));
+                continue;
+            }
+        }
         out.push(at(p, m1));
         if sin * delta < 0.0 {
             // An inner corner: by way of the corner itself, which leaves only loops that count
