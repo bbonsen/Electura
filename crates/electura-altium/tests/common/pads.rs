@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// The pads of the board of a project, moved so that the outline starts at the origin.
 pub fn pads(p: &Project) -> Vec<PlacedPad> {
     let b = p.board.as_ref().expect("a board");
-    let corner = if b.outline.is_empty() { [0.0; 4] } else { electura_core::geom::points_box(&b.outline) };
+    let corner = if b.outline.is_empty() { [0.0; 4] } else { electura_core::shape::bounds(b) };
     let mut out = placed_pads(p, &netlist(p));
     for q in &mut out {
         q.x -= corner[0];

@@ -148,7 +148,11 @@ fn two_layers() -> Maker {
     m.track("GND", 0, 0.4, &[c1, [48.5, c1[1]]]);
     m.via("GND", 48.5, c1[1]);
     m.board().rules.clearance = 0.15;
+    // Round corners in the cut-out and on the outline: the copper has to follow both.
+    let round = |radius: f64| RingShape { corners: (0..4).map(|at| Corner { at, cut: CornerCut::Fillet(radius) }).collect(), arcs: Vec::new() };
     m.board().cutouts.push(rect(26.0, 15.0, 6.0, 3.0));
+    m.board().cutout_shapes.push(round(1.2));
+    m.board().outline_shape = round(1.0);
     m.board().keepouts.push(Keepout { id: "k1".into(), layers: vec![0], outline: vec![[50.0, 28.0], [58.0, 28.0], [58.0, 33.0], [54.0, 31.0]], copper: true, tracks: true, ..Default::default() });
     m
 }

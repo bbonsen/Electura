@@ -98,7 +98,7 @@ fn boards_are_as_kicad_reads_them() {
         align(&mine, &mut theirs.pads);
         // KiCad makes a pad of a via in a component; here it stays a via.
         let b = ours.project.board.as_ref().unwrap();
-        let corner = electura_core::geom::points_box(if b.outline.is_empty() { &[[0.0; 2]] } else { &b.outline });
+        let corner = if b.outline.is_empty() { [0.0; 4] } else { electura_core::shape::bounds(b) };
         let all = theirs.pads.len();
         theirs.pads.retain(|p| {
             let same = |v: &electura_core::Via| (v.x - corner[0] - p.x).hypot(v.y - corner[1] - p.y) < 2e-3 && (v.diameter - p.w).abs() < 2e-3 && p.drill.is_some_and(|d| (d - v.drill).abs() < 2e-3) && v.net == p.net;
