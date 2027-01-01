@@ -290,6 +290,8 @@ fn attribute_name(key: &str) -> String {
         "mpn" => "MPN".to_string(),
         "manufacturer" => "MF".to_string(),
         "lcsc" => "LCSC".to_string(),
+        "mouser" => "MOUSER".to_string(),
+        "digikey" => "DIGIKEY".to_string(),
         "datasheet" => "DATASHEET".to_string(),
         _ => tidy(key, "ATTRIBUTE"),
     }

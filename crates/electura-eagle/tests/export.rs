@@ -82,3 +82,21 @@ fn projects_of_electura_come_back_the_same() {
         assert_eq!(changes(&p, &q), Vec::<String>::new(), "{name}");
     }
 }
+
+#[test]
+fn order_numbers_get_the_names_eagle_users_know() {
+    let mut p: Project = serde_json::from_str(include_str!("../../../ui/examples/blinky.electura")).unwrap();
+    let part = p.sheets[0].parts.iter_mut().find(|q| !q.reference.starts_with('#')).unwrap();
+    let (id, all) = (part.reference.clone(), [("mouser", "999-TEST"), ("digikey", "TEST-ND"), ("lcsc", "C1"), ("mpn", "TEST"), ("height", "1.75")]);
+    part.props.extend(all.map(|(k, v)| (k.to_string(), v.to_string())));
+    let sch = export_project(&p, &electura_footprints::generate).files.into_iter().find(|(n, _)| n.ends_with(".sch")).unwrap().1;
+    assert!(sch.contains(r#"name="MOUSER" value="999-TEST""#) && sch.contains(r#"name="DIGIKEY" value="TEST-ND""#));
+    // The names others give them mean the same.
+    for text in [sch.clone(), sch.replace(r#""MOUSER""#, r#""Mouser_Part_Number""#).replace(r#""DIGIKEY""#, r#""DIGI-KEY_PN""#)] {
+        let back = import_project(Some(&text), None, "blinky").unwrap().project;
+        let part = back.sheets.iter().flat_map(|s| &s.parts).find(|q| q.reference == id).unwrap();
+        for (k, v) in all {
+            assert_eq!(part.props.get(k).map(String::as_str), Some(v), "{k}");
+        }
+    }
+}

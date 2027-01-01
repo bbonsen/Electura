@@ -820,6 +820,8 @@ fn prop_key(name: &str) -> String {
         "MPN" | "MANUFACTURER_PART_NUMBER" | "MANUFACTURER_NAME_PN" => "mpn",
         "MF" | "MFR" | "MANUFACTURER" => "manufacturer",
         "LCSC" | "LCSC_PART" | "LCSC_PART_NUMBER" => "lcsc",
+        "MOUSER" | "MOUSER_PART_NUMBER" | "MOUSER-PART-NUMBER" | "MOUSER_PN" | "MOUSER-PN" => "mouser",
+        "DIGIKEY" | "DIGI-KEY" | "DIGIKEY_PART_NUMBER" | "DIGI-KEY_PART_NUMBER" | "DIGIKEY-PART-NUMBER" | "DIGIKEY_PN" | "DIGI-KEY_PN" | "DIGIKEY-PN" => "digikey",
         "DATASHEET" => "datasheet",
         _ => return name.to_string(),
     }
