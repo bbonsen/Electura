@@ -471,6 +471,7 @@ function placeClick() {
     const from = { ...sym.props, ...chosen };
     const props = {};
     for (const k of ['footprint', 'lcsc', 'mouser', 'digikey', 'mpn', 'manufacturer', 'datasheet', 'height']) if (from[k]) props[k] = from[k];
+    for (const [k, v] of Object.entries(chosen)) if (v) props[k] = v;
     id = uid('p');
     sheet.parts.push({ id, symbol: sym.id, x: g.x, y: g.y, rot: g.rot, mirror: g.mirror, unit, ref, value: g.value, props });
     // Bring the part's footprint along so the project stays self-contained.

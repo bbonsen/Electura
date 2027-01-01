@@ -137,8 +137,11 @@ function renderCats() {
   }, h('span', { class: 'name', title: name }, name), user && st.category !== value ? h('span', { class: 'tag' }, 'mine') : null, h('span', { class: 'count' }, count),
   user && st.category === value ? h('button', { class: 'icon small', title: `Delete the library ${name}`, 'aria-label': `Delete the library ${name}`, onclick: (e) => { e.stopPropagation(); removeLibrary(name, count); } }, icon('trash')) : null);
   els.cats.append(row('All', lib.libraryCount(), null));
-  let theirs = false;
+  let theirs = false, ours = false;
   for (const c of lib.categories()) {
+    if (c.team && !ours) els.cats.append(h('div', { class: 'cat-head' }, c.team));
+    if (!c.team && ours) els.cats.append(h('div', { class: 'cat-head' }, 'Other parts'));
+    ours = !!c.team;
     if (c.kicad && !theirs) els.cats.append(h('div', { class: 'cat-head' }, 'KiCad’s libraries'));
     theirs ||= !!c.kicad;
     els.cats.append(row(c.name, c.count, c.id, c.user));
@@ -368,7 +371,8 @@ function renderDetail() {
   const canvas = h('canvas', { class: 'preview' });
   const p = sym.props || {};
   const facts = [
-    `${sym.outline ? sym.pinCount : (sym.pins || []).length} pins`,
+    sym.approved ? `Part number ${sym.approved.number}` : null,
+    sym.outline && sym.approved ? null : `${sym.outline ? sym.pinCount : (sym.pins || []).length} pins`,
     (sym.units || 1) > 1 ? `${sym.units} units` : null,
     p.footprint ? `Footprint ${p.footprint.split(':').pop()}` : null,
     p.lcsc ? `LCSC ${p.lcsc}` : null,
@@ -383,7 +387,7 @@ function renderDetail() {
     h('span', { class: 'spacer' }),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: placeCurrent }, 'Place'),
-      st.mode === 'library' && !sym.power ? h('button', {
+      st.mode === 'library' && !sym.power && !sym.approved ? h('button', {
         title: sym.id.startsWith('user:') ? '' : 'Make your own version of this component', onclick: () => { if (sym.outline) return; dialog.close(); onNew(sym); }, disabled: !!sym.outline,
       }, sym.id.startsWith('user:') ? 'Edit…' : 'Edit a copy…') : null,
       st.mode === 'library' && isMine(sym._lib) ? h('button', { title: 'Take this component out of your library', onclick: () => removeComponent(sym) }, 'Delete…') : null),
@@ -399,7 +403,7 @@ async function fetchCurrent(sym) {
   if (!inView()) return;
   try {
     const whole = await lib.fetchSymbol(sym.id);
-    st.results = st.results.map((s) => (s.id === sym.id ? { ...whole, _lib: s._lib } : s));
+    st.results = st.results.map((s) => (s.id !== sym.id ? s : s.approved ? { ...whole, ...s, outline: false, drawing: whole } : { ...whole, _lib: s._lib }));
   } catch (err) {
     if (inView()) els.detail.append(h('p', { class: 'warn' }, String(err?.message || err)));
     return;
@@ -437,6 +441,7 @@ async function placeCurrent() {
   const sym = currentSymbol();
   if (!sym || (st.mode === 'parts' && st.loading)) return;
   let clean = { ...sym };
+  if (sym.approved) return placeApproved(sym);
   if (st.mode === 'library' && lib.isKicad(sym)) {
     try {
       clean = { ...await lib.fetchSymbol(sym.id) };
@@ -454,6 +459,21 @@ async function placeCurrent() {
   }
   dialog.close();
   onPlace(clean);
+}
+
+/** Place an approved part: the symbol the library names, with what it says about the part. */
+async function placeApproved(sym) {
+  const { number, footprint, value, props } = sym.approved;
+  let symbol;
+  try {
+    symbol = sym.drawing || await lib.fetchSymbol(sym.id);
+    if (footprint) await lib.fetchFootprint(footprint);
+  } catch (err) {
+    return fail(err);
+  }
+  if (!dialog.open) return;
+  dialog.close();
+  onPlace(symbol, { props: { ...props, partNumber: number, ...(footprint && { footprint }) }, value: value || sym.name });
 }
 
 async function loadPart(id) {

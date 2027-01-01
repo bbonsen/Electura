@@ -889,6 +889,7 @@ dependencies = [
 name = "electura-app"
 version = "0.1.0"
 dependencies = [
+ "electura-fab",
  "electura-kicad",
  "electura-parts",
  "keyring",

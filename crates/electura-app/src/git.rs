@@ -10,7 +10,8 @@ mod repo;
 use crate::files::{fingerprint, Granted};
 use crate::keys::{System, Vault};
 use crate::ask;
-use repo::{address, checked_address, projects_in, real, root_of, same_project, Address, Failure, Git, Incoming, Repo, SignIn, Status, Version};
+pub use repo::{checked_address, Address, Failure};
+use repo::{address, projects_in, real, root_of, same_project, Git, Incoming, Repo, SignIn, Status, Version};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -207,6 +208,11 @@ pub async fn repo_copy(app: AppHandle, url: String) -> Result<Option<Copied>> {
         Ok(Some(Copied { folder: shown(&root), projects: projects_in(&root) }))
     })
     .await
+}
+
+/// Have a repository the user agreed to in `into` as it is now, for reading only.
+pub fn follow(from: &Address, into: &Path) -> Result<()> {
+    Repo::follow(&Git::find()?, &from.url, into, sign_in(from.origin.as_deref())?.as_ref())
 }
 
 #[derive(Serialize)]

@@ -68,6 +68,9 @@ function netNameOf(id) {
 
 // ---------------------------------------------------------------------------------------------
 
+/** Properties with a field of their own, or that belong to something else. */
+const KNOWN = new Set(['partNumber', 'footprint', 'lcsc', 'mouser', 'digikey', 'mpn', 'manufacturer', 'datasheet', 'description', 'value', 'height']);
+
 function partView(part) {
   const sym = symbolOf(part);
   const id = part.id;
@@ -106,13 +109,17 @@ function partView(part) {
     const mpnInput = mpnField.lastChild;
     mpnField.append(h('div', { class: 'inline' }, mpnInput,
       h('button', { class: 'outline icon', title: 'Find it at the suppliers', 'aria-label': 'Find it at the suppliers', disabled: ref.includes('?'), onclick: () => openPicker('parts', { target: [ref], query: prop('mpn') }) }, icon('search'))));
+    const number = prop('partNumber');
     fields.append(
+      ...(number ? [textField('Part number', number, setProp('partNumber'))] : []),
       fpField,
       textField('LCSC part', prop('lcsc'), setProp('lcsc'), { placeholder: 'C12345' }),
       ...[['mouser', 'Mouser part'], ['digikey', 'Digi-Key part']].filter(([k]) => prop(k)).map(([k, label]) => textField(label, prop(k), setProp(k))),
       mpnField,
       textField('Manufacturer', prop('manufacturer'), setProp('manufacturer')),
       textField('Datasheet', prop('datasheet'), setProp('datasheet'), { placeholder: 'https://…' }),
+      // The fields that came with an approved part.
+      ...(number ? Object.keys(part.props).filter((k) => !KNOWN.has(k)).map((k) => textField(k, prop(k), setProp(k))) : []),
       fitField([sourceOf(part)]));
     if (usesOf(currentSheet().id) > 1) {
       fields.append(h('div', { class: 'muted', style: 'font-size:12px' }, state.config

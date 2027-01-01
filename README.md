@@ -48,6 +48,10 @@ you the first time; the release notes say how to open the app anyway.
     steps. LCSC parts bring their symbol and footprint; for the others Electura shows what fits in the
     library and why, and you choose. Mouser and Digi-Key need a free key of your own, which the
     desktop app keeps in the system's key store. Neither has been tried with a real key yet.
+  * **A library for a company or team** (File ▸ Library of a company or team…) — approved parts with your own
+    part numbers and fields, from a shared folder, a git repository, an SQLite database or a web service in
+    KiCad's format. They come first in the search. Parts in a design that are not in it, or have changed
+    since, get a mark and can be brought in line in one step. The last copy works without a connection.
   * **KiCad's libraries** (File ▸ KiCad's libraries…) — more than 20,000 symbols and 15,000 footprints,
     searched together with the built-in ones. The desktop app uses them from an installed KiCad, or
     downloads them after you have seen their terms; a browser copies them from the folder you choose.

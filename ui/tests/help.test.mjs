@@ -35,6 +35,7 @@ const CHECKS = {
   voltage: ['electura-sim/src/report.rs'],
   heat: ['electura-sim/src/thermal/words.rs'],
   simulation: ['electura-spice/src/plan.rs', 'electura-spice/src/run.rs'],
+  team: ['electura-parts/src/team/check.rs'],
 };
 /** A code stands after its severity, after `code:`, or with its message in a pair. */
 const CODE = /\b(?:Error|Warning|Info)\b(?:\s*\}\s*else\s*\{\s*Severity::\w+)?\s*\}?\s*,\s*(?:code:\s*)?"([a-z][a-z-]*)"|\bcode:\s*"([a-z][a-z-]*)"|\("([a-z][a-z-]*)",\s*format!|\babout\(\s*"([a-z][a-z-]*)"|\("[a-z]+", "([a-z]+-[a-z-]+)"\)/g;
@@ -74,9 +75,9 @@ test('no page names something that is not there', () => {
 test('the codes of the checks are found in their sources', () => {
   const count = (c) => codesOf(CHECKS[c]).size;
   // A check written in another way would give few or none, and go unnoticed.
-  for (const [check, least] of Object.entries({ erc: 27, drc: 29, library: 20, fab: 14, fmeda: 17, voltage: 8, heat: 9, simulation: 14 })) assert.ok(count(check) >= least, `${check}: ${count(check)} codes`);
+  for (const [check, least] of Object.entries({ erc: 27, drc: 29, library: 20, fab: 14, fmeda: 17, voltage: 8, heat: 9, simulation: 14, team: 5 })) assert.ok(count(check) >= least, `${check}: ${count(check)} codes`);
   // Every literal that looks like a code of two words and stands in a check is one, or is in this list.
-  const other = { erc: [], drc: [], library: [], fab: [], fmeda: [], voltage: [], heat: [], simulation: [] };
+  const other = { erc: [], drc: [], library: [], fab: [], fmeda: [], voltage: [], heat: [], simulation: [], team: [] };
   for (const [check, files] of Object.entries(CHECKS)) {
     const codes = codesOf(files);
     const like = files.flatMap((f) => [...read(`crates/${f}`).split('#[cfg(test)]')[0].matchAll(/^(?!\s*\/\/).*?(?:issue|add|say|parts|located)\(\s*(?:Severity::\w+|Error|Warning|Info)\s*,\s*"([a-z]+(?:-[a-z]+)+)"/gm)].map((m) => m[1]));

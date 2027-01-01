@@ -14,7 +14,8 @@ panel on the right.
 
 With [KiCad's libraries](library.md#all-of-kicads-libraries) the search finds more than 20,000 others.
 
-Your own components stand under *My components*. How to make them is in [Your own components](library.md).
+Your own components stand under *My components*. How to make them is in [Your own components](library.md). Approved
+parts of a [company or team](team-library.md) come first.
 
 ## Suppliers
 

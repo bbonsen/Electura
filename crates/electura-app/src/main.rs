@@ -16,6 +16,7 @@ mod libraries;
 mod menus;
 mod net;
 mod suppliers;
+mod teamlib;
 
 fn main() {
     let app = tauri::Builder::default();
@@ -29,6 +30,7 @@ fn main() {
         .manage(git::Working::default())
         .manage(suppliers::Suppliers::default())
         .manage(libraries::Libraries::default())
+        .manage(teamlib::Team::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -69,6 +71,14 @@ fn main() {
             libraries::libraries_model,
             libraries::libraries_download,
             libraries::libraries_stop,
+            teamlib::team_state,
+            teamlib::team_choose,
+            teamlib::team_address,
+            teamlib::team_files,
+            teamlib::team_request,
+            teamlib::team_token,
+            teamlib::team_keep,
+            teamlib::team_forget,
             git::repo_find,
             git::repo_link,
             git::repo_unlink,

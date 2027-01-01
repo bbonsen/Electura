@@ -79,7 +79,7 @@ impl Default for Services {
 }
 
 /// The address of a service without its path: what a permission and a key belong to.
-fn origin(url: &str) -> Result<(Url, String), String> {
+pub fn origin(url: &str) -> Result<(Url, String), String> {
     let url = Url::parse(url.trim()).map_err(|_| "This is not a web address.".to_string())?;
     let host = url.host_str().unwrap_or_default();
     let local = matches!(host, "localhost" | "127.0.0.1" | "[::1]");

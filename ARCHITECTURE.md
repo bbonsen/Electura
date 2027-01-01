@@ -67,7 +67,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Check of a footprint against its symbol: missing pads, overlaps, silkscreen on copper | ✓ | `L1` |
 | Whole KiCad libraries, symbols and footprint folders; deleting what is yours | ✓ | `B2` |
 | KiCad's libraries in one step, searched together with the built-in ones | ✓ | `L2` |
-| A library of approved parts for a company or team, from a folder, repository, database or web service | ○ | `B4` |
+| A library of approved parts for a company or team, from a folder, git repository, SQLite database or web service in KiCad's format (not yet tried in the desktop app by hand, nor with a real service) | ✓ | `B4` |
 | Components from the PDF of a datasheet: pins and package sizes read from its text, reviewed next to the page (not yet tried in the desktop app) | ✓ | `D3` |
 
 ### 2.4 Board
@@ -254,7 +254,7 @@ Electura/
 │   ├── electura-easyeda/     LCSC / EasyEDA components
 │   ├── electura-eagle/       Eagle: schematic, board, library, in and out
 │   ├── electura-altium/      Altium: compound file, records, sheets, boards, libraries
-│   ├── electura-parts/       LCSC, Mouser, Digi-Key, Octopart: requests, replies, costs
+│   ├── electura-parts/       LCSC, Mouser, Digi-Key, Octopart: requests, replies, costs; the library of a company
 │   ├── electura-route/       interactive routing: push aside, pairs, lengths
 │   ├── electura-place/       automatic placement
 │   ├── electura-autoroute/   automatic routing
@@ -293,7 +293,7 @@ Defined in `crates/electura-core/src/model.rs`; the file format is that model as
 * **Sheet** — parts, wires, labels, blocks, no-connect flags, notes.
 * **Part** — a placed symbol or one unit of a multi-unit symbol; reference, value and free-form
   properties (`footprint`, `mpn`, `manufacturer`, `datasheet`, order numbers `lcsc`, `mouser`,
-  `digikey`, …).
+  `digikey`, the own number of a company `partNumber`, …).
 * **Label** — a net label, a global label, or a **sheet port** with a direction.
 * **Block** — a sub-sheet drawn as a box on its parent; its pins mirror the ports of its sheet.
 * **Symbol** — pins and drawings in schematic units (1 unit = 10 mil), y down.
@@ -468,7 +468,7 @@ the network come in pairs: one makes the request (`parts.search`), one reads the
 ### Names
 
 `<area>.<verb>`, camelCase. An area belongs to one package: `route.*` `A2`, `place.*` `C1`,
-`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3` `L2`, `index.*` `L2`, `sim.*` `S1` `S2`, `spice.*` `S4`, `fmeda.*` `S3`, `parts.*` `B3`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`.
+`autoroute.*` `C2`, `autoboard.*` `C3`, `config.*` `A4`, `design.*` `D1`, `fab.*` `F1`, `solid.*` `A3` `L2`, `index.*` `L2`, `sim.*` `S1` `S2`, `spice.*` `S4`, `fmeda.*` `S3`, `parts.*` `B3`, `team.*` `B4`, `diff.*` `E1`, `plot.*` `B1`, `shape.*` `A5`.
 `import.*` and `export.*` are shared; the format goes in the name (`import.eagleBoard`).
 
 ### Jobs
@@ -856,6 +856,28 @@ nothing is known about stays empty and is a finding; it never counts as zero.
 * Prices are never in a project file. In memory each has its source and time. A source with
   `keep: false` (Mouser) has its prices left out of the CSV and of the totals in it.
 
+**The library of a company or team** (`electura-parts/src/team`, `ui/src/features/teamlib`, `B4`).
+
+* Four kinds of source give the same `Library`, a list of `Approved` parts: a folder with tables and KiCad's
+  drawings, a git repository with such a folder, an SQLite file (with or without KiCad's `.kicad_dbl`), and a
+  service in the format of KiCad's HTTP libraries. The core reads what the host hands it; SQLite's file format is
+  read by a small reader of our own (`sqlite.rs`), for reading only, so there is no dependency and it also runs
+  in a browser. Databases on a server are not read; the way is a web service.
+* The desktop shell (`teamlib.rs`) knows where the library is. A folder or file is picked in a dialog of the
+  system and an address is agreed to in one; the page cannot name either. Of a repository there is a copy without
+  history with the data of the app, which each refresh makes equal to the other side; links in it are not
+  followed. Requests to a service go nowhere but below its address, follow no redirect, and get the token from the
+  key store; it is taken out of whatever comes back.
+* The page keeps the last copy in a database of its own, written in one transaction after everything was read.
+  A refresh that fails, or a list of the service that cannot be had, leaves it as it is: what is missing would
+  look like parts that were withdrawn. A new source counts only once parts were found in it.
+* Approved parts join the search (`setTeam` in `library.js`) and come first among equals. A symbol is taken from
+  the library, from ours, or from KiCad's on this computer; when it is nowhere, that is said and nothing stands in.
+  They are left out of what the assistant finds, so that a company's list goes to no model service.
+* `team.check` holds a design against the library by the own number, else by the manufacturer's. It compares
+  only what the library says something about, and whole drawings only where the library brings them. `team.take`
+  makes parts what the library says, as a proposal. Nothing changes a design by itself.
+
 **Assistant** (`ui/src/features/assistant`, `D1`). An adapter per protocol, not per vendor: Anthropic
 Messages, OpenAI Responses, and OpenAI Chat Completions, which OpenRouter, Ollama, LM Studio and
 others speak too. No service is chosen beforehand. The user sees which data goes where before the
@@ -954,8 +976,8 @@ notes on everything that could not be carried over. Nothing is dropped silently.
 ## 8. Safety and privacy
 
 * The page can reach only hosts on a fixed list, kept in one file (`hosts.json`) and checked
-  by the desktop shell and the development server alike. A model service the user adds is confirmed
-  by the user.
+  by the desktop shell and the development server alike. A model service the user adds, and the address
+  of a company's library, is confirmed by the user.
 * The desktop app writes only to files the user picked, and to the folder of a linked repository, where
   only the project file is its own; other files there change when git takes over a version.
 * The server for outside agents reads and writes the one project file the user named, writes it only

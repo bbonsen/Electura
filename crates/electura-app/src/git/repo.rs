@@ -402,6 +402,32 @@ impl Repo {
         if done.ok { Ok(()) } else { Err(explain(&done, "Copying the repository")) }
     }
 
+    /// Have another repository as it is now in the folder `into`, for reading only: the branch it begins
+    /// with, without its history. What was in the folder goes, unless it is such a copy.
+    pub fn follow(git: &Git, url: &str, into: &Path, sign_in: Option<&SignIn>) -> Result<()> {
+        let what = "Getting the repository";
+        let run = |dir: &Path, args: &[&str]| {
+            let done = git.run(dir, args, sign_in, None)?;
+            if done.ok { Ok(()) } else { Err(explain(&done, what)) }
+        };
+        if into.join(".git").is_dir() {
+            run(into, &["fetch", "--quiet", "--depth=1", "--no-tags", "--", url, "HEAD"])?;
+            return run(into, &["-c", "core.symlinks=false", "reset", "--quiet", "--hard", "FETCH_HEAD"]);
+        }
+        let parent = into.parent().ok_or_else(|| Failure::new("other", "This is not a folder."))?;
+        // Made beside it first, so that one that broke off is not taken for a whole one.
+        let new = into.with_extension("new");
+        for old in [&new, &into.to_path_buf()] {
+            let gone = std::fs::remove_dir_all(old);
+            if let Some(e) = gone.err().filter(|e| e.kind() != std::io::ErrorKind::NotFound) {
+                return other(format!("Could not clear {}: {e}", old.display()));
+            }
+        }
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        run(parent, &["clone", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "-c", "core.symlinks=false", "--", url, &new.to_string_lossy()])?;
+        std::fs::rename(&new, into).map_err(|e| Failure::new("other", format!("Could not keep the repository: {e}")))
+    }
+
     pub fn with(mut self, sign_in: Option<SignIn>) -> Repo {
         self.sign_in = sign_in;
         self
