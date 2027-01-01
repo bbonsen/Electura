@@ -222,7 +222,14 @@ fn joined(area: &Area) -> Vec<[f64; 2]> {
 fn with_fill(text: &str, pours: &[PouredZone], layers: usize) -> String {
     let mut parts = text.split("(zone").map(String::from).collect::<Vec<_>>().into_iter();
     let mut out = parts.next().unwrap();
-    for (part, zone) in parts.zip(pours) {
+    let mut pours = pours.iter();
+    for part in parts {
+        // Teardrops are zones to KiCad, and come with their fill.
+        let zone = if part.contains("(teardrop") { None } else { pours.next() };
+        let Some(zone) = zone else {
+            out += &format!("(zone{part}");
+            continue;
+        };
         let layer = if zone.layer == 0 { "F.Cu".into() } else if zone.layer + 1 == layers { "B.Cu".into() } else { format!("In{}.Cu", zone.layer) };
         let mut fill = String::new();
         for area in &zone.areas {
@@ -565,7 +572,21 @@ fn the_test_net_list_agrees_with_kicads() {
 // ---------------------------------------------------------------------------------------------
 // IPC-2581
 
-/// The boards above, one with an outline of arcs, cut-outs and a zone, and every configuration of
+/// An arc in place of the first corner of a track, as large as its sides allow.
+fn round_first_corner(t: &mut electura_core::Track) {
+    let [a, b, c, ..] = t.pts[..] else { return };
+    let (one, two) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+    let (l, m) = (one[0].hypot(one[1]), two[0].hypot(two[1]));
+    let angle = (one[0] * two[1] - one[1] * two[0]).atan2(one[0] * two[0] + one[1] * two[1]).to_degrees();
+    if l.min(m) < 0.2 || !(5.0..=140.0).contains(&angle.abs()) {
+        return;
+    }
+    let cut = l.min(m) * 0.45;
+    t.pts.splice(1..2, [[b[0] - one[0] / l * cut, b[1] - one[1] / l * cut], [b[0] + two[0] / m * cut, b[1] + two[1] / m * cut]]);
+    t.arcs = vec![electura_core::ArcSide { at: 1, angle }];
+}
+
+/// The boards above, one with an outline of arcs, cut-outs and a zone, one with round tracks and teardrops, and every configuration of
 /// the example that has several.
 fn boards_for_ipc2581() -> Vec<Board> {
     use electura_core::shape::{Drawn, Edit};
@@ -580,12 +601,19 @@ fn boards_for_ipc2581() -> Vec<Board> {
     board.add_cutout(Drawn::circle([46.0, 36.0], 4.0));
     board.add_cutout(Drawn::slot([30.0, 38.5], [38.0, 38.5], 1.5));
     all.push(Board { name: "arcs, cut-outs and a zone", pours: pour(&project), project });
+    let mut project = routed_example();
+    let board = project.board.as_mut().unwrap();
+    board.tracks.iter_mut().for_each(round_first_corner);
+    assert!(board.tracks.iter().filter(|t| !t.arcs.is_empty()).count() > 5);
+    board.rules.teardrops = Some(Default::default());
+    assert!(electura_core::teardrop::teardrops(&project, &netlist(&project)).len() > 10);
+    all.push(Board { name: "round tracks and teardrops", pours: pour(&project), project });
     let several: Project = serde_json::from_str(include_str!("../../../ui/examples/configurations.electura")).unwrap();
     for (c, name) in several.configurations.iter().zip(["configuration 1", "configuration 2", "configuration 3"]) {
         let project = electura_core::config::resolve(&several, &c.id).unwrap();
         all.push(Board { name, pours: pour(&project), project });
     }
-    assert_eq!(all.len(), 7);
+    assert_eq!(all.len(), 8);
     all
 }
 
