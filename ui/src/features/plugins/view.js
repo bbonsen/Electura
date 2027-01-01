@@ -30,5 +30,46 @@ const MAKE = {
 /** The fields of a view with their values: { id: value }. */
 export const valuesOf = (view) => Object.fromEntries(view.filter((c) => 'value' in c).map((c) => [c.id, c.value]));
 
-/** The elements of a view. `set(id, value)` for what the user enters, `press(id)` for a button. */
-export const elements = (view, set, press) => view.map((c) => MAKE[c.kind](c, set, press));
+/** The shape of a view: as long as it stays the same, pieces can be replaced one by one. */
+const shape = (view) => view.map((c) => `${c.kind}:${c.id || ''}`).join();
+const typing = (el) => { const at = document.activeElement; return el.contains(at) && at.tagName === 'INPUT' && at.type !== 'checkbox'; };
+
+/**
+ * A place for a view. `set(id, value)` is called for what the user enters, `press(id)` for a button.
+ * show(view) leaves what has not changed where it is: the plugin answers while the user is already in the
+ * next field or has the mouse down on a button.
+ */
+export function createView(set, press) {
+  const el = h('div', { class: 'plugin-view' });
+  let had = null, pieces = [];
+  const make = (c) => MAKE[c.kind](c, set, press);
+  function show(view) {
+    if (had === null || shape(view) !== shape(had)) {
+      const id = el.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+      pieces = view.map(make);
+      el.replaceChildren(...pieces);
+      if (id) el.querySelectorAll(`[data-id="${id}"]`)[0]?.focus();
+      had = view;
+      return;
+    }
+    const now = [...had];
+    view.forEach((c, i) => {
+      if (JSON.stringify(c) === JSON.stringify(had[i])) return;
+      if (typing(pieces[i])) return; // what is being typed stays; it is shown anew when the field is left
+      now[i] = c;
+      if (c.kind === 'button') {
+        pieces[i].textContent = c.label;
+        pieces[i].className = c.primary ? 'primary' : 'outline';
+        return;
+      }
+      const focused = pieces[i].contains(document.activeElement), next = make(c);
+      pieces[i].replaceWith(next);
+      pieces[i] = next;
+      if (focused) next.querySelectorAll('[data-id]')[0]?.focus();
+    });
+    had = now;
+  }
+  let latest = null;
+  el.addEventListener('focusout', () => setTimeout(() => { if (latest && el.isConnected) show(latest); }));
+  return { el, show(view) { latest = view; show(view); } };
+}

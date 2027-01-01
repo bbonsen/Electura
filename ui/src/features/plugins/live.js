@@ -8,7 +8,7 @@ import { showProposal } from '../../proposal/index.js';
 import { isDesktop, openTextFile, saveTextFile } from '../../platform.js';
 import { createRunner, Stopped } from './runner.js';
 import { installed, codeOf } from './store.js';
-import { elements, valuesOf } from './view.js';
+import { createView, valuesOf } from './view.js';
 import { forget, show as showFindings, scheduleChecks } from './checks.js';
 
 /** id -> { record, runner, on, trouble, panels }. */
@@ -176,7 +176,7 @@ async function carryOut(p, { fetch, save, open }) {
 
 function panel(p, { id, title, mode }, element) {
   let view = null, values = {}, problem = null, seen = null, timer = 0, project = null;
-  let body = null;
+  let body = null, shown = null;
 
   /** Ask for the view again, when the panel can be seen. */
   async function look() {
@@ -189,21 +189,21 @@ function panel(p, { id, title, mode }, element) {
       problem = null;
       if (r?.view) view = r.view;
     } catch (err) { problem = sentence(err); }
-    // A field that is being filled in stays as it is.
-    if (!body.contains(document.activeElement)) paint();
+    paint();
   }
-  const set = (key, value) => { values = { ...values, [key]: value }; void look().then(paint); };
+  const set = (key, value) => { values = { ...values, [key]: value }; void look(); };
   const press = (button) => perform(p, { event: 'press', id, button, values: { ...valuesOf(view), ...values } }, view.find((c) => c.id === button)?.label || title, { put: (v) => { view = v; values = {}; paint(); } });
 
   function paint() {
     if (!body) return;
-    const at = body.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-    body.replaceChildren(
-      ...(p.trouble ? [trouble(p)] : problem ? [h('p', { class: 'plugin-text error' }, `${problem}.`)] : []),
-      h('div', { class: 'plugin-view' }, view ? elements(view, set, press) : p.trouble || problem ? [] : [h('p', { class: 'plugin-text muted' }, 'Starting the plugin…')]),
-      h('div', { class: 'plugin-from' }, `From the plugin “${p.record.plugin.name}”`),
-    );
-    if (at) body.querySelectorAll(`[data-id="${at}"]`)[0]?.focus?.();
+    const notes = h('div', {}, p.trouble ? trouble(p) : problem ? h('p', { class: 'plugin-text error' }, `${problem}.`) : view ? null : h('p', { class: 'plugin-text muted' }, 'Starting the plugin…'));
+    // The controls stay where they are; see createView.
+    if (view && shown && body.contains(shown.el)) body.children[0].replaceWith(notes);
+    else {
+      shown = view ? createView(set, press) : null;
+      body.replaceChildren(...[notes, shown?.el, h('div', { class: 'plugin-from' }, `From the plugin “${p.record.plugin.name}”`)].filter(Boolean));
+    }
+    shown?.show(view);
   }
 
   const entry = {

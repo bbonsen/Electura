@@ -167,6 +167,29 @@ test('what a plugin shows is text, whatever is in it', { skip }, async () => {
   await uninstall('text');
 });
 
+test('a panel that is drawn anew leaves the field that is being typed in, and the button under the mouse', { skip }, async () => {
+  const { createView } = await import('../src/features/plugins/view.js');
+  const pressed = [];
+  const v = createView(() => {}, (id) => pressed.push(id));
+  page.body.append(v.el);
+  const view = (a, b, label) => [{ kind: 'line', id: 'a', label: 'A', value: a }, { kind: 'number', id: 'b', label: 'B', value: b }, { kind: 'button', id: 'go', label }];
+  v.show(view('x', 1, 'For 1'));
+  const [a, b] = v.el.querySelectorAll('input'), [button] = v.el.querySelectorAll('button');
+  document.activeElement = b;
+  b.value = '12';
+  v.show(view('y', 2, 'For 2'));
+  const now = v.el.querySelectorAll('input');
+  assert.ok(now[1] === b && b.value === '12', 'the field in hand');
+  assert.ok(now[0] !== a && now[0].value === 'y', 'the other one is new');
+  assert.ok(v.el.querySelectorAll('button')[0] === button && button.textContent === 'For 2');
+  button.click();
+  assert.deepEqual(pressed, ['go']);
+  document.activeElement = page.body;
+  v.el.dispatch('focusout');
+  await until(() => v.el.querySelectorAll('input')[1].value === '2', 'the field to follow once it is left');
+  v.el.remove();
+});
+
 test('a key that is taken stays with who had it, and a free one comes back', { skip }, async () => {
   const taken = 'Ctrl+Shift+S';
   assert.ok(shell.entries('menu', 'schematic').some((m) => m.key === taken));

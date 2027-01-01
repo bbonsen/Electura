@@ -29,3 +29,4 @@ dialog.plugins-dialog[open] { display: flex; flex-direction: column; }
 .plugin-trouble { display: flex; align-items: center; gap: 8px; flex: 1; font-size: 13px; }
 .plugin-trouble span { flex: 1; overflow-wrap: anywhere; }
 .plugin-note { padding: 6px 8px; }
+.plugin-panel > :empty { display: none; }
