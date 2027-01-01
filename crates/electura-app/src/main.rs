@@ -3,7 +3,8 @@
 //! The window shows the same web UI as the browser build (`ui/`), with the core running as
 //! WebAssembly inside it. This shell adds only what a web page cannot do: native dialogs,
 //! reading and writing project files, KiCad's libraries on this computer, fetching component data from hosts that do not allow
-//! cross-origin requests, and the requests of the assistant and to part suppliers with the user's keys. Each of these has a module of its own; its commands are listed below.
+//! cross-origin requests, the requests of the assistant and to part suppliers with the user's keys, and the
+//! plugins that are installed with what each may do. Each of these has a module of its own; its commands are listed below.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -15,6 +16,7 @@ mod keys;
 mod libraries;
 mod menus;
 mod net;
+mod plugins;
 mod suppliers;
 
 fn main() {
@@ -29,6 +31,7 @@ fn main() {
         .manage(git::Working::default())
         .manage(suppliers::Suppliers::default())
         .manage(libraries::Libraries::default())
+        .manage(plugins::Plugins::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -69,6 +72,16 @@ fn main() {
             libraries::libraries_model,
             libraries::libraries_download,
             libraries::libraries_stop,
+            plugins::plugins_list,
+            plugins::plugin_code,
+            plugins::plugin_install_file,
+            plugins::plugin_install_example,
+            plugins::plugin_install_address,
+            plugins::plugin_enable,
+            plugins::plugin_remove,
+            plugins::plugin_fetch,
+            plugins::plugin_save,
+            plugins::plugin_open,
             git::repo_find,
             git::repo_link,
             git::repo_unlink,
