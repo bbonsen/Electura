@@ -7,6 +7,7 @@ use crate::library::{DRAWINGS, EAGLE};
 use crate::rules::{self, Copper, RULES};
 use crate::shape::{elements, number, r6, widened, Drawn, Rot};
 use crate::xml::Element;
+use electura_core::shape;
 use electura_core::board::pad_nets;
 use electura_core::connectivity::ratsnest;
 use electura_core::netlist::natural_cmp;
@@ -139,8 +140,12 @@ pub(super) fn write(shared: &mut Shared) -> Option<Element> {
     }
 
     // --- Everything else ----------------------------------------------------------------------
-    for ring in std::iter::once(&board.outline).chain(&board.cutouts).filter(|r| r.len() > 2) {
-        plain.extend((0..ring.len()).map(|i| wire(ring[i], ring[(i + 1) % ring.len()], 0.0, 20)));
+    for ring in std::iter::once(shape::outline_ring(board)).chain(shape::cutout_rings(board)).filter(|r| r.pts.len() > 2) {
+        plain.extend(ring.path().iter().map(|piece| {
+            // Eagle's bends are counter-clockwise.
+            let curve = if let shape::Piece::Arc(a) = piece { Some(number(-a.angle)) } else { None };
+            wire(piece.from(), piece.to(), 0.0, 20).with_opt("curve", curve)
+        }));
     }
     let simple = kept(board.foreign.get(DRAWINGS));
     for (number, name) in DRAWING_LAYERS {

@@ -14,6 +14,7 @@ use electura_core::board::{footprint_box, pad_nets, wildcard_match};
 use electura_core::geom::{point_in_polygon, points_box};
 use electura_core::netlist::netlist;
 use electura_core::pour::THERMAL;
+use electura_core::shape::{self, Piece, Ring};
 use electura_core::{Board, BoardComponent, BoardSide, Fill, Footprint, Graphic, Pad, PadKind, PadShape, Project, Thermal};
 use std::collections::BTreeMap;
 
@@ -120,9 +121,23 @@ struct Writer<'a> {
     notes: &'a mut Notes,
 }
 
+/// Where an arc begins and ends as Altium counts: counter-clockwise, with y up.
+fn angles(a: &shape::Arc) -> [f64; 2] {
+    let at = |p: P| (-(p[1] - a.centre[1])).atan2(p[0] - a.centre[0]).to_degrees().rem_euclid(360.0);
+    if a.angle > 0.0 { [at(a.to), at(a.from)] } else { [at(a.from), at(a.to)] }
+}
+
+/// A number the way Altium writes angles: ` 9.00000000000000E+0001`.
+fn long(v: f64) -> String {
+    let text = format!("{v:.14E}");
+    let (digits, power) = text.split_once('E').unwrap_or((&text, "0"));
+    let power: i32 = power.parse().unwrap_or(0);
+    format!(" {digits}E{}{:04}", if power < 0 { '-' } else { '+' }, power.abs())
+}
+
 pub fn board(p: &Project, b: &Board, find: &dyn Fn(&str) -> Option<Footprint>, names: &mut Names, notes: &mut Notes) -> Vec<u8> {
     // Altium counts from the lower left corner and has no places below nothing.
-    let mut all = b.outline.clone();
+    let mut all = shape::outline(b).into_owned();
     all.extend(b.components.iter().map(|c| [c.x, c.y]));
     all.extend(b.zones.iter().flat_map(|z| z.outline.iter().copied()));
     all.extend(b.tracks.iter().flat_map(|t| t.pts.iter().copied()));
@@ -366,6 +381,11 @@ impl Writer<'_> {
 
     /// An area. `kind` 1 keeps the copper of polygons out.
     fn region(&mut self, pts: &[P], head: Head, kind: i64, cutout: bool) {
+        self.region_in(Ring::new(pts, &Default::default()), head, kind, cutout);
+    }
+
+    fn region_in(&mut self, ring: Ring, head: Head, kind: i64, cutout: bool) {
+        let pts = ring.points();
         if pts.len() < 3 {
             return;
         }
@@ -386,8 +406,16 @@ impl Writer<'_> {
         let unit = |v: f64| (v / crate::record::MM).round();
         let plain = pts.iter().fold(start().u32(pts.len() as u32), |b, p| b.f64(unit(p[0])).f64(unit(-p[1]))).record(11);
         self.record("Regions6", plain);
-        // The same once more, in the form that could have arcs; its first corner comes again at the end.
-        let round = pts.iter().chain(&pts[..1]).fold(start().u32(pts.len() as u32), |b, p| b.u8(0).at(*p).zeros(28)).record(11);
+        // The same once more, in the form that has arcs; its first corner comes again at the end.
+        let path = ring.path();
+        let round = path.iter().chain(&path[..1]).fold(start().u32(path.len() as u32), |b, p| match p {
+            Piece::Line([a, _]) => b.u8(0).at(self.to(*a)).zeros(28),
+            Piece::Arc(a) => {
+                let [from, to] = angles(a);
+                b.u8(1).at(self.to(a.from)).at(self.to(a.centre)).mm(a.radius).f64(from).f64(to)
+            }
+        });
+        let round = round.record(11);
         self.record("ShapeBasedRegions6", round);
     }
 
@@ -502,7 +530,7 @@ impl Writer<'_> {
                 .set("HATCHSTYLE", "Solid")
                 .bool("USEOCTAGONS", false)
                 .set("MINPRIMLENGTH", "3mil");
-            let l = self.outline(l, &z.outline).bool("SHELVED", false).set("ARCRESOLUTION", "0.5mil").bool("REMOVEISLANDSBYAREA", true).set("AREATHRESHOLD", "250000000000.000000");
+            let l = self.outline(l, Ring::new(&z.outline, &Default::default())).bool("SHELVED", false).set("ARCRESOLUTION", "0.5mil").bool("REMOVEISLANDSBYAREA", true).set("AREATHRESHOLD", "250000000000.000000");
             let l = l.bool("REMOVENECKS", true).set("NECKWIDTHTHRESHOLD", "5mil").set("POUROVERSTYLE", 1).set("NAME", codes(&polygon_name(&z.id))).set("POURINDEX", rank).bool("IGNOREVIOLATIONS", false);
             let net = self.net(&z.net);
             self.list("Polygons6", if net == NONE { l } else { l.set("NET", net) });
@@ -510,8 +538,8 @@ impl Writer<'_> {
         if !b.zones.is_empty() {
             self.notes.say("Areas of copper are written as polygons that are not poured yet: in Altium, choose Tools > Polygon Pours > Repour All.");
         }
-        for c in &b.cutouts {
-            self.region(c, Head::on(layer::MULTI), 0, true);
+        for c in shape::cutout_rings(b) {
+            self.region_in(c, Head::on(layer::MULTI), 0, true);
         }
         for k in &b.keepouts {
             if k.components {
@@ -536,11 +564,18 @@ impl Writer<'_> {
         }
     }
 
-    fn outline(&self, l: List, pts: &[P]) -> List {
+    fn outline(&self, l: List, ring: Ring) -> List {
+        let path = ring.path();
         // The first corner comes again at the end.
-        pts.iter().chain(pts.first()).enumerate().fold(l, |l, (i, p)| {
-            let p = self.to(*p);
-            let l = l.set(&format!("KIND{i}"), 0).mm(&format!("VX{i}"), p[0]).mm(&format!("VY{i}"), -p[1]);
+        path.iter().chain(path.first()).enumerate().fold(l, |l, (i, piece)| {
+            let p = self.to(piece.from());
+            let arc = if let Piece::Arc(a) = piece { Some(a) } else { None };
+            let l = l.set(&format!("KIND{i}"), u8::from(arc.is_some())).mm(&format!("VX{i}"), p[0]).mm(&format!("VY{i}"), -p[1]);
+            if let Some(a) = arc {
+                let (c, [from, to]) = (self.to(a.centre), angles(a));
+                let l = l.mm(&format!("CX{i}"), c[0]).mm(&format!("CY{i}"), -c[1]);
+                return l.set(&format!("SA{i}"), long(from)).set(&format!("EA{i}"), long(to)).mm(&format!("R{i}"), a.radius);
+            }
             l.set(&format!("CX{i}"), "0mil").set(&format!("CY{i}"), "0mil").set(&format!("SA{i}"), " 0.00000000000000E+0000").set(&format!("EA{i}"), " 0.00000000000000E+0000").set(&format!("R{i}"), "0mil")
         })
     }
@@ -675,7 +710,7 @@ impl Writer<'_> {
             .set("VISIBLEGRIDSIZE", "100000.000")
             .set("SNAPGRIDSIZE", "50000.000000")
             .set("DISPLAYUNIT", 0);
-        let mut l = self.outline(l, &b.outline);
+        let mut l = self.outline(l, shape::outline_ring(b));
         let copper: Vec<(u8, &str, f64)> = b.stackup.copper.iter().take(self.copper).enumerate().map(|(i, c)| (self.layer(i), c.name.as_str(), c.thickness_um / 1000.0)).collect();
         let sum: f64 = copper.iter().map(|c| c.2).sum();
         let between = ((b.stackup.thickness - sum) / (self.copper - 1) as f64).max(0.05);

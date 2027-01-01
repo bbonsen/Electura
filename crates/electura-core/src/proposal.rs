@@ -265,8 +265,9 @@ impl Key {
                     .or_else(|| of(s.texts.iter().find(|x| x.id == *id)))
             }
             Key::Board => board.map(|_| json!(true)),
-            Key::Outline => of(board.map(|b| &b.outline)),
-            Key::Cutouts => of(board.map(|b| &b.cutouts)),
+            // The corners and arcs belong to the points they count.
+            Key::Outline => of(board.map(|b| (&b.outline, &b.outline_shape)).as_ref()),
+            Key::Cutouts => of(board.map(|b| (&b.cutouts, &b.cutout_shapes)).as_ref()),
             Key::Stackup => of(board.map(|b| &b.stackup)),
             Key::Rules => of(board.map(|b| &b.rules)),
             Key::BoardName => of(board.map(|b| &b.name)),
@@ -317,8 +318,8 @@ impl Key {
                 let t = theirs.board.as_ref().unwrap_or(&gone);
                 let m = mine.board.get_or_insert_with(Board::default);
                 match self {
-                    Key::Outline => m.outline = t.outline.clone(),
-                    Key::Cutouts => m.cutouts = t.cutouts.clone(),
+                    Key::Outline => (m.outline, m.outline_shape) = (t.outline.clone(), t.outline_shape.clone()),
+                    Key::Cutouts => (m.cutouts, m.cutout_shapes) = (t.cutouts.clone(), t.cutout_shapes.clone()),
                     Key::Stackup => m.stackup = t.stackup.clone(),
                     Key::Rules => m.rules = t.rules.clone(),
                     Key::BoardName => m.name = t.name.clone(),

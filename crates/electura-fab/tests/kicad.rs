@@ -348,6 +348,57 @@ fn compare_plots(board: &Board, dir: &str) {
     }
 }
 
+/// An outline with round and cut corners and arcs, and cut-outs that are round, long and square: true
+/// arcs on both sides, in the same place, and an outline KiCad's check has nothing against.
+#[test]
+#[ignore]
+fn the_shape_of_the_board_is_the_same_as_in_kicads_plot() {
+    use electura_core::shape::{Drawn, Edit};
+    let fillet = |corners, radius| Edit::Fillet { corners, radius: Some(radius), to: None, step: None };
+    let bend = |side, angle| Edit::Arc { side, angle: Some(angle), radius: None, to: None, step: None };
+    let mut outline = Drawn { pts: vec![[0.0, 0.0], [60.0, 0.0], [60.0, 20.0], [45.0, 20.0], [45.0, 40.0], [0.0, 40.0]], ..Default::default() };
+    for e in [fillet(None, 3.0), Edit::Chamfer { corners: Some(vec![1]), length: Some(2.0), to: None, step: None }, bend(4, -60.0), bend(1, 180.0), fillet(Some(vec![4]), 50.0)] {
+        outline.edit(&e).unwrap();
+    }
+    let mut square = Drawn { pts: vec![[35.0, 5.0], [45.0, 5.0], [45.0, 12.0], [35.0, 12.0]], ..Default::default() };
+    square.edit(&fillet(None, 0.5)).unwrap();
+    let mut project = Project::new("shape");
+    let board = project.board.insert(electura_core::Board::default());
+    board.set_outline(outline);
+    for ring in [Drawn::circle([10.0, 10.0], 5.0), Drawn::slot([20.0, 10.0], [28.0, 14.0], 1.5), square, Drawn { pts: vec![[10.0, 25.0], [20.0, 25.0], [15.0, 32.0]], ..Default::default() }] {
+        board.add_cutout(ring);
+    }
+    let files = export(&Board { name: "a board of every shape", project, pours: vec![] }, "shape");
+    let path = files.board.to_str().unwrap();
+    let out = files.dir.join("gerber");
+    kicad(&["pcb", "export", "gerbers", "-l", "Edge.Cuts", "-o", &format!("{}/", out.display()), path]);
+    let theirs = std::fs::read_to_string(std::fs::read_dir(&out).unwrap().flatten().map(|f| f.path()).find(|p| !p.to_string_lossy().ends_with("gbrjob")).unwrap()).unwrap();
+    let layer = files.plot.layers.iter().find(|l| l.kind == LayerKind::Outline).unwrap();
+    let ours = gerber::write(layer, &header(&files.plot, 2));
+    let arcs = |t: &str| t.matches("G02*").count() + t.matches("G03*").count();
+    assert!(arcs(&ours) > 5 && arcs(&theirs) > 5, "{} and {} times arcs", arcs(&ours), arcs(&theirs));
+    // Both with a line of the same width.
+    let image = |t: &str| {
+        let mut i = read(t).unwrap();
+        for item in &mut i.items {
+            if let Form::Line { r, .. } = &mut item.form {
+                *r = 0.02;
+            }
+        }
+        i
+    };
+    let (ours, theirs) = (image(&ours), image(&theirs));
+    let d = difference(&ours, &theirs, files.shift);
+    println!("outline: {:.3} mm², KiCad {:.3} mm²; cells apart: {} + {}", d.ours, d.theirs, d.extra, d.missing);
+    assert_eq!((d.extra, d.missing), (0, 0), "differs near {:?}", d.at);
+    let moved_away = difference(&ours, &theirs, [files.shift[0] + 0.03, files.shift[1]]);
+    assert!(moved_away.extra > 100, "an outline out of place shows");
+    let report = files.dir.join("drc.txt");
+    kicad(&["pcb", "drc", "-o", report.to_str().unwrap(), path]);
+    let report = std::fs::read_to_string(report).unwrap();
+    assert!(!report.contains("invalid_outline") && !report.contains("malformed"), "{report}");
+}
+
 /// Zones the way KiCad pours them: full of holes, slits and rounded corners.
 #[test]
 #[ignore]

@@ -52,6 +52,7 @@ areas! {
     plot,
     design,
     board,
+    shape,
     config,
     diff,
     place,

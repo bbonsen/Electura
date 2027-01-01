@@ -1,6 +1,7 @@
 //! Outlines and arcs: from corners and pieces to polygons.
 
 use crate::record::Props;
+use electura_core::shape::{self, Drawn};
 use electura_core::Track;
 use std::collections::{HashMap, VecDeque};
 
@@ -64,6 +65,29 @@ pub fn outline(corners: &[Corner]) -> Vec<P> {
     tidy(out)
 }
 
+/// The outline with its arcs as arcs.
+pub fn drawn(corners: &[Corner]) -> Drawn {
+    let mut path: Vec<shape::Piece> = Vec::new();
+    for (i, k) in corners.iter().enumerate() {
+        let next = corners[(i + 1) % corners.len()].at;
+        let sweep = (k.to - k.from).rem_euclid(360.0);
+        if !k.arc || k.r <= 0.0 {
+            path.push(shape::Piece::Line([k.at, next]));
+        } else if dist(k.at, next) < 1e-6 {
+            path.extend(Drawn::circle(k.c, 2.0 * k.r).ring().path());
+        } else {
+            // The angles always run counter-clockwise, y up; the outline may go the other way round.
+            let end = |a: f64| [k.c[0] + k.r * a.to_radians().cos(), k.c[1] - k.r * a.to_radians().sin()];
+            let (a, b) = (end(k.from), end(k.to));
+            let back = dist(a, k.at) + dist(b, next) > dist(a, next) + dist(b, k.at);
+            path.push(shape::Piece::new(k.at, next, if back { sweep } else { -sweep }));
+        }
+    }
+    let mut ring = Drawn::from_path(&path);
+    ring.pts.iter_mut().for_each(|p| *p = p.map(r6));
+    ring
+}
+
 /// Without points that come twice in a row, and rounded.
 pub fn tidy(pts: Vec<P>) -> Vec<P> {
     let mut pts: Vec<P> = pts.into_iter().map(|p| [r6(p[0]), r6(p[1])]).collect();
@@ -74,8 +98,13 @@ pub fn tidy(pts: Vec<P>) -> Vec<P> {
     pts
 }
 
-/// The outline in the properties of a board or a polygon: `KIND0`, `VX0`, `VY0`, `CX0` and on.
+/// The outline in the properties of a polygon.
 pub fn from_props(p: &Props) -> Vec<P> {
+    outline(&corners(p))
+}
+
+/// The corners in the properties of a board or a polygon: `KIND0`, `VX0`, `VY0`, `CX0` and on.
+pub fn corners(p: &Props) -> Vec<Corner> {
     let mut corners = Vec::new();
     for i in 0..100_000 {
         let at = |x: &str, y: &str| Some([p.mm(&format!("{x}{i}"))?, -p.mm(&format!("{y}{i}"))?]);
@@ -90,7 +119,11 @@ pub fn from_props(p: &Props) -> Vec<P> {
             to: angle("EA"),
         });
     }
-    outline(&corners)
+    // The first one comes again at the end.
+    if corners.len() > 2 && dist(corners[0].at, corners[corners.len() - 1].at) < 1e-6 {
+        corners.pop();
+    }
+    corners
 }
 
 /// A rectangle turned about its middle, counter-clockwise with y up.

@@ -92,11 +92,12 @@ pub fn measure(project: &Project, netlist: &Netlist) -> Measures {
             Some((points_box(&[at(b[0], b[1]), at(b[2], b[1]), at(b[2], b[3]), at(b[0], b[3])]), sides))
         })
         .collect();
+    let outline = electura_core::shape::outline(board);
     let inside = |b: &Box4| {
         let near = |x: f64, y: f64| {
             // Corners exactly on the outline are inside.
             let m = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            point_in_polygon([x + (m[0] - x) * 1e-6, y + (m[1] - y) * 1e-6], &board.outline)
+            point_in_polygon([x + (m[0] - x) * 1e-6, y + (m[1] - y) * 1e-6], &outline)
         };
         near(b[0], b[1]) && near(b[2], b[1]) && near(b[2], b[3]) && near(b[0], b[3])
     };

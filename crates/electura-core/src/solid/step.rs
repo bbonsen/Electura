@@ -6,8 +6,7 @@
 
 use super::layers::{plate, Hole};
 use super::{cross, mm, Frame, Loop, Placed, Placement, Solid};
-use crate::geom::points_box;
-use crate::Board;
+use crate::{shape, Board};
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -245,6 +244,10 @@ fn pieces(l: &Loop, outer: bool) -> (Vec<[f64; 2]>, Vec<Stretch>) {
             (p, vec![Stretch::Straight; n])
         }
         Loop::Circle { at, r } => (vec![[at[0] + r, at[1]]], vec![Stretch::Arc { at: *at, r: *r, ccw: outer }]),
+        Loop::Path(path) => {
+            let path = path.iter().filter(|p| p.length() >= 1e-4);
+            path.map(|p| (p.from(), if let shape::Piece::Arc(a) = p { Stretch::Arc { at: a.centre, r: a.radius, ccw: a.angle > 0.0 } } else { Stretch::Straight })).unzip()
+        }
         Loop::Slot { a, b, r } => {
             let l = (b[0] - a[0]).hypot(b[1] - a[1]);
             let n = [(b[1] - a[1]) / l * r, -(b[0] - a[0]) / l * r];
@@ -263,7 +266,7 @@ fn pieces(l: &Loop, outer: bool) -> (Vec<[f64; 2]>, Vec<Stretch>) {
 /// The board and what stands on it as an assembly, with zero at the lower left corner of the board on
 /// its underside.
 pub fn assembly(name: &str, board: &Board, holes: &[Hole], parts: &[Placed], date: Option<&str>) -> String {
-    let edge = points_box(&board.outline);
+    let edge = shape::bounds(board);
     let zero = if edge[0].is_finite() { [edge[0], -edge[3]] } else { [0.0; 2] };
     let shifted = |p: Placement| Placement { o: [p.o[0] - zero[0], p.o[1] - zero[1], p.o[2]], ..p };
     let plate = plate(board, holes);

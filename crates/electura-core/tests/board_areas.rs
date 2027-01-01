@@ -12,6 +12,11 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Vec<[f64; 2]> {
     vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
 }
 
+/// Square cut-outs with corners that the milling tool can make.
+fn rounded(n: usize) -> Vec<RingShape> {
+    vec![RingShape { corners: (0..4).map(|at| Corner { at, cut: CornerCut::Fillet(0.5) }).collect(), arcs: vec![] }; n]
+}
+
 fn bore(d: f64) -> Pad {
     Pad { kind: PadKind::Npth, drill: Some(d), ..through("", 0.0, 0.0, d, d) }
 }
@@ -20,6 +25,7 @@ fn bore(d: f64) -> Pad {
 fn copper_keeps_away_from_cut_outs() {
     let mut d = clean();
     d.board().cutouts.push(rect(23.0, 20.3, 4.0, 3.0));
+    d.board().cutout_shapes = rounded(1);
     let r = d.drc();
     let e = one(&r, "edge-clearance");
     assert_eq!(e.message, "Track on MID is 0.18 mm from a cut-out; the rule is 0.30 mm.");
@@ -34,6 +40,7 @@ fn copper_keeps_away_from_cut_outs() {
 fn cut_outs_lie_inside_the_outline_and_apart() {
     let mut d = clean();
     d.board().cutouts = vec![rect(40.0, 40.0, 5.0, 5.0), rect(47.0, 40.0, 5.0, 5.0)];
+    d.board().cutout_shapes = rounded(2);
     assert!(d.drc().issues.is_empty());
     d.board().cutouts[1] = rect(44.0, 40.0, 5.0, 5.0);
     assert_eq!(one(&d.drc(), "cutout").message, "Two cut-outs overlap. Draw them as one, or move them apart.");
@@ -273,4 +280,38 @@ fn numbers_follow_the_place_on_the_board() {
     // Once more: nothing to do.
     assert!(renumber(&after, &after, Ok).unwrap().changes.is_empty());
     assert!(renumber(&Project::new("x"), &Project::new("x"), Ok).is_err());
+}
+
+#[test]
+fn inner_corners_sharper_than_the_milling_tool_are_found() {
+    let mut d = clean();
+    d.board().cutouts = vec![rect(40.0, 40.0, 5.0, 5.0)];
+    let r = d.drc();
+    let w = one(&r, "cutout-corner");
+    assert_eq!((w.severity, w.message.as_str()), (Severity::Warning, "4 corners of a cut-out are sharper than the milling tool of 1.00 mm leaves them. Give them a radius of at least 0.50 mm."));
+    // With the tool of the board house; one corner is still too sharp.
+    d.board().cutout_shapes = rounded(1);
+    d.board().rules.cutter = Some(0.8);
+    assert!(d.drc().issues.is_empty());
+    d.board().cutout_shapes[0].corners[2].cut = CornerCut::Fillet(0.3);
+    let r = d.drc();
+    let w = one(&r, "cutout-corner");
+    assert!(w.message.ends_with("Give it a radius of at least 0.40 mm.") && (w.x.unwrap() - 45.0).abs() < 0.1 && (w.y.unwrap() - 45.0).abs() < 0.1, "{w:#?}");
+    // A slot that the tool does not fit in.
+    *d.board() = Board { cutouts: vec![], cutout_shapes: vec![], ..d.board().clone() };
+    d.board().add_cutout(shape::Drawn::slot([40.0, 40.0], [50.0, 40.0], 0.6));
+    assert!(one(&d.drc(), "cutout-corner").message.starts_with("A cut-out is 0.60 mm wide, narrower than the milling tool"));
+}
+
+#[test]
+fn copper_keeps_away_from_the_curve_and_not_from_the_corner() {
+    let mut d = clean();
+    // A round hole whose box reaches over the track on MID at y = 20, and whose edge does not.
+    d.board().add_cutout(shape::Drawn::circle([25.0, 23.0], 5.1));
+    assert!(d.drc().issues.is_empty(), "{:#?}", d.drc().issues);
+    *d.board() = Board { cutouts: vec![], cutout_shapes: vec![], ..d.board().clone() };
+    d.board().add_cutout(shape::Drawn::circle([25.0, 23.0], 5.3));
+    let r = d.drc();
+    let e = one(&r, "edge-clearance");
+    assert!(e.message.starts_with("Track on MID is 0.1") || e.message.starts_with("Track on MID is 0.2"), "{}", e.message);
 }

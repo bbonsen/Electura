@@ -254,11 +254,12 @@ pub fn explain(r: &mut Router, index: usize) {
     let left = r.left[index].clone();
     let Some(net) = r.g.nets.iter().position(|n| n.name == left.net) else { return };
     let board = r.project.board.as_ref().expect("checked");
-    let outside: Vec<&String> = [(&left.from, &left.from_item), (&left.to, &left.to_item)].into_iter().filter(|(p, _)| board.outline.len() >= 3 && !point_in_polygon(**p, &board.outline)).map(|(_, i)| i).collect();
+    let outline = electura_core::shape::outline(board);
+    let outside: Vec<&String> = [(&left.from, &left.from_item), (&left.to, &left.to_item)].into_iter().filter(|(p, _)| outline.len() >= 3 && !point_in_polygon(**p, &outline)).map(|(_, i)| i).collect();
     if let Some(item) = outside.first() {
         let part = item.split(" pad ").next().and_then(|i| i.rsplit(' ').next()).unwrap_or(item);
         r.left[index].why = format!("{part} does not lie on the board. Place it first.");
-        r.left[index].blockers = vec![Blocker { item: format!("c:{part}"), text: part.to_string(), at: if board.outline.len() >= 3 && !point_in_polygon(left.from, &board.outline) { left.from } else { left.to } }];
+        r.left[index].blockers = vec![Blocker { item: format!("c:{part}"), text: part.to_string(), at: if outline.len() >= 3 && !point_in_polygon(left.from, &outline) { left.from } else { left.to } }];
         return;
     }
     let space = &r.g.space;

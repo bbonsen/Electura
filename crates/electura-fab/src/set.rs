@@ -2,7 +2,6 @@
 
 use electura_core::board::{bottom_layer, placed_pads};
 use electura_core::bom;
-use electura_core::geom::points_box;
 use electura_core::netlist::netlist;
 use electura_core::{pour, BoardSide, Project};
 use serde_json::json;
@@ -89,7 +88,7 @@ pub fn write(project: &Project, preset: &Preset, service: &Service, name: &str, 
         files.push((fill(pattern), ipc::write(&placed_pads(project, &list), &board.vias, &header).into_bytes()));
     }
     if let Some(pattern) = &names.job {
-        let b = points_box(&board.outline);
+        let b = electura_core::shape::bounds(board);
         let size = |i: usize| if b[0].is_finite() { b[i + 2] - b[i] } else { 0.0 };
         let mut head = json!({ "GenerationSoftware": { "Vendor": "Electura", "Application": "Electura", "Version": env!("CARGO_PKG_VERSION") } });
         if let Some(d) = date {
@@ -186,6 +185,11 @@ pub fn apply_rules(project: &mut Project, service: &Service) -> Result<Vec<Strin
     if let Some(h) = l.holes.filter(|h| r.hole_clearance.is_none_or(|v| v < *h)) {
         changes.push(format!("Distance between holes: {} → {h} mm", r.hole_clearance.map_or("not set".into(), |v| v.to_string())));
         r.hole_clearance = Some(h);
+    }
+    let tool = r.cutter.unwrap_or(electura_core::shape::CUTTER);
+    if let Some(t) = l.unplated_slot.filter(|t| (t - tool).abs() > 1e-9) {
+        changes.push(format!("Milling tool for cut-outs: {tool} → {t} mm"));
+        r.cutter = Some(t);
     }
     Ok(changes)
 }

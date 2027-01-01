@@ -23,9 +23,10 @@ use crate::schematic::Read;
 use crate::shape::{along, convert, corners, curve_of, join, moved, norm_deg, r6, rectangle, widened, Frame, Rot};
 use crate::xml::{self, Element};
 use electura_core::board::{free_reference, pad_nets};
-use electura_core::geom::{point_in_polygon, points_box};
+use electura_core::geom::{point_in_polygon, points_box, signed_area2};
 use electura_core::netlist::netlist;
-use electura_core::trace::{area, chain_tracks, close_loops, Path, Segment};
+use electura_core::shape::{close_loops, points_of, Drawn as Ring, Piece};
+use electura_core::trace::{chain_tracks, Segment};
 use electura_core::{clip, Board, BoardComponent, BoardSide, Drawing, Footprint, Keepout, Pad, PadKind, PadShape, Project, Thermal, Via, Zone};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -72,31 +73,40 @@ pub(crate) fn read(drawing: &Element, board: &Element, project: &mut Project, pa
     let libraries = Libraries::read(board.items("libraries", "library"));
     let plain: Vec<&Element> = board.all("plain").flat_map(|p| &p.children).collect();
     let edges = edges(board, &plain, &libraries, notes);
-    let b = points_box(&edges.concat());
+    let b = points_box(&edges.iter().flat_map(|l| points_of(l)).collect::<Vec<_>>());
     let shift = |v: f64| if v.is_finite() && v < -1e-9 { r6(-v) } else { 0.0 };
     let frame = Frame { schematic: false, shift: [shift(b[0]), shift(b[1])] };
     let moved_by = |p: &[f64; 2]| [r6(p[0] + frame.shift[0]), r6(p[1] + frame.shift[1])];
-    let mut loops: Vec<Vec<[f64; 2]>> = edges.iter().map(|l| l.iter().map(moved_by).collect()).collect();
-    // The same shape starts at the same corner, whatever the order of its lines in the file.
-    for l in &mut loops {
-        let first = (0..l.len()).min_by(|a, b| l[*a][0].total_cmp(&l[*b][0]).then(l[*a][1].total_cmp(&l[*b][1])));
-        l.rotate_left(first.unwrap_or(0));
-    }
-    if let Some(largest) = (0..loops.len()).max_by(|a, b| area(&loops[*a]).abs().total_cmp(&area(&loops[*b]).abs())) {
-        out.outline = loops.swap_remove(largest);
-        let (inside, outside): (Vec<_>, Vec<_>) = loops.into_iter().partition(|l| l.iter().all(|p| point_in_polygon(*p, &out.outline)));
+    let mut loops: Vec<Ring> = edges
+        .iter()
+        .map(|l| {
+            let mut ring = Ring::from_path(l);
+            ring.pts = ring.pts.iter().map(moved_by).collect();
+            // The same shape starts at the same corner, whatever the order of its lines in the file.
+            let first = (0..ring.pts.len()).min_by(|a, b| ring.pts[*a][0].total_cmp(&ring.pts[*b][0]).then(ring.pts[*a][1].total_cmp(&ring.pts[*b][1])));
+            ring.counted_from(first.unwrap_or(0))
+        })
+        .collect();
+    let area = |r: &Ring| signed_area2(&r.ring().points()).abs();
+    if let Some(largest) = (0..loops.len()).max_by(|a, b| area(&loops[*a]).total_cmp(&area(&loops[*b]))) {
+        out.set_outline(loops.swap_remove(largest));
+        let around = electura_core::shape::outline(&out).into_owned();
+        let (inside, outside): (Vec<_>, Vec<_>) = loops.into_iter().partition(|l| l.ring().points().iter().all(|p| point_in_polygon(*p, &around)));
         if !outside.is_empty() {
             notes.say(format!("Closed shapes on Eagle's layer for the outline that are outside the largest one, which is the board: {}. They are left out.", outside.len()));
         }
-        out.cutouts = inside;
+        inside.into_iter().for_each(|l| out.add_cutout(l));
     } else {
         notes.say("The board has no closed outline on layer 20 (Dimension).");
     }
     // Lines milled on the board itself.
     for e in plain.iter().filter(|e| e.get("layer") == "46" && e.name == "wire" && e.n("width") > 0.0) {
-        let pts = along(frame.at(e, "x1", "y1"), frame.at(e, "x2", "y2"), curve_of(e));
-        let slots = pts.windows(2).map(|w| clip::grown(&[w[0], w[1]], e.n("width") / 2.0).into_iter().map(|p| clip::to_mm(p).map(r6)).collect::<Vec<_>>());
-        out.cutouts.extend(slots.filter(|s| s.len() > 2));
+        let (a, b) = (frame.at(e, "x1", "y1"), frame.at(e, "x2", "y2"));
+        match Ring::milled(&Piece::new(a, b, -curve_of(e)), e.n("width")) {
+            Some(slot) => out.add_cutout(slot),
+            // A bend as narrow as the tool, in pieces.
+            None => along(a, b, curve_of(e)).windows(2).for_each(|w| out.add_cutout(Ring::slot(w[0], w[1], e.n("width")))),
+        }
     }
 
     let mut reader = Reader { frame, copper, out, notes, kept: Vec::new(), simpler: Vec::new(), signals: HashMap::new() };
@@ -126,8 +136,8 @@ pub(crate) fn read(drawing: &Element, board: &Element, project: &mut Project, pa
 }
 
 /// The closed shapes on the layer of the outline, not moved yet.
-fn edges(board: &Element, plain: &[&Element], libraries: &Libraries, notes: &mut Notes) -> Vec<Vec<[f64; 2]>> {
-    let mut paths: Vec<Path> = plain.iter().filter(|e| e.get("layer") == "20" || e.get("layer") == "46" && e.name == "wire" && e.n("width") == 0.0).filter_map(|e| path(e, |p| Frame::FOOTPRINT.point(p[0], p[1]))).collect();
+fn edges(board: &Element, plain: &[&Element], libraries: &Libraries, notes: &mut Notes) -> Vec<Vec<Piece>> {
+    let mut paths: Vec<Vec<Piece>> = plain.iter().filter(|e| e.get("layer") == "20" || e.get("layer") == "46" && e.name == "wire" && e.n("width") == 0.0).filter_map(|e| path(e, |p| Frame::FOOTPRINT.point(p[0], p[1]))).collect();
     if paths.len() > MAX_EDGES {
         notes.say(format!("The outline has more than {MAX_EDGES} pieces: only the first of them were looked at."));
         paths.truncate(MAX_EDGES);
@@ -157,24 +167,21 @@ fn edges(board: &Element, plain: &[&Element], libraries: &Libraries, notes: &mut
     loops
 }
 
-/// A drawn thing as a line; `place` brings points of the file to the board.
-fn path(e: &Element, place: impl Fn([f64; 2]) -> [f64; 2]) -> Option<Path> {
+/// A drawn thing as lines and arcs; `place` brings points of the file to the board.
+fn path(e: &Element, place: impl Fn([f64; 2]) -> [f64; 2]) -> Option<Vec<Piece>> {
     // Points with y up again: bends are worked out with y down.
-    let up = |pts: Vec<[f64; 2]>| pts.into_iter().map(|p| place([p[0], -p[1]])).collect::<Vec<_>>();
+    let up = |path: Vec<Piece>| path.iter().map(|p| p.mapped(|p| place([p[0], -p[1]]))).collect::<Vec<_>>();
     let frame = Frame::FOOTPRINT;
     match e.name.as_str() {
-        "wire" => Some(Path { pts: up(along(frame.at(e, "x1", "y1"), frame.at(e, "x2", "y2"), curve_of(e))), closed: false }).filter(|p| p.pts.first() != p.pts.last()),
-        "circle" if e.n("radius") > 0.0 => {
-            let (c, r) = (frame.at(e, "x", "y"), e.n("radius"));
-            let (a, b) = ([r6(c[0] - r), c[1]], [r6(c[0] + r), c[1]]);
-            let mut pts = along(a, b, 180.0);
-            pts.pop();
-            pts.extend(along(b, a, 180.0));
-            pts.pop();
-            Some(Path { pts: up(pts), closed: true })
+        // Eagle's bends are counter-clockwise.
+        "wire" => Some(up(vec![Piece::new(frame.at(e, "x1", "y1"), frame.at(e, "x2", "y2"), -curve_of(e))])).filter(|p| p[0].from() != p[0].to()),
+        "circle" if e.n("radius") > 0.0 => Some(up(Ring::circle(frame.at(e, "x", "y"), 2.0 * e.n("radius")).ring().path())),
+        "rectangle" => Some(up(Piece::lines(&rectangle(e, &frame), true))),
+        "polygon" => {
+            let vertices: Vec<([f64; 2], f64)> = e.all("vertex").map(|v| (frame.at(v, "x", "y"), curve_of(v))).collect();
+            let sides = vertices.iter().zip(vertices.iter().cycle().skip(1)).filter(|(a, b)| a.0 != b.0).map(|(a, b)| Piece::new(a.0, b.0, -a.1));
+            Some(up(sides.collect())).filter(|p| p.len() > 1)
         }
-        "rectangle" => Some(Path { pts: up(rectangle(e, &frame)), closed: true }),
-        "polygon" => Some(Path { pts: up(corners(e, &frame)), closed: true }).filter(|p| p.pts.len() > 2),
         _ => None,
     }
 }

@@ -6,7 +6,7 @@ use common::board_fixture::{asym3, board_difference, odd, routed_project, PLACEM
 use electura_core::board::{pad_nets, placed_pads, sync};
 use electura_core::netlist::netlist;
 use electura_core::sexpr;
-use electura_core::{Block, Board, BoardComponent, BoardSide, Drawing, Fill, Footprint, Graphic, Keepout, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Thermal, Zone};
+use electura_core::{shape, Block, Board, BoardComponent, BoardSide, Corner, CornerCut, Drawing, Fill, Footprint, Graphic, Keepout, Pad, PadKind, PadShape, Part, Pin, Project, Sheet, Symbol, Thermal, Zone};
 use electura_kicad::{export_board, export_schematic, import_board};
 
 const TOL: f64 = 1e-4;
@@ -235,13 +235,13 @@ fn imports_a_board_in_the_kicad_10_form() {
     assert_eq!(zones, [("z1", sig.as_str(), 1), ("z2", sig.as_str(), 2)]);
 
     // The outline is the rounded rectangle, not the hole in it.
-    let xs = board.outline.iter().map(|p| p[0]);
-    let ys = board.outline.iter().map(|p| p[1]);
-    assert_eq!((xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max)), (0.0, 20.0));
-    assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (0.0, 10.0));
-    assert!(board.outline.len() > 10 && !board.outline.contains(&[0.0, 0.0]));
-    assert_eq!(board.cutouts.len(), 1);
-    assert!(board.cutouts[0].iter().all(|p| ((p[0] - 10.0).hypot(p[1] - 5.0) - 1.0).abs() < 1e-5));
+    assert_eq!(board.outline.len(), 4);
+    let corner = board.outline.iter().position(|p| *p == [0.0, 0.0]).expect("the corner that the arc rounds");
+    assert_eq!(board.outline_shape.corners, [Corner { at: corner, cut: CornerCut::Fillet(2.0) }]);
+    assert_eq!(shape::bounds(board), [0.0, 0.0, 20.0, 10.0]);
+    assert!(!shape::outline(board).contains(&[0.0, 0.0]));
+    // And the hole is a true circle.
+    assert_eq!(shape::cutout_rings(board).map(|r| r.circle()).collect::<Vec<_>>(), [Some(([10.0, 5.0], 2.0))]);
     let k = &board.keepouts[0];
     assert_eq!((k.layers.as_slice(), k.tracks, k.vias, k.copper, k.components), (&[0][..], true, false, false, false));
 
@@ -249,7 +249,6 @@ fn imports_a_board_in_the_kicad_10_form() {
         "1 footprints had no reference of their own or shared one; they were renamed: TP2_2.",
         "1 components on the board are not in the schematic, so their pads have no net: TP2_2.",
         "1 curved track segments were approximated by short straight segments.",
-        "Curves on the Edge.Cuts layer were approximated by short straight segments.",
         "1 lines on the Edge.Cuts layer do not form a closed shape and are not part of the board here.",
         "Kept for the way back to KiCad, but not shown, checked or manufactured here: 1 dimensions, 1 drawings on copper.",
         "Not imported: 1 teardrops.",
@@ -286,9 +285,10 @@ fn imports_the_kicad_5_form() {
     assert_eq!((placed[0].x, placed[0].y, placed[0].first_layer), (4.0, 4.5, 1));
     assert_eq!((board.tracks[0].net.as_str(), board.tracks[0].layer, board.vias[0].net.as_str()), ("GND", 1, "GND"));
     // The quarter circle around (10, 10) from (0, 10) runs through the upper left to (10, 0).
-    assert!(board.outline.len() > 10, "{:?}", board.outline);
-    assert!(board.outline.iter().all(|p| (0.0..=10.0).contains(&p[0]) && (0.0..=10.0).contains(&p[1])));
-    assert!(board.outline.iter().all(|p| (p[0] - 10.0).hypot(p[1] - 10.0) <= 10.0 + 1e-6));
+    let outline = shape::outline(board);
+    assert!(outline.len() > 10, "{outline:?}");
+    assert!(outline.iter().all(|p| (-1e-6..=10.0 + 1e-6).contains(&p[0]) && (-1e-6..=10.0 + 1e-6).contains(&p[1])));
+    assert!(outline.iter().all(|p| (p[0] - 10.0).hypot(p[1] - 10.0) <= 10.0 + 1e-6));
     assert!(notes.iter().any(|n| n.contains("keep the KiCad net name: GND")), "{notes:?}");
 }
 
@@ -512,9 +512,11 @@ fn what_has_no_counterpart_goes_back_to_kicad() {
     b.tracks[0].pts[3][0] += 0.1;
     changed.footprints.values_mut().next().unwrap().pads[0].w = 2.0;
     let text = export_board(&changed).unwrap();
-    for gone in ["(at 10 10 90)", "one\\ntwo", "(rect_delta", "(gr_arc", "(arc"] {
+    for gone in ["(at 10 10 90)", "one\\ntwo", "(rect_delta", "(start 0 5)", "(arc"] {
         assert!(!text.contains(gone), "still {gone}");
     }
+    // The round corner is where its corner is now, still round.
+    assert_eq!(text.matches("(gr_arc").count(), 1);
     assert!(text.contains("(at 11 9.07)") && text.contains("(type dash)") && text.contains(r#"(gr_text "one""#));
 }
 
@@ -523,4 +525,66 @@ fn collect_ids(item: &sexpr::Sexpr, out: &mut Vec<String>) {
         out.extend(item.arg_text(0).map(str::to_string));
     }
     item.items().iter().for_each(|i| collect_ids(i, out));
+}
+
+/// Round and cut corners, a bent side, a round hole and a slot go to KiCad as lines, arcs and circles and
+/// come back as they were.
+#[test]
+fn the_shape_of_the_board_round_trips() {
+    use electura_core::shape::{Drawn, Edit};
+    let mut outline = Drawn { pts: vec![[10.0, 10.0], [60.0, 10.0], [60.0, 30.0], [45.0, 30.0], [45.0, 50.0], [10.0, 50.0]], ..Default::default() };
+    for e in [
+        Edit::Fillet { corners: None, radius: Some(3.0), to: None, step: None },
+        Edit::Chamfer { corners: Some(vec![1]), length: Some(2.0), to: None, step: None },
+        Edit::Sharp { corners: Some(vec![4, 5]) },
+        Edit::Arc { side: 4, angle: Some(-50.0), radius: None, to: None, step: None },
+    ] {
+        outline.edit(&e).unwrap();
+    }
+    let mut project = Project::new("Shape");
+    let board = project.board.insert(Board::default());
+    board.set_outline(outline);
+    board.add_cutout(Drawn::circle([20.0, 20.0], 4.0));
+    board.add_cutout(Drawn::slot([30.0, 20.0], [38.0, 24.0], 1.5));
+    board.add_cutout(Drawn { pts: vec![[15.0, 35.0], [20.0, 35.0], [20.0, 40.0], [15.0, 40.0]], ..Default::default() });
+    let text = export_board(&project).unwrap();
+    assert_eq!(["(gr_arc", "(gr_circle", "(gr_poly"].map(|t| text.matches(t).count()), [4 + 2, 1, 1]);
+
+    let mut back = Project::new("Back");
+    let notes = import_board(&text, &mut back).unwrap();
+    assert!(!notes.iter().any(|n| n.contains("Edge.Cuts")), "{notes:?}");
+    let (was, is) = (project.board.as_ref().unwrap(), back.board.as_ref().unwrap());
+    let area = |b: &Board| electura_core::geom::signed_area2(&shape::outline(b)).abs() / 2.0;
+    assert!((area(was) - area(is)).abs() < 1e-3);
+    // A cut corner is two corners to KiCad; the rest is what it was.
+    assert_eq!(is.outline.len(), was.outline.len() + 1);
+    let fillets = is.outline_shape.corners.iter().filter(|c| c.cut == CornerCut::Fillet(3.0)).count();
+    assert_eq!((fillets, is.outline_shape.arcs.len()), (3, 1));
+    assert!((is.outline_shape.arcs[0].angle.abs() - 50.0).abs() < 1e-4);
+    assert_eq!(is.cutouts.len(), 3);
+    let circles: Vec<_> = shape::cutout_rings(is).filter_map(|r| r.circle()).collect();
+    assert_eq!(circles, [([20.0, 20.0], 4.0)]);
+    assert!(is.cutout_shapes.iter().any(|s| s.arcs.len() == 2 && s.arcs.iter().all(|a| (a.angle.abs() - 180.0).abs() < 1e-3)), "the slot: {:?}", is.cutout_shapes);
+
+    // Unchanged it goes back as KiCad has it, changed with the change.
+    let again = export_board(&back).unwrap();
+    assert_eq!(again.matches("(gr_arc").count(), 6);
+    let mut changed = back.clone();
+    changed.board.as_mut().unwrap().outline_shape.corners[0].cut = CornerCut::Fillet(1.25);
+    let mut third = Project::new("Third");
+    import_board(&export_board(&changed).unwrap(), &mut third).unwrap();
+    assert!(third.board.unwrap().outline_shape.corners.iter().any(|c| c.cut == CornerCut::Fillet(1.25)));
+}
+
+/// KiCad 10 has rectangles with round corners.
+#[test]
+fn a_rounded_rectangle_keeps_its_radius() {
+    let text = r#"(kicad_pcb (version 20250926) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+      (gr_rect (start 0 0) (end 30 20) (radius 2.5) (layer "Edge.Cuts"))
+      (gr_poly (pts (xy 5 5) (xy 9 5) (arc (start 10 6) (mid 9.707107 6.707107) (end 9 7)) (xy 5 7)) (layer "Edge.Cuts")))"#;
+    let mut project = Project::new("R");
+    import_board(text, &mut project).unwrap();
+    let b = project.board.unwrap();
+    assert_eq!(b.outline_shape.corners.iter().map(|c| c.cut).collect::<Vec<_>>(), [CornerCut::Fillet(2.5); 4]);
+    assert_eq!((b.cutouts.len(), b.cutout_shapes[0].arcs.len() + b.cutout_shapes[0].corners.len()), (1, 1));
 }

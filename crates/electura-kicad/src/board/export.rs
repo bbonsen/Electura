@@ -27,6 +27,7 @@ use electura_core::netlist::{netlist, Component};
 use crate::variants::{variant_nodes, variants, Variant};
 use electura_core::pour;
 use electura_core::sexpr::{self, Sexpr};
+use electura_core::shape::{self, Piece};
 use electura_core::{Board, BoardComponent, BoardSide, Drawing, Fill, Footprint, FootprintGraphic, Graphic, Pad, PadKind, PadShape, Project};
 
 /// The project's board as a KiCad `.kicad_pcb` file (format version 20240108, KiCad 8).
@@ -75,19 +76,39 @@ pub fn export_board(project: &Project) -> Result<String, String> {
         items.push(ctx.footprint_node(comp, values.get(comp.reference.as_str()).copied()));
     }
 
-    let edge = |ring: &[[f64; 2]], id: &str| {
-        node("gr_poly", vec![points(ring), stroke(0.05), node("fill", vec![atom("none")]), node("layer", vec![string("Edge.Cuts")]), ctx.uuid(id)])
+    let edge = |ring: shape::Ring, id: &str| -> Vec<Sexpr> {
+        let on_edge = |tag: &str, what: Vec<Sexpr>, tail: Vec<Sexpr>, id: &str| node(tag, [what, vec![stroke(0.05)], tail, vec![node("layer", vec![string("Edge.Cuts")]), ctx.uuid(id)]].concat());
+        let point = |tag: &str, p: [f64; 2]| nums(tag, &[r6(p[0]), r6(p[1])]);
+        let empty = || vec![node("fill", vec![atom("none")])];
+        if ring.shape.is_plain() {
+            return vec![on_edge("gr_poly", vec![points(ring.pts)], empty(), id)];
+        }
+        if let Some((c, d)) = ring.circle() {
+            return vec![on_edge("gr_circle", vec![point("center", c), point("end", [c[0] + d / 2.0, c[1]])], empty(), id)];
+        }
+        let ids = (0..).map(|n| format!("{id}|{n}"));
+        ring.path()
+            .iter()
+            .zip(ids)
+            .map(|(piece, id)| match piece {
+                Piece::Line([a, b]) => on_edge("gr_line", vec![point("start", *a), point("end", *b)], Vec::new(), &id),
+                Piece::Arc(a) => on_edge("gr_arc", vec![point("start", a.from), point("mid", a.middle()), point("end", a.to)], Vec::new(), &id),
+            })
+            .collect()
     };
     let kept_edges = kept::read(&board.foreign, kept::EDGES);
     let from_kept = Edges::read(&kept_edges);
-    if !kept_edges.is_empty() && from_kept.outline == board.outline && from_kept.cutouts == board.cutouts {
+    // Unchanged since it came from KiCad.
+    let same = |kept: &shape::Drawn, now: shape::Ring| kept.pts == now.pts && kept.shape == *now.shape || now.shape.is_plain() && kept.ring().in_short_lines(now.pts);
+    let now: Vec<shape::Ring> = shape::cutout_rings(board).collect();
+    if !kept_edges.is_empty() && same(&from_kept.outline, shape::outline_ring(board)) && from_kept.cutouts.len() == now.len() && from_kept.cutouts.iter().zip(&now).all(|(a, b)| same(a, *b)) {
         items.extend(kept_edges.iter().enumerate().map(|(n, i)| ctx.with_id(i, &format!("edge|{n}"))));
     } else {
         if board.outline.len() >= 3 {
-            items.push(edge(&board.outline, "outline"));
+            items.extend(edge(shape::outline_ring(board), "outline"));
         }
-        for (i, cut) in board.cutouts.iter().enumerate().filter(|(_, c)| c.len() >= 3) {
-            items.push(edge(cut, &format!("cutout|{i}")));
+        for (i, cut) in now.iter().enumerate().filter(|(_, c)| c.pts.len() >= 3) {
+            items.extend(edge(*cut, &format!("cutout|{i}")));
         }
     }
     items.extend(ctx.drawing_nodes());
@@ -246,7 +267,7 @@ fn label(id: &str, index: usize) -> String {
 /// The smallest ISO sheet the board fits on, with the board where its coordinates put it.
 fn paper(board: &Board) -> &'static str {
     let (mut w, mut h) = (0.0f64, 0.0f64);
-    for p in &board.outline {
+    for p in shape::outline(board).iter() {
         w = w.max(p[0]);
         h = h.max(p[1]);
     }

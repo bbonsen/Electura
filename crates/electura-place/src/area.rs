@@ -3,7 +3,7 @@
 
 use electura_core::board::{bottom_layer, Shape};
 use electura_core::geom::{margin_inside, overlaps_polygon, points_box};
-use electura_core::Board;
+use electura_core::{shape, Board};
 
 pub const TOP: u8 = 1;
 pub const BOTTOM: u8 = 2;
@@ -44,7 +44,7 @@ const CELLS: usize = 160;
 
 impl Region {
     pub fn new(board: &Board) -> Region {
-        let outline = board.outline.clone();
+        let outline = shape::outline(board).into_owned();
         let bounds = points_box(&outline);
         let on_corner = |p: &[f64; 2]| (p[0] == bounds[0] || p[0] == bounds[2]) && (p[1] == bounds[1] || p[1] == bounds[3]);
         let rect = outline.len() == 4 && outline.iter().all(on_corner) && {
@@ -53,8 +53,8 @@ impl Region {
         };
         let bottom = bottom_layer(board);
         let mut holes: Vec<Hole> = Vec::new();
-        for c in board.cutouts.iter().filter(|c| c.len() >= 3) {
-            holes.push(Hole { outline: c.clone(), bounds: points_box(c), sides: TOP | BOTTOM, edge: true });
+        for c in shape::cutouts(board).into_iter().filter(|c| c.len() >= 3) {
+            holes.push(Hole { bounds: points_box(&c), outline: c.into_owned(), sides: TOP | BOTTOM, edge: true });
         }
         for k in board.keepouts.iter().filter(|k| k.components && k.outline.len() >= 3) {
             let on = |layer: usize, side: u8| if k.layers.is_empty() || k.layers.contains(&layer) { side } else { 0 };

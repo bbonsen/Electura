@@ -666,7 +666,7 @@ pub fn sync(project: &mut Project, resolve: &dyn Fn(&str) -> Option<Footprint>) 
 
     // New components wait in rows below the board, in reference order.
     let mut ob = EMPTY_BOX;
-    board.outline.iter().for_each(|p| grow(&mut ob, p[0], p[1]));
+    crate::shape::outline(&board).iter().for_each(|p| grow(&mut ob, p[0], p[1]));
     for comp in &board.components {
         if let Some(b) = project.footprints.get(&comp.footprint).and_then(|fp| component_box(comp, fp)) {
             // Only what already waits below the board pushes the new rows down.

@@ -141,3 +141,35 @@ fn updating_the_board_keeps_the_variant_of_a_footprint() {
     assert_eq!((report.added.len(), report.removed.len(), report.changed.len()), (0, 0, 0), "{report:?}");
     assert_eq!(back.project.board.unwrap().components, before);
 }
+
+/// Round and cut corners, a bent side, a round hole and a slot are the same on the way back.
+#[test]
+fn the_shape_of_the_board_comes_back() {
+    use electura_core::shape::{self, Drawn, Edit};
+    let mut p = routed_project("Shape", &[asym3()], 2);
+    let b = p.board.as_mut().unwrap();
+    let mut outline = Drawn { pts: vec![[0.0, 0.0], [80.0, 0.0], [80.0, 50.0], [0.0, 50.0]], ..Default::default() };
+    for e in [
+        Edit::Fillet { corners: None, radius: Some(4.0), to: None, step: None },
+        Edit::Chamfer { corners: Some(vec![2]), length: Some(3.0), to: None, step: None },
+        Edit::Arc { side: 3, angle: Some(40.0), radius: None, to: None, step: None },
+    ] {
+        outline.edit(&e).unwrap();
+    }
+    (b.cutouts, b.cutout_shapes) = (vec![], vec![]);
+    b.set_outline(outline);
+    b.add_cutout(Drawn::circle([20.0, 20.0], 6.0));
+    b.add_cutout(Drawn::slot([30.0, 20.0], [40.0, 25.0], 2.0));
+    let (_, back) = there_and_back(&p);
+    let (was, is) = (p.board.as_ref().unwrap(), back.project.board.as_ref().unwrap());
+    let apart = |a: &[[f64; 2]], b: &[[f64; 2]]| a.iter().map(|p| (0..b.len()).map(|i| electura_core::geom::point_segment_distance(*p, b[i], b[(i + 1) % b.len()])).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
+    let corner = |b: &electura_core::Board| { let x = shape::bounds(b); [x[0], x[1]] };
+    let (o, n) = (corner(was), corner(is));
+    let moved = |r: &[[f64; 2]]| r.iter().map(|p| [p[0] - o[0] + n[0], p[1] - o[1] + n[1]]).collect::<Vec<_>>();
+    let far = apart(&moved(&shape::outline(was)), &shape::outline(is)).max(apart(&shape::outline(is), &moved(&shape::outline(was))));
+    assert!(far < 0.005, "{far} mm apart");
+    // The round corners at the bent side come back as arcs of their own.
+    assert_eq!((is.outline_shape.corners.len(), is.outline_shape.arcs.len(), is.cutouts.len()), (1, 3, 2), "{:?} {:#?}", is.outline_shape, back.warnings);
+    assert!(shape::cutout_rings(is).any(|r| r.circle().is_some_and(|c| (c.1 - 6.0).abs() < 1e-3)));
+    assert!(shape::cutout_rings(is).any(|r| r.slot().is_some_and(|c| (c.2 - 2.0).abs() < 1e-3)), "{:?}", is.cutout_shapes);
+}

@@ -6,7 +6,7 @@ use electura_core::board::{placed_pads, rules_for, Shape};
 use electura_core::geom::{box_gap, clearance, convex_pieces, point_in_polygon, points_box, Grid};
 use electura_core::netlist::Netlist;
 use electura_core::pour::hole_clearance;
-use electura_core::{Board, Id, PadKind, PadShape, Project};
+use electura_core::{shape, Board, Id, PadKind, PadShape, Project};
 use std::collections::BTreeMap;
 
 /// Nobody may pass, or only one net may: that net's number plus one. 0 is free for all.
@@ -216,9 +216,9 @@ impl Ground {
             }
         };
         if board.outline.len() >= 3 {
-            ring(&board.outline, What::Edge, &mut fixed);
+            ring(&shape::outline(board), What::Edge, &mut fixed);
         }
-        board.cutouts.iter().filter(|c| c.len() >= 3).for_each(|c| ring(c, What::Cutout, &mut fixed));
+        shape::cutouts(board).iter().filter(|c| c.len() >= 3).for_each(|c| ring(c, What::Cutout, &mut fixed));
         for k in board.keepouts.iter().filter(|k| k.outline.len() >= 3 && (k.tracks || k.vias)) {
             for pts in convex_pieces(&k.outline) {
                 let on: Vec<usize> = if k.layers.is_empty() { (0..layers).collect() } else { k.layers.iter().copied().filter(|&l| l < layers).collect() };
@@ -230,7 +230,7 @@ impl Ground {
         }
 
         let area = if board.outline.len() >= 3 {
-            points_box(&board.outline)
+            shape::bounds(board)
         } else {
             let b = fixed.iter().map(|f| f.shape.bbox()).fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
             if !b[0].is_finite() {
@@ -297,10 +297,10 @@ impl Ground {
         let mut outside = Vec::new();
         if board.outline.len() >= 3 {
             let mut inside = vec![false; space.per_layer];
-            fill(space, std::slice::from_ref(&board.outline), |n| inside[n] = true);
+            fill(space, &[shape::outline(board).into_owned()], |n| inside[n] = true);
             outside.extend((0..space.per_layer).filter(|&n| !inside[n]));
         }
-        board.cutouts.iter().filter(|c| c.len() >= 3).for_each(|c| fill(space, std::slice::from_ref(c), |n| outside.push(n)));
+        shape::cutouts(board).into_iter().filter(|c| c.len() >= 3).for_each(|c| fill(space, &[c.into_owned()], |n| outside.push(n)));
 
         // A step between two free points may come a little closer to a corner than both of them.
         let step = space.pitch * std::f64::consts::SQRT_2;

@@ -134,6 +134,7 @@ pub(crate) fn points(l: &Loop, outline: bool) -> Vec<Point> {
     };
     let mut pts: Vec<Point> = match l {
         Loop::Points(p) => return p.iter().map(|p| to_nm(*p)).collect(),
+        Loop::Path(p) => return crate::shape::points_of(p).iter().map(|p| to_nm(*p)).collect(),
         Loop::Circle { at, r } => arc(*at, *r, 0.0, std::f64::consts::TAU).collect(),
         Loop::Slot { a, b, r } => {
             let along = (b[1] - a[1]).atan2(b[0] - a[0]);

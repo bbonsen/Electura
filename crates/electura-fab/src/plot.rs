@@ -9,6 +9,7 @@ use electura_core::board::{bottom_layer, component_box, component_pads, pad_nets
 use electura_core::geom::{box_gap, overlaps_polygon, point_in_polygon, points_box, signed_area2};
 use electura_core::netlist::Netlist;
 use electura_core::pour::{Area, PouredZone};
+use electura_core::shape::{self, Piece};
 use electura_core::{Board, BoardComponent, BoardSide, Fill, Graphic, PadKind, PadShape, Project};
 
 use crate::font;
@@ -69,6 +70,8 @@ pub enum Stamp {
 pub enum Draw {
     Flash { at: [f64; 2], stamp: Stamp },
     Line { pts: Vec<[f64; 2]>, width: f64 },
+    /// Lines and arcs, each from where the one before it ends.
+    Path { path: Vec<Piece>, width: f64 },
     Area(Area),
 }
 
@@ -239,14 +242,14 @@ impl Names<'_> {
             [cx, cy],
         ];
         let taken = &mut self.taken[comp.side as usize];
-        let outline = &self.board.outline;
+        let (outline, cutouts) = (shape::outline(self.board), shape::cutouts(self.board));
         let free = |c: &[f64; 2]| {
             let b = [c[0] - w / 2.0, c[1] - h / 2.0, c[0] + w / 2.0, c[1] + h / 2.0];
             let corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
             let on_board = outline.len() < 3
-                || (corners.iter().all(|p| point_in_polygon(*p, outline)) && !outline.iter().any(|p| p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]));
+                || (corners.iter().all(|p| point_in_polygon(*p, &outline)) && !outline.iter().any(|p| p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]));
             let shape = Shape { pts: corners.to_vec(), r: 0.0 };
-            on_board && !self.board.cutouts.iter().any(|c| overlaps_polygon(&shape, c)) && taken.iter().all(|t| box_gap(t, &b) >= 0.1)
+            on_board && !cutouts.iter().any(|c| overlaps_polygon(&shape, c)) && taken.iter().all(|t| box_gap(t, &b) >= 0.1)
         };
         let spot = spots.into_iter().find(free)?;
         taken.push([spot[0] - w / 2.0, spot[1] - h / 2.0, spot[0] + w / 2.0, spot[1] + h / 2.0]);
@@ -305,7 +308,7 @@ pub fn plot(project: &Project, netlist: &Netlist, pours: &[PouredZone], preset: 
     let board = project.board.as_ref().ok_or("The project has no board yet.")?;
     let bottom = bottom_layer(board);
     let nets = pad_nets(netlist);
-    let edge = points_box(&board.outline);
+    let edge = shape::bounds(board);
     let origin = if edge[0].is_finite() { [edge[0], edge[3]] } else { [0.0, 0.0] };
     let mut sheets = Sheets { map: BTreeMap::new(), silk_width: preset.silk_width };
     let mut holes = Vec::new();
@@ -470,10 +473,13 @@ pub fn plot(project: &Project, netlist: &Netlist, pours: &[PouredZone], preset: 
         }
     }
 
-    for ring in std::iter::once(&board.outline).chain(&board.cutouts).filter(|r| r.len() >= 3 && signed_area2(r).abs() > 0.0) {
-        let mut pts = ring.clone();
-        pts.push(pts[0]);
-        sheets.add(LayerKind::Outline, Object { draw: Draw::Line { pts, width: OUTLINE_WIDTH }, used: Use::Profile, net: None, pin: None });
+    for ring in std::iter::once(shape::outline_ring(board)).chain(shape::cutout_rings(board)).filter(|r| r.pts.len() >= 3 && signed_area2(&r.points()).abs() > 0.0) {
+        let draw = if ring.shape.is_plain() {
+            Draw::Line { pts: ring.pts.iter().chain(&ring.pts[..1]).copied().collect(), width: OUTLINE_WIDTH }
+        } else {
+            Draw::Path { path: ring.path(), width: OUTLINE_WIDTH }
+        };
+        sheets.add(LayerKind::Outline, Object { draw, used: Use::Profile, net: None, pin: None });
     }
 
     let layers = sheets.map.into_iter().map(|(kind, objects)| Layer { kind, objects }).collect();
