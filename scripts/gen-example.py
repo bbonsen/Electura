@@ -63,8 +63,8 @@ ind = {"id": "ind", "name": "Indicator", "parts": [
   "labels": [label(-60, 0, 'IN', 180, 'port', 'in')], "blocks": [], "flags": [], "texts": []}
 by_ref = {p['ref']: p['id'] for p in main['parts']}
 # 5 V on the connector, and a look at the output while the power comes on.
-simulation = {"sources": [{"id": "sim1", "name": "V1", "at": f"/|{by_ref['J1']}|1", "to": f"/|{by_ref['J1']}|2", "offset": [-30, -20], "wave": {"kind": "steady", "value": 5}}],
-              "probes": [{"id": "sim2", "at": f"/|{by_ref['U1']}|3", "offset": [20, -20]}, {"id": "sim3", "at": f"/|{by_ref['C1']}|1", "offset": [-20, -10]}],
+simulation = {"sources": [{"id": "sim1", "name": "V1", "at": f"/|{by_ref['J1']}|1", "to": f"/|{by_ref['J1']}|2", "offset": [10, 0], "wave": {"kind": "steady", "value": 5}}],
+              "probes": [{"id": "sim2", "at": f"/|{by_ref['U1']}|3", "offset": [20, 0]}, {"id": "sim3", "at": f"/|{by_ref['C1']}|1", "offset": [0, -10]}],
               "run": {"kind": "time", "time": {"length": 5, "fromOff": True}}}
 proj = {"format": "electura-project", "version": 1, "name": "Blinky", "root": "main", "sheets": [main, ind],
         "symbols": used, "footprints": {}, "simulation": simulation}
