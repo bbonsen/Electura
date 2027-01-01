@@ -44,7 +44,9 @@ areas! {
     fab,
     cost,
     solid,
+    plugin,
     call,
+    serve,
 }
 
 /// The help text.

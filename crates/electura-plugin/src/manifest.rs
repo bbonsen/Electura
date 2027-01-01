@@ -101,7 +101,7 @@ fn plain(text: &str, most: usize, what: &str) -> Result<(), String> {
 }
 
 fn is_id(text: &str) -> bool {
-    (2..=40).contains(&text.len()) && text.starts_with(|c: char| c.is_ascii_lowercase()) && !text.ends_with('-') && text.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    (1..=40).contains(&text.len()) && text.starts_with(|c: char| c.is_ascii_lowercase()) && !text.ends_with('-') && text.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
 /// `1.2.3` as numbers, to compare.
