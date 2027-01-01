@@ -1,7 +1,7 @@
 // What each part is in the simulation, and changing that: another kind, its values, or the model of its
 // maker from a file.
 
-import { state, mutate } from '../../store.js';
+import { state, mutate, currentTab } from '../../store.js';
 import { h, toast, fail } from '../../ui.js';
 import { call } from '../../core.js';
 import { openTextFile } from '../../platform.js';
@@ -72,8 +72,10 @@ function pinsView(p) {
 
 /** Ask for a file and offer what is in it. `view.offer` is shown by partsView(). */
 async function load(p, view, redraw) {
+  const tab = currentTab();
   const file = await openTextFile('SPICE model', ENDINGS);
-  if (!file) return;
+  // The model is for the project it was asked for.
+  if (!file || tab !== currentTab()) return;
   const { models } = call('spice.readModel', { text: file.text });
   const wanted = p.value.toLowerCase();
   const best = models.find((m) => m.name.toLowerCase() === wanted) || models.find((m) => wanted && (m.name.toLowerCase().includes(wanted) || wanted.includes(m.name.toLowerCase())))
