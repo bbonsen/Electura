@@ -77,6 +77,7 @@ The code after it (`A1`, `D2`, …) is the work package in the roadmap that buil
 | Routing that pushes other tracks aside; differential pairs; length matching | ✓ | `A2` |
 | Copper zones poured around other nets, with thermal reliefs and priorities | ✓ | `A1` |
 | Cut-outs, slots, keep-out areas, mounting holes and logos without a schematic part | ✓ | `A1` |
+| Fillets and chamfers on the corners of the outline and of cut-outs, arcs in both, and round cut-outs | ○ | `A5` |
 | Text and drawings on the silkscreen (text is upright; it cannot be turned yet) | ◐ | `A1` |
 | 3D view of the board with its components, as simple bodies the size of each package | ✓ | `A3` |
 | Components that are in each other's way in height, also through the board | ✓ | `A3` |

@@ -50,7 +50,7 @@ Each stage ends with something a user can do from start to finish.
 | **2 Let Electura do the work** | have the board placed and routed, keep what they lock, keep several configurations of one design, and ask the assistant | `A2` `A4` `C1` `C2` `D1` `D2` |
 | **3 Know that it works** | see voltage drop and heat, make an FMEDA for a safety application, look at the board in 3D, make parts from datasheets | `A3` `S1` `S2` `S3` `C3` `D3` |
 | **4 Work together** | use GitHub from the app, open Eagle and Altium designs, compare suppliers | `E1` `G1` `G2` `B3` |
-| **5 The next release** | find help inside the app, and simulate the circuit before making a board | `H1` `S4` |
+| **5 The next release** | find help inside the app, simulate the circuit before making a board, and give the board round or bevelled corners | `H1` `S4` `A5` |
 | **6 Release 1.0** | rely on what was tried by hand on a real board, and install a signed app that updates itself | `T1` `R1` |
 
 Stages set the priority, not the order of work: packages of later stages can start as soon as what
@@ -78,6 +78,7 @@ they need is there.
                   ├── B3 part sources
                   ├── E1 GitHub
                   ├── H1 help
+                  ├── A5 board shape
                   ├── S4 circuit simulation
                   └── G1 Eagle · G2 Altium                     all ──► T1 hands-on ──► R1 release
 ```
@@ -87,7 +88,7 @@ they need is there.
 | **0** | `P0`, `L1` | the footprint model is committed on `main` |
 | **1** | `A1` `B1` `B2` `B3` `C1` `C2` `D1` `E1` `F1` `G1` `G2` `S1` `S3` | `P0` is merged |
 | **2** | `A2` `A3` `A4` (after `A1`) · `D2` (after `D1`) · `D3` (after `L1`, `D1`) · `S2` (after `S1`) · `C3` (after `C1`, `C2`) | what is named is merged |
-| **next release** | `H1` `S4` | now |
+| **next release** | `H1` `S4` `A5` | now |
 | **3** | `T1`, then `R1` | stage 1 at least is merged; `R1` when `T1` is done |
 
 **How many at once.** Thirteen packages can run in wave 1; every result has to be reviewed and merged,
@@ -418,6 +419,20 @@ Opens the shared files, so that the other packages do not meet in them. Changes 
 * **Needs from the user** the text of the standards that count (ISO 26262-5 and -10, IEC 61508-2 and -6),
   or someone who has them, to confirm formulas and limits; if possible one finished FMEDA to compare
   with.
+
+### A5 · Board shape: fillets, chamfers, arcs — size M
+
+* **Owns** the outline and cut-out tools in `ui/src/board/`, a new `shape.rs` in `electura-core`; fields for
+  corners and arcs of `Board.outline` and `Board.cutouts` in a small commit of its own first. Files without
+  them stay as they are.
+* **Builds** a fillet (radius) or chamfer (length) on one corner, on a selection or on all, which stays
+  editable after the shape changes; arcs as sides; round cut-outs next to the mounting holes there are; the
+  same in the panel by typing numbers and in the view by dragging.
+* **Rules** a radius that does not fit between two corners is limited and the panel says so; an inner corner
+  of a cut-out sharper than the milling tool of the board house gives a finding with the smallest radius.
+* **Done when** the check, zones, routing, 3D view and STEP follow the curve within 0.01 mm; Gerber and KiCad
+  get true arcs, and KiCad's own plot of the board agrees; the outline of a KiCad or Eagle board with arcs
+  comes in and goes out as arcs; every change is one undo.
 
 ### S4 · Circuit simulation — size L
 
