@@ -14,7 +14,7 @@ fn full() -> Value {
             "id": "s1", "name": "Main", "wires": [], "labels": [], "blocks": [], "flags": [], "texts": [],
             "parts": [{
                 "id": "p1", "symbol": "x:U", "x": 0.0, "y": 0.0, "rot": 0, "mirror": false, "unit": 1, "ref": "U1", "value": "",
-                "props": { "power": "0.5", "rth": "40", "current": "0.12" }
+                "props": { "power": "0.5", "rth": "40", "current": "0.12", "model": "BC547", "modelPins": "1=3, 2=2, 3=1", "modelValues": "gain=300" }
             }]
         }],
         "symbols": {}, "footprints": {},
@@ -29,6 +29,24 @@ fn full() -> Value {
                 "modes": [{ "name": "No output", "share": 100.0, "effects": { "g1": { "kind": "violates", "mechanism": "m1", "reportedBy": "m1", "note": "Why", "suggested": true } } }],
                 "checked": { "value": "x", "mpn": "ABC", "footprint": "a:b" }
             } }
+        },
+        "simulation": {
+            "sources": [
+                { "id": "sim1", "name": "V1", "at": "/|p1|1", "to": "/|p1|2", "offset": [-20.0, 0.0], "wave": { "kind": "steady", "value": 5.0 }, "resistance": 0.5, "off": true },
+                { "id": "sim2", "name": "I1", "at": "/|p1|1", "current": true, "wave": { "kind": "sine", "offset": 1.0, "amplitude": 2.0, "frequency": 50.0, "phase": 90.0, "delay": 0.1 } },
+                { "id": "sim3", "name": "V2", "at": "/|p1|1", "wave": { "kind": "square", "low": 0.0, "high": 5.0, "frequency": 1000.0, "duty": 25.0, "delay": 0.1, "edge": 1e-6 } },
+                { "id": "sim4", "name": "V3", "at": "/|p1|1", "wave": { "kind": "step", "from": 0.0, "to": 5.0, "at": 0.001, "edge": 1e-6 } },
+                { "id": "sim5", "name": "V4", "at": "/|p1|1", "wave": { "kind": "points", "points": [[0.0, 0.0], [1.0, 5.0]] } }
+            ],
+            "probes": [{ "id": "sim6", "name": "Supply", "at": "/|p1|1", "to": "/|p1|2", "offset": [10.0, 0.0], "current": true }],
+            "models": { "BC547": { "file": "bc547.lib", "text": ".model BC547 NPN(BF=300)" } },
+            "run": {
+                "kind": "frequency",
+                "time": { "length": 0.01, "step": 1e-5, "fromOff": true },
+                "sweep": { "what": "sim1", "from": 1.0, "to": 10.0, "points": 50, "log": true },
+                "frequency": { "from": 10.0, "to": 1e5, "perDecade": 20, "input": "sim1" },
+                "temperature": 60.0, "ground": "AGND"
+            }
         },
         "layouts": [{ "id": "l1", "board": {
             "name": "Small", "outline": [],
@@ -80,7 +98,7 @@ fn every_agreed_field_is_kept_when_a_file_is_opened_and_saved() {
 
 #[test]
 fn fields_that_are_not_used_stay_out_of_the_file() {
-    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted"];
+    let agreed = ["cutouts", "outlineShape", "cutoutShapes", "cutter", "keepouts", "drawings", "free", "priority", "thermal", "locked", "auto", "pairs", "lengths", "holeClearance", "silkClearance", "meta", "layouts", "configurations", "omitted", "simulation"];
     // A file from before the fields existed.
     let mut old = full();
     fn strip(v: &mut Value, keys: &[&str]) {

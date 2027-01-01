@@ -74,6 +74,9 @@ pub struct Project {
     /// The FMEDA of the project, for functional safety.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safety: Option<crate::safety::Safety>,
+    /// Sources, probes, models and settings for the simulation of the circuit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simulation: Option<crate::simulation::Simulation>,
 }
 
 fn default_format() -> String {
@@ -100,6 +103,7 @@ impl Project {
             fitting: BTreeMap::new(),
             meta: BTreeMap::new(),
             safety: None,
+            simulation: None,
         }
     }
 
@@ -205,7 +209,8 @@ pub struct Part {
     pub value: String,
     /// Free-form properties. Well-known keys: `footprint`, `lcsc`, `mpn`, `manufacturer`,
     /// `datasheet`; for the analysis `power` (dissipation in watts), `rth` (thermal resistance in
-    /// K/W) and `current` (what the part draws from its supply net, in amperes).
+    /// K/W) and `current` (what the part draws from its supply net, in amperes); for the simulation
+    /// `model` (see [`crate::simulation`]), `modelPins` and `modelValues`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub props: BTreeMap<String, String>,
     /// Do not populate: kept in the schematic and netlist, left out of the BOM.

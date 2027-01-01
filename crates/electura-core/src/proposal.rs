@@ -21,6 +21,7 @@
 //! | `sheet:<id>` | the name of a sheet, or the whole sheet where it is new or removed |
 //! | `sym:<id>` `fp:<id>` | an embedded symbol or footprint |
 //! | `name` `root` `refs` `meta` | project name, top sheet, references per instance, project facts |
+//! | `simulation` | sources, probes, models and settings of the simulation, as a whole |
 //!
 //! Embedded symbols and footprints that a change needs come along without being named.
 
@@ -125,6 +126,7 @@ enum Key {
     Root,
     Refs,
     Meta,
+    Simulation,
     Symbol(Id),
     Footprint(Id),
     Sheet(Id),
@@ -154,6 +156,7 @@ impl std::fmt::Display for Key {
             Key::Root => f.write_str("root"),
             Key::Refs => f.write_str("refs"),
             Key::Meta => f.write_str("meta"),
+            Key::Simulation => f.write_str("simulation"),
             Key::Board => f.write_str("board"),
             Key::Outline => f.write_str("outline"),
             Key::Cutouts => f.write_str("cutouts"),
@@ -203,6 +206,7 @@ impl Key {
                 "root" => Key::Root,
                 "refs" => Key::Refs,
                 "meta" => Key::Meta,
+                "simulation" => Key::Simulation,
                 "board" => Key::Board,
                 "outline" => Key::Outline,
                 "cutouts" => Key::Cutouts,
@@ -252,6 +256,7 @@ impl Key {
             Key::Root => of(Some(&p.root)),
             Key::Refs => of(Some(&p.instance_refs)),
             Key::Meta => of(Some(&p.meta)),
+            Key::Simulation => of(p.simulation.as_ref()),
             Key::Symbol(id) => of(p.symbols.get(id)),
             Key::Footprint(id) => of(p.footprints.get(id)),
             Key::Sheet(id) => p.sheet(id).map(|s| json!(s.name)),
@@ -290,6 +295,7 @@ impl Key {
             Key::Root => mine.root = theirs.root.clone(),
             Key::Refs => mine.instance_refs = theirs.instance_refs.clone(),
             Key::Meta => mine.meta = theirs.meta.clone(),
+            Key::Simulation => mine.simulation = theirs.simulation.clone(),
             Key::Symbol(id) => take_entry(&mut mine.symbols, &theirs.symbols, id),
             Key::Footprint(id) => take_entry(&mut mine.footprints, &theirs.footprints, id),
             Key::Sheet(id) => match (mine.sheet_mut(id), theirs.sheet(id)) {
@@ -345,6 +351,7 @@ impl Key {
             Key::Root => "the top sheet".into(),
             Key::Refs => "reference numbers of repeated sheets".into(),
             Key::Meta => "project settings".into(),
+            Key::Simulation => "the simulation".into(),
             Key::Symbol(id) => format!("symbol {}", p.symbols.get(id).map_or(id, |s| &s.name)),
             Key::Footprint(id) => format!("footprint {}", p.footprints.get(id).map_or(id, |f| &f.name)),
             Key::Sheet(id) => format!("sheet {}", p.sheet(id).map_or(id, |s| &s.name)),
@@ -380,7 +387,7 @@ impl Key {
 
 /// The keys of everything in a project.
 fn keys_of(p: &Project) -> Vec<Key> {
-    let mut out = vec![Key::Name, Key::Root, Key::Meta];
+    let mut out = vec![Key::Name, Key::Root, Key::Meta, Key::Simulation];
     out.extend(p.symbols.keys().map(|id| Key::Symbol(id.clone())));
     out.extend(p.footprints.keys().map(|id| Key::Footprint(id.clone())));
     for s in &p.sheets {

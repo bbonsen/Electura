@@ -290,6 +290,20 @@ fn facet_words(kind: Kind, name: &str, old: Option<&Value>, new: Option<&Value>,
             let g = if to.project.safety.iter().flat_map(|s| &s.goals).any(|x| x.id == goal) { to.goal(goal) } else { from.goal(goal) };
             format!("\"{mode}\" for {g}: {} → {}", effect(from, old), effect(to, new))
         }
+        (Kind::Simulation, "sources") => {
+            let name = |x: Option<&Value>| v(x)["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("without a name").to_string();
+            match (old, new) {
+                (None, _) => format!("source {} added", name(new)),
+                (_, None) => format!("source {} removed", name(old)),
+                _ => format!("source {} changed", name(new)),
+            }
+        }
+        (Kind::Simulation, "probes") => format!("a probe {}", match (old, new) { (None, _) => "added", (_, None) => "removed", _ => "changed" }),
+        (Kind::Simulation, "models") => format!("model {rest} {}", match (old, new) { (None, _) => "loaded", (_, None) => "removed", _ => "replaced" }),
+        (Kind::Simulation, "run") => match rest {
+            "temperature" | "ground" => from_to(rest, "", old, new),
+            _ => "other settings for the run".into(),
+        },
         (Kind::Project, "meta") => from_to(match rest { "fab" => "board house", other => other }, "", old, new),
         (Kind::Project, "root") => "another top sheet".into(),
         _ => from_to(&spaced(head), head, old, new),
@@ -322,6 +336,7 @@ pub fn section(key: &Key, a: &Copy, b: &Copy) -> (&'static str, String, String) 
         k if k == Kind::Board || k.on_board() => ("board", key.scope.clone(), layout(&key.scope)),
         Kind::Configuration => ("configurations", String::new(), "Configurations".into()),
         Kind::Safety | Kind::Goal | Kind::Mechanism | Kind::Failure => ("safety", String::new(), "Functional safety".into()),
+        Kind::Simulation => ("simulation", String::new(), "Simulation".into()),
         Kind::Symbol | Kind::Footprint => ("library", String::new(), "Symbols and footprints".into()),
         _ => ("project", String::new(), "Project".into()),
     }
@@ -355,6 +370,7 @@ pub fn name_of(key: &Key, copy: &Copy) -> String {
         Kind::Drawing => "a drawing on the board".into(),
         Kind::Configuration => format!("configuration {}", field("name", "name")),
         Kind::Safety => "the safety analysis".into(),
+        Kind::Simulation => "the simulation".into(),
         Kind::Goal => format!("goal {}", copy.goal(&key.id)),
         Kind::Mechanism => format!("mechanism {}", copy.mechanism(&key.id)),
         Kind::Failure => format!("the failures of {}", copy.reference(&key.id)),

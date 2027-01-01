@@ -3,7 +3,7 @@
 //! What counts is the design, not the text of the file: a part that moved with its wires is one
 //! change, two people's new R12 are two components, and a net that got another name because of that is
 //! no change at all. The comparison covers everything a project holds: sheets, every layout,
-//! configurations and the safety data.
+//! configurations, the safety data and the simulation.
 //!
 //! * [`compare`] says what is different between two versions, in words and as items to draw.
 //! * [`merge`] combines two copies that come from the same version. Where only one of them changed

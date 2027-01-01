@@ -335,6 +335,10 @@ here gives them their function.
 | `Part.props.current` | current a part draws from its supply net, in amperes. With several supply nets, or for some of the pins, the value names them: `3,7=0.5; 12=0.1`. A minus sign is current put into the net, as a ground pin does | `S1` |
 | `Part.props.supply` | voltage a part puts on its pins, in volts, written in the same way: `5` or `1=5` | `S1` |
 | `Part.props.height` | how high a part stands above the board, in millimetres: `5.2`. Without it the height follows from the footprint | `A3` |
+| `Project.simulation: {sources, probes, models, run}` | what is set up for the simulation of the circuit, see below. Sources and probes are not parts; each holds on to a pin, `path\|part\|pin` | `S4` |
+| `Part.props.model` | the model a part is simulated with: the name of one in `simulation.models`, `builtin:<kind>` for a simple one, or `none` to leave it out. Without it the kind of part and its value decide | `S4` |
+| `Part.props.modelPins` | which node of that model is which pin: `1=3, 2=2, 3=1`; a part with several alike in it has one such list for each, with `;` between | `S4` |
+| `Part.props.modelValues` | values for a simple model: `gain=300`, `position=25`, `closed=1` | `S4` |
 | `Project.safety: {standard, goals, mission, mechanisms, parts}` | the FMEDA, see below. `parts` is keyed by `source`, like `fitted` | `S3` |
 | `Footprint.foreign`, `Board.foreign`, `BoardComponent.foreign: {format: [text]}` | parts of an imported file without a counterpart here, for the way back into that format | `B2` |
 | `Project.meta.repository`, `Project.meta.fab` | linked repository; chosen board house | `E1` `F1` |
@@ -383,6 +387,17 @@ and is computed by `board.pour`.
   (`suggested`). `kind` of an effect has no default: an effect nobody stated is an error or an open point,
   never a safe one. `checked` holds the value, part number and footprint the entry was made for, so that
   a change to the part shows.
+* What is calculated is not stored.
+
+### Simulation data
+
+* `sources: [{id, name, at, to?, wave, current?, resistance?, off?}]`: a voltage or current from outside the
+  drawing, from the pin `to` (ground when left out) to the pin `at`. `wave` is steady, a sine, a square, a step
+  or points of time and value.
+* `probes: [{id, name?, at, to?, current?}]`: what a graph shows.
+* `models: {name: {file, text}}`: of a maker's file only what the model needs, so that the project stays
+  complete without the file.
+* `run: {kind, time?, sweep?, frequency?, temperature?, ground?}`: the settings, kept for each kind.
 * What is calculated is not stored.
 
 ### Board conventions
