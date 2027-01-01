@@ -181,10 +181,9 @@ fn switches() -> Vec<Symbol> {
         let s = spdt_pole(s, 20.0, ("5", "COM2"), ("4", "A2"), ("6", "B2"));
         vdashes(s, 0.0, -23.0, 15.0).done()
     });
-    v.push(dip_switch(2));
-    v.push(dip_switch(4));
-    v.push(dip_switch(6));
-    v.push(dip_switch(8));
+    for n in [1, 2, 3, 4, 5, 6, 8, 10] {
+        v.push(dip_switch(n));
+    }
     v.push(
         Sym::new(
             "RotaryEncoder_Switch",
@@ -207,6 +206,35 @@ fn switches() -> Vec<Symbol> {
         .line(&[(10.0, 10.0), (6.0, 10.0), (6.0, 5.0)])
         .line(&[(6.0, 5.0), (3.5, -4.0)])
         .done(),
+    );
+    v.push(
+        Sym::new(
+            "RotaryEncoder",
+            "SW",
+            SWITCHES,
+            "Rotary encoder (A, B quadrature, C common)",
+            "rotary encoder knob quadrature ec11 incremental",
+        )
+        .value("RotaryEncoder")
+        .rect(-10.0, -20.0, 20.0, 40.0, Fill::Body)
+        .pin("A", "A", -20.0, -10.0, Right, PAS)
+        .pin("C", "C", -20.0, 0.0, Right, PAS)
+        .pin("B", "B", -20.0, 10.0, Right, PAS)
+        .hide_names()
+        .circle(0.0, 0.0, 6.0, Fill::None)
+        .line(&[(0.0, 0.0), (4.2, -4.2)])
+        .done(),
+    );
+    v.push(
+        Sym::new("SW_Reed", "SW", SWITCHES, "Reed contact, closes near a magnet", "reed switch contact magnetic sensor door")
+            .value("SW_Reed")
+            .hide_pins()
+            .pin("1", "A", -20.0, 0.0, Right, PAS)
+            .pin("2", "B", 20.0, 0.0, Left, PAS)
+            .rect(-10.0, -6.0, 20.0, 12.0, Fill::Body)
+            .line(&[(-10.0, 0.0), (-6.0, 0.0), (3.0, -3.0)])
+            .line(&[(10.0, 0.0), (-2.0, 0.0)])
+            .done(),
     );
     v
 }
@@ -286,6 +314,32 @@ fn relays() -> Vec<Symbol> {
         )
         .fp("Relay_THT:Relay_DPDT_Omron_G5V-2")
         .done(),
+        relay(
+            "G5LE-1",
+            "Omron G5LE power relay, SPDT 10 A (2-5 coil, 1 common, 4 normally closed, 3 normally open)",
+            "relay spdt omron g5le g5le-1 power 10a pcb mains",
+            ("2", "5"),
+            &[("1", "4", "3")],
+        )
+        .fp("Relay_THT:Relay_SPDT_Omron-G5LE-1")
+        .done(),
+        relay(
+            "G6K-2",
+            "Omron G6K-2F signal relay, DPDT 1 A, surface mounted (A1-A2 coil; 11/21 common, 12/22 normally closed, 14/24 normally open)",
+            "relay dpdt omron g6k g6k-2 g6k-2f signal small smd",
+            ("A1", "A2"),
+            &[("11", "12", "14"), ("21", "22", "24")],
+        )
+        .done(),
+        relay(
+            "G6S-2",
+            "Omron G6S-2 signal relay, DPDT 2 A (1-12 coil; 4/9 common, 3/10 normally closed, 5/8 normally open)",
+            "relay dpdt omron g6s g6s-2 signal telecom",
+            ("1", "12"),
+            &[("4", "3", "5"), ("9", "10", "8")],
+        )
+        .fp("Relay_THT:Relay_DPDT_Omron_G6S-2")
+        .done(),
     ]
 }
 
@@ -295,10 +349,12 @@ fn relays() -> Vec<Symbol> {
 
 /// Body and input LED shared by the DIP optocouplers: anode top-left, cathode bottom-left.
 fn opto_input(name: &str, description: &str, keywords: &str, anode: &str, cathode: &str) -> Sym {
-    Sym::new(name, "U", OPTO, description, keywords)
-        .value(name)
-        .hide_names()
-        .rect(-20.0, -20.0, 40.0, 40.0, Fill::Body)
+    opto_led(Sym::new(name, "U", OPTO, description, keywords).value(name).hide_names(), anode, cathode)
+}
+
+/// The same for the current unit of a symbol, so that a package may hold several couplers.
+fn opto_led(s: Sym, anode: &str, cathode: &str) -> Sym {
+    s.rect(-20.0, -20.0, 40.0, 40.0, Fill::Body)
         .pin(anode, "A", -30.0, -10.0, Right, PAS)
         .pin(cathode, "K", -30.0, 10.0, Right, PAS)
         .line(&[(-20.0, -10.0), (-10.0, -10.0), (-10.0, -5.0)])
@@ -315,6 +371,36 @@ fn opto_transistor(s: Sym, collector: &str, emitter: &str) -> Sym {
         .line(&[(9.0, -3.0), (15.0, -10.0), (20.0, -10.0)])
         .line(&[(9.0, 3.0), (15.0, 10.0), (20.0, 10.0)])
         .head(14.2, 9.07, 7f64.atan2(6.0).to_degrees(), 4.0)
+}
+
+/// Phototransistor with its base on pin 6, in the DIP-6 that the 4N35 and its family share.
+fn opto_base(name: &str, description: &str, keywords: &str) -> Symbol {
+    opto_transistor(opto_input(name, description, keywords, "1", "2"), "5", "4")
+        .pin("6", "B", 10.0, -30.0, Down, PAS)
+        .line(&[(10.0, -20.0), (10.0, -15.0), (4.5, -15.0), (4.5, 0.0), (9.0, 0.0)])
+        .pin("3", "NC", -10.0, 30.0, Up, NC)
+        .hidden()
+        .fp("Package_DIP:DIP-6_W7.62mm")
+        .done()
+}
+
+/// Triac driver output in a DIP-6.
+fn opto_triac(name: &str, description: &str, keywords: &str) -> Symbol {
+    opto_input(name, description, keywords, "1", "2")
+        .pin("6", "MT", 30.0, -10.0, Left, PAS)
+        .pin("4", "MT", 30.0, 10.0, Left, PAS)
+        .pin("3", "NC", -10.0, 30.0, Up, NC)
+        .hidden()
+        .pin("5", "NC", 10.0, 30.0, Up, NC)
+        .hidden()
+        .line(&[(20.0, -10.0), (12.0, -10.0), (12.0, -6.0)])
+        .line(&[(12.0, 6.0), (12.0, 10.0), (20.0, 10.0)])
+        .line(&[(6.0, -6.0), (18.0, -6.0)])
+        .line(&[(6.0, 6.0), (18.0, 6.0)])
+        .poly(&[(6.5, -6.0), (11.5, -6.0), (9.0, 6.0)], Fill::None)
+        .poly(&[(12.5, 6.0), (17.5, 6.0), (15.0, -6.0)], Fill::None)
+        .fp("Package_DIP:DIP-6_W7.62mm")
+        .done()
 }
 
 fn optos() -> Vec<Symbol> {
@@ -341,48 +427,75 @@ fn optos() -> Vec<Symbol> {
             .done(),
         );
     }
-    v.push(
-        opto_transistor(
+    // Small outline versions of the same coupler.
+    for (name, extra, footprint) in [
+        ("TLP291", "Toshiba TLP291", "Package_SO:SOP-4_4.4x2.6mm_P1.27mm"),
+        ("LTV-357T", "Lite-On LTV-357T", ""),
+    ] {
+        let s = opto_transistor(
             opto_input(
-                "4N35",
-                "Optocoupler with base connection, DIP-6 (1 anode, 2 cathode, 3 NC, 4 emitter, 5 collector, 6 base)",
-                "optocoupler optoisolator opto isolator phototransistor 4n35 4n25",
+                name,
+                &format!("{extra} optocoupler, phototransistor output, SOP-4 (1 anode, 2 cathode, 3 emitter, 4 collector)"),
+                &format!("optocoupler optoisolator opto isolator phototransistor sop-4 smd {}", name.to_lowercase()),
                 "1",
                 "2",
             ),
-            "5",
             "4",
+            "3",
+        );
+        v.push(if footprint.is_empty() { s.done() } else { s.fp(footprint).done() });
+    }
+    // Two and four couplers in one package, each a unit.
+    for (name, units, package) in [("LTV-827", 2u32, "DIP-8"), ("LTV-847", 4, "DIP-16")] {
+        let mut s = Sym::new(
+            name,
+            "U",
+            OPTO,
+            &format!("{units} optocouplers in one package, phototransistor outputs, {package}"),
+            &format!("optocoupler optoisolator opto isolator phototransistor {} pc8{units}7 {}", name.to_lowercase(), package.to_lowercase()),
         )
-        .pin("6", "B", 10.0, -30.0, Down, PAS)
-        .line(&[(10.0, -20.0), (10.0, -15.0), (4.5, -15.0), (4.5, 0.0), (9.0, 0.0)])
-        .pin("3", "NC", -10.0, 30.0, Up, NC)
-        .hidden()
-        .fp("Package_DIP:DIP-6_W7.62mm")
-        .done(),
-    );
-    v.push(
-        opto_input(
+        .value(name)
+        .hide_names()
+        .fp(&format!("Package_DIP:{package}_W7.62mm"))
+        .units(units);
+        for i in 0..units {
+            let (left, right) = (2 * i + 1, 4 * units - 2 * i);
+            s = opto_led(s.unit(i + 1), &left.to_string(), &(left + 1).to_string());
+            s = opto_transistor(s, &right.to_string(), &(right - 1).to_string());
+        }
+        v.push(s.done());
+    }
+    for (name, extra) in [("4N35", "4n25"), ("4N25", "4n35 4n26"), ("CNY17", "cny17-1 cny17-3 4n35")] {
+        v.push(opto_base(
+            name,
+            "Optocoupler with base connection, DIP-6 (1 anode, 2 cathode, 3 NC, 4 emitter, 5 collector, 6 base)",
+            &format!("optocoupler optoisolator opto isolator phototransistor {} {extra}", name.to_lowercase()),
+        ));
+    }
+    for (name, description, keywords) in [
+        (
             "MOC3021",
             "Optocoupler, random-phase triac driver output 400 V, DIP-6 (1 anode, 2 cathode, 4 and 6 main terminals, 3 and 5 not connected)",
-            "optocoupler optotriac triac driver opto isolator moc3021 moc3020 moc3023 mains",
-            "1",
-            "2",
-        )
-        .pin("6", "MT", 30.0, -10.0, Left, PAS)
-        .pin("4", "MT", 30.0, 10.0, Left, PAS)
-        .pin("3", "NC", -10.0, 30.0, Up, NC)
-        .hidden()
-        .pin("5", "NC", 10.0, 30.0, Up, NC)
-        .hidden()
-        .line(&[(20.0, -10.0), (12.0, -10.0), (12.0, -6.0)])
-        .line(&[(12.0, 6.0), (12.0, 10.0), (20.0, 10.0)])
-        .line(&[(6.0, -6.0), (18.0, -6.0)])
-        .line(&[(6.0, 6.0), (18.0, 6.0)])
-        .poly(&[(6.5, -6.0), (11.5, -6.0), (9.0, 6.0)], Fill::None)
-        .poly(&[(12.5, 6.0), (17.5, 6.0), (15.0, -6.0)], Fill::None)
-        .fp("Package_DIP:DIP-6_W7.62mm")
-        .done(),
-    );
+            "moc3021 moc3020 moc3023",
+        ),
+        (
+            "MOC3023",
+            "Optocoupler, random-phase triac driver output 400 V, 5 mA, DIP-6 (1 anode, 2 cathode, 4 and 6 main terminals, 3 and 5 not connected)",
+            "moc3023 moc3021 moc3022 dimmer",
+        ),
+        (
+            "MOC3041",
+            "Optocoupler, zero-crossing triac driver output 400 V, 15 mA, DIP-6 (1 anode, 2 cathode, 4 and 6 main terminals, 3 and 5 not connected)",
+            "moc3041 moc3042 moc3043 zero-crossing",
+        ),
+        (
+            "MOC3063",
+            "Optocoupler, zero-crossing triac driver output 600 V, 5 mA, DIP-6 (1 anode, 2 cathode, 4 and 6 main terminals, 3 and 5 not connected)",
+            "moc3063 moc3061 moc3062 zero-crossing",
+        ),
+    ] {
+        v.push(opto_triac(name, description, &format!("optocoupler optotriac triac driver opto isolator {keywords} mains")));
+    }
     v
 }
 

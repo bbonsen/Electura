@@ -554,16 +554,28 @@ pub(crate) fn parse_pins(table: &str) -> Vec<BoxPin> {
 /// are not connected inside the device (`N 2 3 14`). They become hidden `nc` pins parked on grid
 /// points inside the body, so the symbol accounts for every pad without cluttering the outline.
 pub(crate) fn ic(name: &str, category: &str, description: &str, keywords: &str, table: &str) -> Symbol {
-    let mut props = BTreeMap::new();
-    props.insert("value".to_string(), name.to_string());
     let mut sides = Vec::new();
-    let mut unconnected: Vec<&str> = Vec::new();
+    let mut unconnected: Vec<String> = Vec::new();
     for section in table.split('|') {
         match section.trim_start().strip_prefix("N ") {
-            Some(list) => unconnected.extend(list.split_whitespace()),
+            Some(list) => unconnected.extend(list.split_whitespace().map(str::to_string)),
             None => sides.push(section),
         }
     }
+    ic_from_pins(name, category, description, keywords, parse_pins(&sides.join("|")), &unconnected)
+}
+
+/// The same from a list of pins; `unconnected` are the pads of the `N` section.
+pub(crate) fn ic_from_pins(
+    name: &str,
+    category: &str,
+    description: &str,
+    keywords: &str,
+    pins: Vec<BoxPin>,
+    unconnected: &[String],
+) -> Symbol {
+    let mut props = BTreeMap::new();
+    props.insert("value".to_string(), name.to_string());
     let mut sym = box_symbol(&BoxSpec {
         id: format!("builtin:{name}"),
         name: name.to_string(),
@@ -571,7 +583,7 @@ pub(crate) fn ic(name: &str, category: &str, description: &str, keywords: &str, 
         description: description.to_string(),
         keywords: keywords.to_string(),
         category: category.to_string(),
-        pins: parse_pins(&sides.join("|")),
+        pins,
         props,
     });
     if !unconnected.is_empty() {

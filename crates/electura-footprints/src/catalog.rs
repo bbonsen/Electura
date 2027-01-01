@@ -1,5 +1,6 @@
 //! The curated footprint list of the chooser, and the footprint suggestions per component.
 
+use crate::conn_row::part_name;
 use crate::{catalog, generate};
 
 const RESISTORS: &str = "Resistors";
@@ -13,6 +14,11 @@ const CONNECTORS: &str = "Connectors";
 const MODULES: &str = "Modules";
 const SWITCHES: &str = "Switches and relays";
 const CRYSTALS: &str = "Crystals";
+const POTENTIOMETERS: &str = "Potentiometers";
+const SENSORS: &str = "Sensors";
+const FUSES: &str = "Fuses";
+const BATTERIES: &str = "Batteries and buzzers";
+const JUMPERS: &str = "Solder jumpers";
 const MOUNTING: &str = "Mounting holes";
 const TEST_POINTS: &str = "Test points";
 
@@ -59,6 +65,28 @@ const LIST: &[(&str, &str, &[&str])] = &[
             "R_Axial_DIN0617_L17.0mm_D6.0mm_P25.40mm_Horizontal",
         ],
     ),
+    (
+        RESISTORS,
+        "Resistor_SMD",
+        &[
+            "R_Array_Convex_4x0402",
+            "R_Array_Convex_4x0603",
+            "R_Array_Concave_4x0402",
+            "R_Array_Concave_4x0603",
+            "R_Array_Convex_4x1206",
+        ],
+    ),
+    (RESISTORS, "Resistor_THT", &["R_Array_SIP9", "R_Array_SIP5", "R_Array_SIP6", "R_Array_SIP8", "R_Array_SIP10"]),
+    (
+        POTENTIOMETERS,
+        "Potentiometer_THT",
+        &[
+            "Potentiometer_Bourns_3296W_Vertical",
+            "Potentiometer_Bourns_3386P_Vertical",
+            "Potentiometer_Bourns_PTV09A-1_Single_Vertical",
+        ],
+    ),
+    (POTENTIOMETERS, "Potentiometer_SMD", &["Potentiometer_Bourns_TC33X_Vertical"]),
     (
         CAPACITORS,
         "Capacitor_SMD",
@@ -117,9 +145,68 @@ const LIST: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        CAPACITORS,
+        "Capacitor_SMD",
+        &[
+            "CP_Elec_4x5.4",
+            "CP_Elec_5x5.4",
+            "CP_Elec_6.3x5.4",
+            "CP_Elec_6.3x7.7",
+            "CP_Elec_8x6.2",
+            "CP_Elec_8x10",
+            "CP_Elec_10x10",
+            "CP_Elec_4x5.8",
+            "CP_Elec_5x5.8",
+            "CP_Elec_6.3x5.8",
+            "CP_Elec_8x6.5",
+            "CP_Elec_10x12.5",
+        ],
+    ),
+    (
+        CAPACITORS,
+        "Capacitor_THT",
+        &[
+            "C_Rect_L7.2mm_W2.5mm_P5.00mm_FKS2_FKP2_MKS2_MKP2",
+            "C_Rect_L7.2mm_W3.5mm_P5.00mm_FKS2_FKP2_MKS2_MKP2",
+            "C_Rect_L7.2mm_W4.5mm_P5.00mm_FKS2_FKP2_MKS2_MKP2",
+            "C_Rect_L7.2mm_W7.2mm_P5.00mm_FKS2_FKP2_MKS2_MKP2",
+            "C_Rect_L13.0mm_W4.0mm_P10.00mm_FKS3_FKP3_MKS4",
+            "C_Rect_L13.0mm_W6.0mm_P10.00mm_FKS3_FKP3_MKS4",
+            "C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3",
+            "C_Rect_L18.0mm_W9.0mm_P15.00mm_FKS3_FKP3",
+            "C_Rect_L26.5mm_W8.5mm_P22.50mm_MKS4",
+        ],
+    ),
+    (
         INDUCTORS,
         "Inductor_SMD",
         &["L_0603_1608Metric", "L_0805_2012Metric", "L_0402_1005Metric", "L_1206_3216Metric", "L_1008_2520Metric", "L_1210_3225Metric", "L_1812_4532Metric"],
+    ),
+    (
+        INDUCTORS,
+        "Inductor_SMD",
+        &[
+            "L_Bourns-SRN4018",
+            "L_Bourns-SRN6028",
+            "L_Bourns_SRN6045TA",
+            "L_Coilcraft_XAL4020-XXX",
+            "L_Coilcraft_XAL5030-XXX",
+            "L_Coilcraft_XAL6060-XXX",
+            "L_7.3x7.3_H3.5",
+            "L_7.3x7.3_H4.5",
+            "L_12x12mm_H4.5mm",
+            "L_12x12mm_H6mm",
+            "L_12x12mm_H8mm",
+            "L_Sunlord_SWPA3015S",
+            "L_Sunlord_SWPA4030S",
+            "L_Sunlord_SWPA5040S",
+            "L_Sunlord_SWPA6045S",
+            "L_Sunlord_SWPA8040S",
+            "L_Sunlord_MWSA0402S",
+            "L_Sunlord_MWSA0503S",
+            "L_Sunlord_MWSA0603S",
+            "L_Sunlord_MWSA1004S",
+        ],
     ),
     (
         DIODES,
@@ -160,6 +247,30 @@ const LIST: &[(&str, &str, &[&str])] = &[
         &["LED_0603_1608Metric", "LED_0805_2012Metric", "LED_1206_3216Metric", "LED_0402_1005Metric", "LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm"],
     ),
     (DIODES, "LED_THT", &["LED_D5.0mm", "LED_D3.0mm", "LED_D8.0mm", "LED_D10.0mm"]),
+    (DIODES, "Diode_SMD", &["D_SOD-123F", "D_SOD-128", "D_SOD-323F", "D_SOD-923", "D_SOD-882", "D_SMF"]),
+    (
+        DIODES,
+        "Diode_THT",
+        &[
+            "Diode_Bridge_DIP-4_W7.62mm_P5.08mm",
+            "Diode_Bridge_Round_D9.0mm",
+            "Diode_Bridge_Round_D9.8mm",
+            "Diode_Bridge_Vishay_GBU",
+            "Diode_Bridge_Vishay_KBU",
+            "Diode_Bridge_Vishay_KBL",
+        ],
+    ),
+    (
+        DIODES,
+        "LED_SMD",
+        &[
+            "LED_RGB_5050-6",
+            "LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm",
+            "LED_WS2812B-2020_PLCC4_2.0x2.0mm",
+            "LED_SK6812_PLCC4_5.0x5.0mm_P3.2mm",
+            "LED_PLCC_2835",
+        ],
+    ),
     (
         TRANSISTORS,
         "Package_TO_SOT_SMD",
@@ -193,6 +304,19 @@ const LIST: &[(&str, &str, &[&str])] = &[
             "TO-220F-3_Vertical",
             "TO-126-3_Vertical",
             "TO-247-3_Vertical",
+        ],
+    ),
+    (TRANSISTORS, "Package_TO_SOT_SMD", &["SOT-723", "SOT-883", "TO-277A"]),
+    (
+        TRANSISTORS,
+        "Package_TO_SOT_THT",
+        &[
+            "TO-220-2_Horizontal_TabDown",
+            "TO-220F-2_Vertical",
+            "TO-247-2_Vertical",
+            "TO-3P-3_Vertical",
+            "TO-251-3_Vertical",
+            "TO-262-3_Vertical",
         ],
     ),
     (
@@ -284,6 +408,96 @@ const LIST: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        ICS_SMD,
+        "Package_SO",
+        &[
+            "SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.29x3mm",
+            "SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm",
+            "HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.1mm",
+            "HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.4x3.2mm",
+            "SOIC-14W_7.5x9mm_P1.27mm",
+            "SOIC-8_7.5x5.85mm_P1.27mm",
+            "SOP-4_4.4x2.6mm_P1.27mm",
+            "SOP-16_4.4x10.4mm_P1.27mm",
+            "SSOP-10_3.9x4.9mm_P1.00mm",
+            "SSOP-10-1EP_3.9x4.9mm_P1mm_EP2.1x3.3mm",
+            "SSOP-16_3.9x4.9mm_P0.635mm",
+            "SSOP-20_3.9x8.7mm_P0.635mm",
+            "SSOP-24_3.9x8.7mm_P0.635mm",
+            "SSOP-28_3.9x9.9mm_P0.635mm",
+            "SSOP-20_4.4x6.5mm_P0.65mm",
+            "MSOP-8-1EP_3x3mm_P0.65mm_EP1.68x1.88mm",
+            "MSOP-10-1EP_3x3mm_P0.5mm_EP1.68x1.88mm",
+            "MSOP-12_3x4.039mm_P0.65mm",
+            "MSOP-16_3x4.039mm_P0.5mm",
+            "HVSSOP-8-1EP_3x3mm_P0.65mm_EP1.57x1.89mm",
+            "VSSOP-8_2.3x2mm_P0.5mm",
+            "HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3x3mm",
+            "HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP2.74x3.86mm",
+            "HTSSOP-24-1EP_4.4x7.8mm_P0.65mm_EP3.2x5mm",
+            "HTSSOP-28-1EP_4.4x9.7mm_P0.65mm_EP2.85x5.4mm",
+            "HTSSOP-28-1EP_4.4x9.7mm_P0.65mm_EP3.4x9.5mm",
+            "HTSSOP-38-1EP_4.4x9.7mm_P0.5mm_EP2.74x4.75mm",
+            "HTSSOP-56-1EP_6.1x14mm_P0.5mm_EP3.61x6.35mm",
+        ],
+    ),
+    (ICS_SMD, "Package_TO_SOT_SMD", &["TSOT-23-5", "TSOT-23-6", "TSOT-23-8", "SC-74-6_1.55x2.9mm_P0.95mm"]),
+    (
+        ICS_SMD,
+        "Package_DFN_QFN",
+        &[
+            "QFN-12-1EP_3x3mm_P0.5mm_EP1.65x1.65mm",
+            "QFN-16-1EP_4x4mm_P0.65mm_EP2.1x2.1mm",
+            "QFN-16-1EP_4x4mm_P0.65mm_EP2.5x2.5mm",
+            "QFN-20-1EP_3x3mm_P0.4mm_EP1.65x1.65mm",
+            "QFN-20-1EP_3x4mm_P0.5mm_EP1.65x2.65mm",
+            "QFN-20-1EP_5x5mm_P0.65mm_EP3.35x3.35mm",
+            "QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm",
+            "QFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm",
+            "QFN-28-1EP_4x4mm_P0.4mm_EP2.4x2.4mm",
+            "QFN-28-1EP_4x5mm_P0.5mm_EP2.65x3.65mm",
+            "QFN-32-1EP_5x5mm_P0.5mm_EP3.7x3.7mm",
+            "QFN-36-1EP_6x6mm_P0.5mm_EP3.7x3.7mm",
+            "QFN-38-1EP_4x6mm_P0.4mm_EP2.65x4.65mm",
+            "QFN-40-1EP_5x5mm_P0.4mm_EP3.8x3.8mm",
+            "QFN-44-1EP_7x7mm_P0.5mm_EP5.15x5.15mm",
+            "QFN-48-1EP_6x6mm_P0.4mm_EP4.6x4.6mm",
+            "QFN-60-1EP_7x7mm_P0.4mm_EP3.4x3.4mm",
+            "QFN-64-1EP_8x8mm_P0.4mm_EP6.5x6.5mm",
+            "QFN-68-1EP_8x8mm_P0.4mm_EP5.2x5.2mm",
+        ],
+    ),
+    (
+        ICS_SMD,
+        "Package_SON",
+        &[
+            "Texas_DSG0008A_WSON-8-1EP_2x2mm_P0.5mm_EP0.9x1.6mm",
+            "WSON-6-1EP_2x2mm_P0.65mm_EP1x1.6mm",
+            "WSON-8-1EP_3x3mm_P0.5mm_EP1.6x2.0mm",
+            "WSON-8-1EP_4x4mm_P0.8mm_EP2.6x3mm",
+            "WSON-10-1EP_2.5x2.5mm_P0.5mm_EP1.2x2mm",
+            "WSON-10-1EP_4x4mm_P0.8mm_EP2.6x3mm",
+            "WSON-12-1EP_3x3mm_P0.5mm_EP1.5x2.5mm",
+            "WSON-12-1EP_4x4mm_P0.5mm_EP2.6x3mm",
+            "VSON-8-1EP_3x3mm_P0.65mm_EP1.65x2.4mm",
+            "VSON-10-1EP_3x3mm_P0.5mm_EP1.2x2mm",
+            "HVSON-8-1EP_3x3mm_P0.65mm_EP1.6x2.4mm",
+            "HVSON-8-1EP_4x4mm_P0.8mm_EP2.2x3.1mm",
+        ],
+    ),
+    (
+        ICS_SMD,
+        "Package_LGA",
+        &[
+            "LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y",
+            "LGA-16_3x3mm_P0.5mm_LayoutBorder3x5y",
+            "Bosch_LGA-14_3x2.5mm_P0.5mm",
+            "LGA-12_2x2mm_P0.5mm",
+            "LGA-16_4x4mm_P0.65mm_LayoutBorder4x4y",
+        ],
+    ),
+    (ICS_SMD, "Package_DIP", &["SMDIP-4_W7.62mm", "SMDIP-4_W9.53mm", "SMDIP-6_W7.62mm", "SMDIP-6_W9.53mm", "SMDIP-8_W7.62mm", "SMDIP-8_W9.53mm"]),
+    (
         ICS_THT,
         "Package_DIP",
         &[
@@ -311,6 +525,7 @@ const LIST: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (ICS_THT, "Package_TO_SOT_THT", &["TO-220-5_Vertical"]),
+    (ICS_THT, "Package_TO_SOT_THT", &["TO-220-4_Vertical"]),
     (
         MODULES,
         "Module",
@@ -321,6 +536,22 @@ const LIST: &[(&str, &str, &[&str])] = &[
         "RF_Module",
         &["ESP32-WROOM-32", "ESP32-S3-WROOM-1", "ESP32-C3-WROOM-02", "ESP-12E", "ESP-01", "WEMOS_D1_mini_light", "nRF24L01_Breakout"],
     ),
+    (MODULES, "Module", &["RaspberryPi_Pico_Common_THT", "Adafruit_Feather"]),
+    (MODULES, "RF_Module", &["HOPERF_RFM9XW_SMD", "Ai-Thinker-Ra-01-LoRa"]),
+    (MODULES, "RF_GPS", &["ublox_NEO"]),
+    (MODULES, "Converter_DCDC", &["Converter_DCDC_RECOM_R-78E-0.5_THT"]),
+    (
+        SENSORS,
+        "Package_LGA",
+        &[
+            "Bosch_LGA-8_2.5x2.5mm_P0.65mm_ClockwisePinNumbering",
+            "Bosch_LGA-8_2x2.5mm_P0.65mm_ClockwisePinNumbering",
+            "Bosch_LGA-8_3x3mm_P0.8mm_ClockwisePinNumbering",
+        ],
+    ),
+    (SENSORS, "Sensor_Humidity", &["Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad", "Sensirion_DFN-8-1EP_2.5x2.5mm_P0.5mm_EP1.1x1.7mm"]),
+    (SENSORS, "Sensor", &["Aosong_DHT11_5.5x12.0_P2.54mm"]),
+    (SENSORS, "OptoDevice", &["ST_VL53L0X", "Vishay_MOLD-3Pin", "R_LDR_5.1x4.3mm_P3.4mm_Vertical"]),
     (
         SWITCHES,
         "Button_Switch_THT",
@@ -332,6 +563,31 @@ const LIST: &[(&str, &str, &[&str])] = &[
         &["SW_SPST_PTS645Sx43SMTR92", "SW_SPST_SKQG_WithStem", "SW_Push_1TS009xxxx-xxxx-xxxx_6x6x5mm", "SW_SPST_B3U-1000P"],
     ),
     (SWITCHES, "Relay_THT", &["Relay_SPDT_SANYOU_SRD_Series_Form_C", "Relay_DPDT_Omron_G5V-2"]),
+    (
+        SWITCHES,
+        "Button_Switch_THT",
+        &[
+            "SW_PUSH-12mm",
+            "SW_DIP_SPSTx02_Slide_9.78x7.26mm_W7.62mm_P2.54mm",
+            "SW_DIP_SPSTx04_Slide_9.78x12.34mm_W7.62mm_P2.54mm",
+            "SW_DIP_SPSTx08_Slide_9.78x22.5mm_W7.62mm_P2.54mm",
+        ],
+    ),
+    (
+        SWITCHES,
+        "Button_Switch_SMD",
+        &[
+            "SW_SPST_B3S-1000",
+            "SW_Push_1P1T_XKB_TS-1187A",
+            "SW_Push_1P1T_NO_CK_KMR2",
+            "SW_SPDT_CK_JS102011SAQN",
+            "SW_DIP_SPSTx02_Slide_9.78x7.26mm_W8.61mm_P2.54mm",
+            "SW_DIP_SPSTx04_Slide_9.78x12.34mm_W8.61mm_P2.54mm",
+            "SW_DIP_SPSTx08_Slide_9.78x22.5mm_W8.61mm_P2.54mm",
+        ],
+    ),
+    (SWITCHES, "Rotary_Encoder", &["RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm"]),
+    (SWITCHES, "Relay_THT", &["Relay_SPDT_Omron-G5LE-1", "Relay_DPDT_Omron_G6S-2", "Relay_SPDT_Finder_36.11", "Relay_DPDT_Finder_40.52"]),
     (
         CRYSTALS,
         "Crystal",
@@ -346,6 +602,42 @@ const LIST: &[(&str, &str, &[&str])] = &[
             "Crystal_SMD_3215-2Pin_3.2x1.5mm",
         ],
     ),
+    (
+        CRYSTALS,
+        "Crystal",
+        &[
+            "Crystal_SMD_2016-4Pin_2.0x1.6mm",
+            "Crystal_SMD_7050-4Pin_7.0x5.0mm",
+            "Crystal_SMD_2012-2Pin_2.0x1.2mm",
+            "Crystal_SMD_7050-2Pin_7.0x5.0mm",
+        ],
+    ),
+    (
+        CRYSTALS,
+        "Oscillator",
+        &[
+            "Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm",
+            "Oscillator_SMD_EuroQuartz_XO53-4Pin_5.0x3.2mm",
+            "Oscillator_SMD_Abracon_ASV-4Pin_7.0x5.1mm",
+        ],
+    ),
+    (
+        FUSES,
+        "Fuse",
+        &[
+            "Fuse_0603_1608Metric",
+            "Fuse_0805_2012Metric",
+            "Fuse_1206_3216Metric",
+            "Fuse_1210_3225Metric",
+            "Fuse_1812_4532Metric",
+            "Fuse_2920_7451Metric",
+            "Fuse_Littelfuse-NANO2-451_453",
+            "Fuseholder_Cylinder-5x20mm_Schurter_0031_8201_Horizontal_Open",
+            "Fuseholder_TR5_Littelfuse_No560_No460",
+        ],
+    ),
+    (BATTERIES, "Battery", &["BatteryHolder_Keystone_3034_1x20mm", "BatteryHolder_Keystone_103_1x20mm"]),
+    (BATTERIES, "Buzzer_Beeper", &["Buzzer_12x9.5RM7.6", "Buzzer_15x7.5RM7.6", "Buzzer_TDK_PS1240P02BT_D12.2mm_H6.5mm"]),
     (
         MOUNTING,
         "MountingHole",
@@ -387,6 +679,59 @@ const LIST: &[(&str, &str, &[&str])] = &[
             "TestPoint_THTPad_2.0x2.0mm_Drill1.0mm",
         ],
     ),
+    (JUMPERS, "Jumper", &["SolderJumper-2_P1.3mm_Open_Pad1.0x1.5mm", "SolderJumper-3_P1.3mm_Open_Pad1.0x1.5mm"]),
+];
+
+/// Connectors outside the families below: library and footprint names.
+const OTHER_CONNECTORS: &[(&str, &[&str])] = &[
+    (
+        "Connector",
+        &[
+            "Tag-Connect_TC2030-IDC-FP_2x03_P1.27mm_Vertical",
+            "Tag-Connect_TC2030-IDC-NL_2x03_P1.27mm_Vertical",
+            "FanPinHeader_1x03_P2.54mm_Vertical",
+            "NS-Tech_Grove_1x04_P2mm_Vertical",
+        ],
+    ),
+    (
+        "Connector_USB",
+        &[
+            "USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal",
+            "USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal",
+            "USB_Micro-B_Molex-105017-0001",
+            "USB_Mini-B_Lumberg_2486_01_Horizontal",
+        ],
+    ),
+    ("Connector_BarrelJack", &["BarrelJack_Horizontal"]),
+    ("Connector_RJ", &["RJ45_Hanrun_HR911105A_Horizontal"]),
+    ("Connector_Coaxial", &["SMA_Amphenol_132134_Vertical", "U.FL_Hirose_U.FL-R-SMT-1_Vertical"]),
+];
+
+/// Connector series by number of contacts: library, name (see [`part_name`]), contacts a row.
+const SERIES: &[(&str, &str, &[usize])] = &[
+    ("Connector_IDC", "IDC-Header_2x{nn}_P2.54mm_Vertical", &[3, 4, 5, 7, 8, 10, 13, 17, 20]),
+    ("Connector_JST", "JST_GH_SM{nn}B-GHS-TB_1x{nn}-1MP_P1.25mm_Horizontal", &[2, 3, 4, 5, 6, 7, 8, 10]),
+    ("Connector_JST", "JST_GH_BM{nn}B-GHS-TBT_1x{nn}-1MP_P1.25mm_Vertical", &[2, 3, 4, 5, 6, 8]),
+    ("Connector_JST", "JST_SH_SM{nn}B-SRSS-TB_1x{nn}-1MP_P1.00mm_Horizontal", &[2, 3, 4, 5, 6, 7, 8, 10]),
+    ("Connector_JST", "JST_SH_BM{nn}B-SRSS-TB_1x{nn}-1MP_P1.00mm_Vertical", &[2, 3, 4, 5, 6]),
+    ("Connector_JST", "JST_PH_S{n}B-PH-SM4-TB_1x{nn}-1MP_P2.00mm_Horizontal", &[2, 3, 4, 5, 6]),
+    ("Connector_JST", "JST_PH_B{n}B-PH-SM4-TB_1x{nn}-1MP_P2.00mm_Vertical", &[2, 3, 4, 5, 6]),
+    ("Connector_JST", "JST_EH_B{n}B-EH-A_1x{nn}_P2.50mm_Vertical", &[2, 3, 4, 5, 6]),
+    ("Connector_JST", "JST_VH_B{n}P-VH_1x{nn}_P3.96mm_Vertical", &[2, 3, 4, 5]),
+    ("Connector_JST", "JST_ZH_B{n}B-ZR_1x{nn}_P1.50mm_Vertical", &[2, 3, 4, 5, 6]),
+    ("Connector_Molex", "Molex_KK-254_AE-6410-{nn}A_1x{nn}_P2.54mm_Vertical", &[2, 3, 4, 5, 6, 8]),
+    ("Connector_Molex", "Molex_PicoBlade_53047-{nn}10_1x{nn}_P1.25mm_Vertical", &[2, 3, 4, 5, 6]),
+    ("Connector_Molex", "Molex_PicoBlade_53261-{nn}71_1x{nn}-1MP_P1.25mm_Horizontal", &[2, 3, 4, 5, 6]),
+    ("Connector_Molex", "Molex_PicoBlade_53398-{nn}71_1x{nn}-1MP_P1.25mm_Vertical", &[2, 3, 4, 5, 6]),
+    ("Connector_Molex", "Molex_Mini-Fit_Jr_5566-{2n}A_2x{nn}_P4.20mm_Vertical", &[1, 2, 3, 4, 12]),
+    ("Connector_FFC-FPC", "Hirose_FH12-{n}S-0.5SH_1x{nn}-1MP_P0.50mm_Horizontal", &[6, 10, 20, 24, 30, 40, 50]),
+    ("Connector_Phoenix_MC", "PhoenixContact_MC_1,5_{n}-G-3.5_1x{nn}_P3.50mm_Horizontal", &[2, 3, 4, 6]),
+    ("Connector_Phoenix_MC", "PhoenixContact_MC_1,5_{n}-G-3.81_1x{nn}_P3.81mm_Horizontal", &[2, 3, 4, 6]),
+    ("Connector_Phoenix_MSTB", "PhoenixContact_MSTBA_2,5_{n}-G-5,08_1x{nn}_P5.08mm_Horizontal", &[2, 3, 4, 6]),
+    ("Connector_PinHeader_2.54mm", "PinHeader_2x{nn}_P2.54mm_Horizontal", &[2, 3, 4, 5]),
+    ("Connector_PinSocket_2.54mm", "PinSocket_1x{nn}_P2.54mm_Horizontal", &[2, 3, 4, 6, 8]),
+    ("Connector_PinHeader_2.54mm", "PinHeader_2x{nn}_P2.54mm_Vertical_SMD", &[3, 5]),
+    ("Connector_PinHeader_1.27mm", "PinHeader_2x{nn}_P1.27mm_Vertical_SMD", &[5, 7, 10]),
 ];
 
 fn header(kind: &str, rows: usize, n: usize, pitch: &str) -> String {
@@ -432,6 +777,12 @@ pub(crate) fn ids() -> Vec<(&'static str, String)> {
     connectors.extend([2, 3, 4].map(|n| screw(n, "5.00")));
     connectors.extend([2, 3, 4, 6].map(|n| screw(n, "3.50")));
     connectors.extend(["USB_C_Receptacle_HRO_TYPE-C-31-M-12", "USB_B_OST_USB-B1HSxx_Horizontal", "USB_A_Molex_67643_Horizontal"].map(|n| format!("Connector_USB:{n}")));
+    for (library, pattern, counts) in SERIES {
+        connectors.extend(counts.iter().map(|n| format!("{library}:{}", part_name(pattern, *n))));
+    }
+    for (library, names) in OTHER_CONNECTORS {
+        connectors.extend(names.iter().map(|n| format!("{library}:{n}")));
+    }
     // Connectors come after the ICs in the chooser.
     let at = out.iter().position(|(c, _)| *c == MODULES).unwrap_or(out.len());
     out.splice(at..at, connectors.into_iter().map(|id| (CONNECTORS, id)));

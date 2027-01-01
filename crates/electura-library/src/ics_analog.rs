@@ -46,7 +46,7 @@ fn amp_keywords(comparator: bool, extra: &str) -> String {
 
 /// Multi-unit amplifier: `amps` are (+, -, out) pad numbers per unit, the supply pins go into
 /// their own last unit.
-fn multi_amp(
+pub(crate) fn multi_amp(
     name: &str,
     description: &str,
     extra_keywords: &str,
@@ -69,17 +69,17 @@ const DUAL: [[&str; 3]; 2] = [["3", "2", "1"], ["5", "6", "7"]];
 const QUAD: [[&str; 3]; 4] = [["3", "2", "1"], ["5", "6", "7"], ["10", "9", "8"], ["12", "13", "14"]];
 
 /// Standard dual op-amp pinout (8 pins: V+ 8, V- 4).
-fn dual(name: &str, description: &str, extra_keywords: &str, comparator: bool) -> Symbol {
+pub(crate) fn dual(name: &str, description: &str, extra_keywords: &str, comparator: bool) -> Symbol {
     multi_amp(name, description, extra_keywords, comparator, &DUAL, ("8", "4"))
 }
 
 /// Standard quad op-amp pinout (14 pins: V+ 4, V- 11).
-fn quad(name: &str, description: &str, extra_keywords: &str) -> Symbol {
+pub(crate) fn quad(name: &str, description: &str, extra_keywords: &str) -> Symbol {
     multi_amp(name, description, extra_keywords, false, &QUAD, ("4", "11"))
 }
 
 /// Single amplifier with its supply pins on the triangle; `pins` = (+, -, out, V+, V-).
-fn single(name: &str, description: &str, extra_keywords: &str, pins: [&str; 5], footprint: &str) -> Symbol {
+pub(crate) fn single(name: &str, description: &str, extra_keywords: &str, pins: [&str; 5], footprint: &str) -> Symbol {
     let s = Sym::new(name, "U", CAT, description, &amp_keywords(false, extra_keywords)).value(name).hide_names();
     let s = amp_unit(s, pins[0], pins[1], pins[2], OUT)
         .pin(pins[3], "V+", 0.0, -20.0, Down, PWR)
@@ -89,6 +89,18 @@ fn single(name: &str, description: &str, extra_keywords: &str, pins: [&str; 5], 
     } else {
         s.fp(footprint).done()
     }
+}
+
+/// Single comparator with its supply pins on the triangle; `pins` as in [`single`], `out` the kind
+/// of its output.
+pub(crate) fn single_comparator(name: &str, description: &str, extra_keywords: &str, pins: [&str; 5], out: PinType, footprint: &str) -> Symbol {
+    let keywords = format!("comparator analog {extra_keywords}");
+    let s = Sym::new(name, "U", CAT, description, &keywords).value(name).hide_names();
+    amp_unit(s, pins[0], pins[1], pins[2], out)
+        .pin(pins[3], "V+", 0.0, -20.0, Down, PWR)
+        .pin(pins[4], "V-", 0.0, 20.0, Up, PWR)
+        .fp(footprint)
+        .done()
 }
 
 pub(crate) fn symbols() -> Vec<Symbol> {

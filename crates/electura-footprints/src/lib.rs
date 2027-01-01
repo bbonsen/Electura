@@ -18,10 +18,12 @@
 
 mod catalog;
 mod conn;
+mod conn_row;
 mod draw;
 mod ic;
 mod module;
 mod name;
+mod parts;
 mod smd;
 mod tht;
 pub mod wizard;
@@ -48,11 +50,15 @@ const GENERATORS: &[fn(&str) -> Option<draw::B>] = &[
     smd::two_pin,
     smd::fixed,
     smd::tantalum,
+    smd::electrolytic,
+    smd::resistor_array,
     ic::small_outline,
     ic::qfp,
     ic::qfn,
     ic::dfn,
     ic::dip,
+    ic::smd_dip,
+    ic::lga,
     tht::axial_resistor,
     tht::axial_diode,
     tht::radial_capacitor,
@@ -61,9 +67,17 @@ const GENERATORS: &[fn(&str) -> Option<draw::B>] = &[
     tht::to_package,
     tht::pins,
     conn::pin_header,
+    conn::pin_header_smd,
     conn::jst,
     conn::screw_terminal,
     conn::usb,
+    conn_row::smd_row,
+    conn_row::through_row,
+    conn_row::box_header,
+    parts::part,
+    tht::film_capacitor,
+    tht::resistor_sip,
+    module::dip_switch,
     module::module,
     module::mounting_hole,
     module::test_point,

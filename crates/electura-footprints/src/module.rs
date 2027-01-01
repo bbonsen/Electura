@@ -121,6 +121,54 @@ pub(crate) fn module(name: &str) -> Option<B> {
             right: (14, 8.75, 8.26),
             ground: Some((-0.68, -0.91, 4.2)),
         }),
+        "HOPERF_RFM9XW_SMD" => castellated(&Castellated {
+            text: "LoRa module RFM95W/RFM96W/RFM98W (SX1276), 16 castellated pads, 16 x 16 mm",
+            body: (-8.0, -8.0, 8.0, 8.0),
+            pad: (2.95, 1.27),
+            pitch: 2.0,
+            left: (8, -7.525, -7.0),
+            bottom: None,
+            right: (8, 7.525, 7.0),
+            ground: None,
+        }),
+        "Ai-Thinker-Ra-01-LoRa" => castellated(&Castellated {
+            text: "LoRa module Ra-01 (SX1278), 16 castellated pads, 17 x 16 mm",
+            body: (-8.5, -8.0, 8.5, 8.0),
+            pad: (2.0, 1.5),
+            pitch: 2.0,
+            left: (8, -8.0, -7.0),
+            bottom: None,
+            right: (8, 8.0, 7.0),
+            ground: None,
+        }),
+        "ublox_NEO" => {
+            // Twelve pads a side at 1.1 mm; between the seventh and the eighth pad of the left
+            // side, and across from there on the right, the step is 3 mm.
+            let mut b = B::new("GNSS receiver module, u-blox NEO, 24 castellated pads, 12.2 x 16 mm");
+            let y = |i: usize| -7.0 + i as f64 * 1.1 + if i >= 7 { 1.9 } else { 0.0 };
+            for i in 0..12 {
+                b.smd_rect(i + 1, -6.0, y(i), 1.8, 0.8);
+            }
+            for i in 0..12 {
+                b.smd_rect(i + 13, 6.0, y(11 - i), 1.8, 0.8);
+            }
+            b.body(-6.1, -8.0, 6.1, 8.0);
+            b.done(0.25)
+        }
+        "Adafruit_Feather" => {
+            let mut b = B::new("Adafruit Feather board, 16 and 12 pins, row spacing 20.32 mm, board 22.9 x 50.8 mm");
+            b.tht_row(1, 16, 0.0, 0.0, 0.0, 2.54, 2.6, 1.6, 1.0);
+            b.tht_row(17, 12, 20.32, 38.1, 0.0, -2.54, 2.6, 1.6, 1.0);
+            b.body(-1.27, -6.35, 21.59, 44.45);
+            b.done(0.25)
+        }
+        "RaspberryPi_Pico_Common_THT" => {
+            let mut b = B::new("Raspberry Pi Pico, 2 x 20 pins, row spacing 17.78 mm, board 21 x 51 mm");
+            b.tht_row(1, 20, 0.0, 0.0, 0.0, 2.54, 1.6, 1.6, 1.0);
+            b.tht_row(21, 20, 17.78, 48.26, 0.0, -2.54, 1.6, 1.6, 1.0);
+            b.body(-1.61, -1.37, 19.39, 49.63);
+            b.done(0.25)
+        }
         "ESP32-S3-WROOM-1" => castellated(&Castellated {
             text: "ESP32-S3-WROOM-1 module, 40 pads and ground pad, 18 x 25.5 mm",
             body: (-9.0, -12.75, 9.0, 12.75),
@@ -247,4 +295,36 @@ pub(crate) fn test_point(name: &str) -> Option<B> {
         b.rect("courtyard", -w / 2.0 - 0.5, -h / 2.0 - 0.5, w / 2.0 + 0.5, h / 2.0 + 0.5);
     }
     Some(b)
+}
+
+/// `SW_DIP_SPSTx04_Slide_9.78x12.34mm_W7.62mm_P2.54mm`: DIP switch, one pair of pins per
+/// switch, numbered as an IC; row spacing 7.62 mm through-hole, 8.61 mm surface-mounted.
+pub(crate) fn dip_switch(name: &str) -> Option<B> {
+    let rest = name.strip_prefix("SW_DIP_SPSTx")?;
+    let n: usize = rest.get(..2)?.parse().ok()?;
+    if !(1..=12).contains(&n) {
+        return None;
+    }
+    let len = 2.54 * (n as f64 - 1.0) + 4.72;
+    let smd = match rest.get(2..)?.strip_prefix(&format!("_Slide_9.78x{}mm_W", num(len)))? {
+        "7.62mm_P2.54mm" => false,
+        "8.61mm_P2.54mm" => true,
+        _ => return None,
+    };
+    let mount = if smd { "SMD" } else { "through-hole" };
+    let mut b = B::new(format!("DIP switch, {n}-fold, slide, {mount}, pitch 2.54 mm"));
+    let (row, top) = if smd { (8.61, -(n as f64 - 1.0) * 1.27) } else { (7.62, 0.0) };
+    let left = if smd { -row / 2.0 } else { 0.0 };
+    for i in 0..2 * n {
+        let (x, k) = if i < n { (left, i) } else { (left + row, 2 * n - 1 - i) };
+        let y = top + k as f64 * 2.54;
+        if smd {
+            b.smd_rect(i + 1, x, y, 2.44, 1.12);
+        } else {
+            b.tht(i + 1, x, y, 1.6, 1.6, 0.8, i == 0);
+        }
+    }
+    let (cx, cy) = (left + row / 2.0, top + (n as f64 - 1.0) * 1.27);
+    b.body(cx - 4.89, cy - len / 2.0, cx + 4.89, cy + len / 2.0);
+    Some(b.done(0.25))
 }
