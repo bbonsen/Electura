@@ -41,6 +41,8 @@ pub struct Item {
     pub component: Option<usize>,
     pub locked: bool,
     pub keepout: bool,
+    /// What a keepout keeps out: 1 vias, 2 tracks, 4 the copper of polygons, 8 and 16 pads.
+    pub keeps: u8,
     pub what: What,
 }
 
@@ -173,6 +175,14 @@ pub fn shape_regions(data: &[u8], notes: &mut Notes) -> Vec<Item> {
     out
 }
 
+/// Older files do not say what a keepout keeps out: everything.
+const KEEPS_ALL: u8 = 31;
+
+/// What the keepout `f` keeps out, if it says so.
+fn keeps(f: Fields, at: usize) -> u8 {
+    f.u8(at).filter(|k| (1..=KEEPS_ALL).contains(k)).unwrap_or(KEEPS_ALL)
+}
+
 /// What all things begin with.
 fn common(f: Fields) -> Option<Item> {
     let flags = f.u16(1)?;
@@ -183,16 +193,17 @@ fn common(f: Fields) -> Option<Item> {
         component: f.index(7),
         locked: flags & 0x04 == 0,
         keepout: flags & 0x200 != 0,
+        keeps: KEEPS_ALL,
         what: What::Other,
     })
 }
 
 fn track(f: Fields) -> Option<Item> {
-    Some(Item { what: What::Track { a: f.point(13)?, b: f.point(21)?, width: f.mm(29)? }, ..common(f)? })
+    Some(Item { what: What::Track { a: f.point(13)?, b: f.point(21)?, width: f.mm(29)? }, keeps: keeps(f, 45), ..common(f)? })
 }
 
 fn arc(f: Fields) -> Option<Item> {
-    Some(Item { what: What::Arc { c: f.point(13)?, r: f.mm(21)?.abs(), from: f.f64(25)?, to: f.f64(33)?, width: f.mm(41)? }, ..common(f)? })
+    Some(Item { what: What::Arc { c: f.point(13)?, r: f.mm(21)?.abs(), from: f.f64(25)?, to: f.f64(33)?, width: f.mm(41)? }, keeps: keeps(f, 56), ..common(f)? })
 }
 
 fn via(f: Fields) -> Option<Item> {
@@ -252,6 +263,7 @@ fn region(x: &[u8], round: bool) -> Option<Item> {
         item.layer = l;
     }
     item.keepout |= props.yes("KEEPOUT") || props.has("KEEPOUTRESTRICTIONS") && item.layer == layer::KEEPOUT;
+    item.keeps = u8::try_from(props.int("KEEPOUTRESTRICTIONS")).ok().filter(|k| (1..=KEEPS_ALL).contains(k)).unwrap_or(KEEPS_ALL);
     item.what = What::Region(Region { outline, holes, kind: props.int("KIND"), board_cutout: props.yes("ISBOARDCUTOUT") });
     Some(item)
 }

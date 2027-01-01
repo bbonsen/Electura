@@ -91,3 +91,28 @@ fn further_boards_are_further_layouts() {
     // The third uses the second board too, which Altium cannot say: both ways this is told.
     assert!(told.iter().any(|w| w.contains("Small, no lights")) && back.warnings.iter().any(|w| w.contains("2 boards")), "{told:?} {:?}", back.warnings);
 }
+
+/// Areas that keep something out, one for every kind and one for all.
+fn keepouts(p: &mut Project) -> Vec<(bool, bool, bool)> {
+    let kinds = vec![(true, false, false), (false, true, false), (false, false, true), (true, true, false), (true, true, true)];
+    let b = p.board.as_mut().unwrap();
+    b.keepouts = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, k)| {
+            let x = 2.0 + 3.0 * i as f64;
+            electura_core::Keepout { id: format!("k{i}"), layers: vec![0], outline: vec![[x, 2.0], [x + 2.0, 2.0], [x + 2.0, 4.0], [x, 4.0]], vias: k.0, tracks: k.1, copper: k.2, components: false }
+        })
+        .collect();
+    kinds
+}
+
+#[test]
+fn keepouts_keep_their_kind() {
+    let path = format!("{}/../../ui/examples/configurations.electura", env!("CARGO_MANIFEST_DIR"));
+    let mut project: Project = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let kinds = keepouts(&mut project);
+    let (_, back) = there_and_back(&project);
+    let got: std::collections::BTreeSet<(i64, (bool, bool, bool))> = back.project.board.unwrap().keepouts.iter().map(|k| (k.outline.iter().map(|p| p[0].round() as i64).min().unwrap(), (k.vias, k.tracks, k.copper))).collect();
+    assert_eq!(got.into_iter().map(|g| g.1).collect::<Vec<_>>(), kinds);
+}

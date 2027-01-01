@@ -346,8 +346,12 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
             continue;
         }
         if i.keepout || i.layer == layer::KEEPOUT {
+            if i.keeps & 7 == 0 {
+                notes.lost.add("areas that only keep pads out");
+                continue;
+            }
             for o in footprint::outlines(&i.what) {
-                add_keepout(&mut board, on, o, |k| (k.tracks, k.vias, k.copper) = (true, true, true));
+                add_keepout(&mut board, on, o, |k| (k.vias, k.tracks, k.copper) = (i.keeps & 1 != 0, i.keeps & 2 != 0, i.keeps & 4 != 0));
             }
             continue;
         }

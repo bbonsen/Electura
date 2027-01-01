@@ -80,11 +80,13 @@ struct Head {
     component: u16,
     locked: bool,
     keepout: bool,
+    /// As [`crate::board::raw::Item::keeps`].
+    keeps: u8,
 }
 
 impl Head {
     fn on(layer: u8) -> Head {
-        Head { layer, net: NONE, component: NONE, locked: false, keepout: false }
+        Head { layer, net: NONE, component: NONE, locked: false, keepout: false, keeps: 31 }
     }
 
     fn bin(self) -> Bin {
@@ -366,7 +368,7 @@ impl Writer<'_> {
         }
         let mut props = List::default().set("V7_LAYER", layer_name(head.layer)).set("NAME", " ");
         if head.keepout {
-            props = props.bool("KEEPOUT", true).set("KEEPOUTRESTRICTIONS", 31);
+            props = props.bool("KEEPOUT", true).set("KEEPOUTRESTRICTIONS", head.keeps);
         }
         if cutout {
             props = props.bool("ISBOARDCUTOUT", true);
@@ -515,18 +517,18 @@ impl Writer<'_> {
             if !(k.tracks || k.vias || k.copper) {
                 continue;
             }
-            // What only keeps polygons out is a cut-out of polygons; Altium's keepouts are for everything.
+            // What only keeps polygons out is a cut-out of polygons.
             let only_copper = k.copper && !k.tracks && !k.vias;
-            if !only_copper && !(k.tracks && k.vias && k.copper) {
-                self.notes.simpler.add("areas that keep only tracks or only vias out (everything here)");
-            }
+            let kinds = u8::from(k.vias) | u8::from(k.tracks) << 1 | u8::from(k.copper) << 2;
+            // Pads are not spoken of in Electura; they stay out where everything else does.
+            let keeps = if kinds == 7 { 31 } else { kinds };
             let layers: Vec<u8> = match (&k.layers[..], only_copper) {
                 ([], true) => vec![layer::MULTI],
                 ([], false) => vec![layer::KEEPOUT],
                 (some, _) => some.iter().map(|l| self.layer(*l)).collect(),
             };
             for l in layers {
-                self.region(&k.outline, Head { keepout: !only_copper, ..Head::on(l) }, i64::from(only_copper), false);
+                self.region(&k.outline, Head { keepout: !only_copper, keeps, ..Head::on(l) }, i64::from(only_copper), false);
             }
         }
     }
