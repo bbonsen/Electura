@@ -297,12 +297,7 @@ In the 3D view: drag to turn, right button or `Shift` + drag to move, wheel to z
 | `crates/electura-footprints` | Standard footprints generated from package dimensions |
 | `crates/electura-kicad` | KiCad projects, symbols, schematics, footprints, boards |
 | `crates/electura-eagle` | Eagle schematics, boards and libraries |
-* **Altium designs** (File ▸ Altium schematic and board…) — open an Altium Designer project (choose the
-  `.PrjPcb` with its `.SchDoc` sheets and `.PcbDoc` boards), or a sheet or a board alone; add `.SchLib`
-  and `.PcbLib` libraries to yours; and write a project as such files. What could not be carried over is
-  listed. Nine public designs come in with the nets and pads that Altium and KiCad have for them.
-  **Nobody has opened an exported file in Altium Designer yet**; KiCad's importer reads the exported
-  boards correctly. Boards in Altium's text form and `.IntLib` files are not read.
+| `crates/electura-altium` | Altium schematics, boards and libraries |
 | `crates/electura-easyeda` | LCSC / EasyEDA component import |
 | `crates/electura-parts` | Part suppliers: requests, replies, prices, and what a design costs |
 | `crates/electura-fab` | Fabrication files, board house presets, the check before export and the reader for the preview |

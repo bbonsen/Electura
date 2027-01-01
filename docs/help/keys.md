@@ -67,9 +67,9 @@ field. `Ctrl+Shift+P` finds every command by its name.
 | `I` | Via |
 | `O` | Draw the board outline |
 | `Z` | Copper zone |
-| `C` | Cut-out or slot |
+| `C` | Hole or cut-out: round, slot, rectangle or free |
 | `K` | Area to keep free |
-| `H` | Mounting hole or logo |
+| `H` | Mounting hole for a screw, or a logo |
 | `T` | Text on the board |
 | `D` | Line on the board |
 | `R` `Shift+R` | Turn what is selected or being placed, clockwise or back |

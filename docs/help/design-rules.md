@@ -89,12 +89,16 @@ finding/drc/no-outline
 finding/drc/outside-board
 finding/drc/edge-clearance
 finding/drc/cutout
+finding/drc/cutout-corner
 -->
 
 * **The board has no outline.** [Draw one](board.md#outline).
 * **A component or copper is outside the outline.** Move it onto the board.
 * **Copper is too close to the edge.** The cutter would touch it. Move it, or make the board larger.
 * **A cut-out reaches the edge or lies outside.** Make it part of the outline instead, or move it.
+* **A corner of a cut-out is sharper than the milling tool leaves it.** Select the cut-out and give the corner a
+  [larger radius](board.md#holes-slots-and-cut-outs).
+* **A cut-out is narrower than the milling tool.** Make it at least as wide as the tool.
 
 ## Zones
 

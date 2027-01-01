@@ -130,14 +130,50 @@ For a rectangle, enter **Width** and **Height** on the right. For another shape 
 Drag a corner or an edge to change it. Double-click an edge to add a corner, `Alt`-click a corner to remove it.
 Zones, cut-outs and areas to keep free work the same way.
 
-## Cut-outs and slots
+## Round corners, cut corners and curved sides
+
+<!-- help
+command/board-corners
+-->
+
+With nothing selected, press **Round or cut corners** on the right, or click the outline. Cut-outs work the same
+way.
+
+* **Corners**: *Round (fillet)* with a **Radius**, *Cut off (chamfer)* with a **Length**, or *Sharp*. It changes all
+  corners. To change only some, pick their numbers on the right or click them on the board; `Shift` picks more
+  than one.
+* **Sides**: choose a side and give it an **Arc** in degrees or a **Radius**. 180° is half a circle, 0° is straight,
+  and a minus bends it the other way.
+
+Or drag the round dots beside the shape: those at the corners round them, those at the sides bend them.
+
+A corner stays round when you change the size of the board. Where a radius does not fit, the corner gets the
+largest one that does, and the panel says so.
+
+## Holes, slots and cut-outs
 
 <!-- help
 tool/board/cutout
+command/cutout-round
+command/cutout-slot
+command/cutout-rect
 -->
 
-`C` makes a hole in the board. With **Free** you click the corners. With **Slot** you click both ends, and
-**Width** is the diameter of the cutter.
+With nothing selected, **Corners and holes** on the right has a button for each kind. Or press `C` and choose the
+**Shape** above the drawing:
+
+* **Round**: enter the **Diameter** and click the centre.
+* **Slot**: enter the **Width** and click both ends.
+* **Rectangle**: enter a **Corner radius** if you want one, and click two opposite corners.
+* **Free**: click the corners; `Enter` closes it.
+
+Select one to enter its size and place on the right, or drag its squares.
+
+These are milled out of the board. For a screw, take a [mounting hole](#mounting-holes-and-logos).
+
+A milling tool is round, so it cannot make a sharp inner corner. **Milling tool** in the
+[design rules](#design-rules-and-net-classes) is its diameter; an inner corner needs at least half of that as its
+radius. The check says where a corner is too sharp, and the button **Round to …** on the right changes it.
 
 ## Copper zones
 
