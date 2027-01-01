@@ -70,7 +70,15 @@ pub fn read(files: &BTreeMap<String, String>, data: &BTreeMap<String, Vec<u8>>) 
     }
     if described.is_empty() {
         for path in databases.keys() {
-            let db = open(path)?;
+            // A file with such an ending can be anything; Windows leaves one in folders with pictures.
+            let db = match open(path) {
+                Ok(db) => db,
+                Err(_) if path.to_ascii_lowercase().ends_with("/thumbs.db") => continue,
+                Err(e) => {
+                    out.note(e);
+                    continue;
+                }
+            };
             let names: Vec<String> = db.tables().map(str::to_string).collect();
             for name in names {
                 match db.read(&name) {

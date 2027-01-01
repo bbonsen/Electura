@@ -142,6 +142,9 @@ fn a_library_in_a_database_by_itself_and_as_kicad_describes_it() {
     assert_eq!((r.symbol.as_str(), r.category.as_str(), r.props["Tolerance"].as_str(), r.approved), ("Device:R", "Resistors", "1.25", true));
     assert!(!by(&l, "EX-R-0300").approved);
     assert!(l.notes.iter().any(|n| n.contains("Odd")), "{:?}", l.notes);
+    let l = from_data(&[("shelf/parts.csv", TABLE)], &[("shelf/Thumbs.db", b"\xd0\xcf"), ("shelf/other.db", b"no")]).unwrap();
+    assert!(l.parts.len() == 2 && l.notes.iter().any(|n| n.starts_with("other.db: this is not an SQLite")) && !l.notes.iter().any(|n| n.contains("Thumbs")), "{:?}", l.notes);
+    assert!(from_data(&[], &[("shelf/other.db", b"no")]).unwrap_err().contains("other.db: this is not"));
 
     let plan = |source: Value| json!({"meta": {"version": 0}, "name": "x", "source": source, "libraries": [
         {"name": "R", "table": "Resistors", "key": "Part ID", "symbols": "Symbols", "footprints": "Footprints",

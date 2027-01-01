@@ -18,6 +18,10 @@ const KINDS = {
     about: 'The same files as in a shared folder, kept with git. Electura only reads it, and follows its main branch.',
     token: 'A repository that is not public wants a token that may read it. On GitHub you make one under Settings ▸ Developer settings ▸ Personal access tokens.',
   },
+  database: {
+    title: 'A database', button: 'Choose the file…', from: 'from a database', desktop: true,
+    about: 'An SQLite file with the parts in its tables, or the .kicad_dbl file by which KiCad uses one. For a database on a server put a web service before it.',
+  },
 };
 const kinds = () => Object.entries(KINDS).filter(([, k]) => isDesktop || !k.desktop);
 
@@ -133,7 +137,7 @@ function offer() {
       h('div', {}, h('strong', {}, k.title), h('p', { class: 'muted' }, k.about),
         k.address ? h('input', { type: 'text', value: typed[kind] || '', placeholder: k.address, 'aria-label': `Address of ${k.title.toLowerCase()}`, spellcheck: false, oninput: (e) => { typed[kind] = e.target.value; }, onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') void use(kind); } }) : null),
       h('button', { class: 'outline', disabled: !!busy, onclick: () => (k.address && !(typed[kind] || '').trim() ? toast('Type its address first.') : use(kind)) }, k.button))),
-    isDesktop ? null : h('p', { class: 'muted' }, 'A browser forgets the folder when the page is closed: choose it again for a refresh. The desktop app remembers it.'),
+    isDesktop ? null : h('p', { class: 'muted' }, 'A browser forgets the folder when the page is closed: choose it again for a refresh. The desktop app remembers it, and can use a git repository or a database. In a browser, put an SQLite file in the folder.'),
     h('p', { class: 'muted' }, 'No library yet? Save the parts of the design that is open as a table, give them numbers, and put it in a folder. ',
       h('button', { class: 'outline small', onclick: () => void template().catch(fail) }, 'Save parts.csv…')),
   ];

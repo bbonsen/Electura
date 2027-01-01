@@ -30,13 +30,19 @@ export function filesOf(dir) {
   const name = basename(dir), out = { name, texts: {}, data: {} };
   for (const inside of readdirSync(dir, { recursive: true })) {
     const path = join(dir, inside);
-    if (statSync(path).isFile()) out.texts[`${name}/${inside.replaceAll('\\', '/')}`] = readFileSync(path, 'utf8');
+    if (!statSync(path).isFile()) continue;
+    const at = `${name}/${inside.replaceAll('\\', '/')}`;
+    if (/\.sqlite(-wal)?$/.test(inside)) out.data[at] = readFileSync(path, 'base64'); else out.texts[at] = readFileSync(path, 'utf8');
   }
   return out;
 }
 
 /** The same as the file input of a browser gives it. */
-export const inputOf = (dir) => Object.entries(filesOf(dir).texts).map(([path, text]) => Object.assign(new File([text], path.split('/').pop()), { webkitRelativePath: path }));
+export function inputOf(dir) {
+  const { texts: t, data } = filesOf(dir);
+  const all = [...Object.entries(t), ...Object.entries(data).map(([path, d]) => [path, Buffer.from(d, 'base64')])];
+  return all.map(([path, content]) => Object.assign(new File([content], path.split('/').pop()), { webkitRelativePath: path }));
+}
 
 /** As much of IndexedDB as the app uses, kept in `data`: a Map for each profile. */
 export function databaseIn(data) {

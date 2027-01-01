@@ -10,21 +10,30 @@ use crate::files::{file_name, fingerprint, walk};
 use crate::git::{self, Failure};
 use crate::{ask, keys::blocking};
 use electura_fab::base64;
+use electura_parts::team::folder::DATABASES;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
+/// Largest database.
+const LARGEST_DATABASE: u64 = 64_000_000;
 /// Files of a library that hold text.
 const TEXTS: [&str; 4] = ["csv", "kicad_sym", "kicad_mod", "kicad_dbl"];
+/// SQLite keeps an offer to go back in `-journal` while it writes; it begins so.
+const WRITING: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Source {
     Folder { path: PathBuf },
     Git { url: String },
+    /// An SQLite file, or the file by which KiCad finds one beside it.
+    Database { path: PathBuf },
 }
 
 impl Source {
@@ -32,6 +41,7 @@ impl Source {
         match self {
             Source::Folder { path } => Shown { kind: "folder", place: path.to_string_lossy().into_owned() },
             Source::Git { url } => Shown { kind: "git", place: url.clone() },
+            Source::Database { path } => Shown { kind: "database", place: path.to_string_lossy().into_owned() },
         }
     }
 }
@@ -113,10 +123,12 @@ pub async fn team_choose(app: AppHandle, kind: String) -> Result<Option<Shown>, 
     let dialog = app.dialog().file();
     let picked = match kind.as_str() {
         "folder" => dialog.set_title("Folder of the library").blocking_pick_folder(),
+        "database" => dialog.set_title("Database of the library").add_filter("SQLite or KiCad database library", &[&DATABASES[..], &["kicad_dbl"]].concat()).blocking_pick_file(),
         _ => return Err("This is no kind of library.".into()),
     };
     let Some(picked) = picked else { return Ok(None) };
-    let source = Source::Folder { path: picked.into_path().map_err(|e| e.to_string())? };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let source = if kind == "folder" { Source::Folder { path } } else { Source::Database { path } };
     let shown = source.shown();
     *app.state::<Team>().next() = Some(source);
     Ok(Some(shown))
@@ -171,12 +183,18 @@ pub struct Files {
     /// The name of the folder.
     name: String,
     texts: BTreeMap<String, String>,
-    /// As base64: text that is not UTF-8, for the page to make sense of.
+    /// As base64: databases, and text that is not UTF-8, for the page to make sense of.
     data: BTreeMap<String, String>,
 }
 
 impl Files {
     fn add(&mut self, name: String, path: &Path) -> Result<(), String> {
+        if DATABASES.contains(&ending(&name).as_str()) {
+            let (data, newer) = database(path)?;
+            self.data.extend(newer.map(|n| (format!("{name}-wal"), base64::encode(&n))));
+            self.data.insert(name, base64::encode(&data));
+            return Ok(());
+        }
         match String::from_utf8(std::fs::read(path).map_err(|e| format!("Could not read {name}: {e}"))?) {
             Ok(text) => drop(self.texts.insert(name, text)),
             Err(e) => drop(self.data.insert(name, base64::encode(e.as_bytes()))),
@@ -194,17 +212,63 @@ impl Files {
 /// Is this a file of a library? Hidden folders, such as that of git, are left alone.
 fn belongs(path: &str, folder: bool) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    let ending = || name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    !name.starts_with('.') && (folder || name == "library.json" || TEXTS.contains(&ending().as_str()))
+    let known = || [&TEXTS[..], DATABASES].concat().contains(&ending(name).as_str());
+    !name.starts_with('.') && (folder || name == "library.json" || known())
+}
+
+fn ending(path: &str) -> String {
+    path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// A database and what stands in the `-wal` file beside it, both of one moment: another program may be
+/// writing it.
+fn database(path: &Path) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
+    let beside = |end: &str| PathBuf::from(format!("{}{end}", path.display()));
+    let seen = || [path.to_path_buf(), beside("-wal")].map(|p| p.metadata().ok().map(|m| (m.len(), m.modified().ok())));
+    let writing = || std::fs::File::open(beside("-journal")).is_ok_and(|f| { let mut head = Vec::new(); f.take(8).read_to_end(&mut head).is_ok() && head == WRITING });
+    for _ in 0..5 {
+        let before = seen();
+        if before.iter().flatten().map(|(n, _)| n).sum::<u64>() > LARGEST_DATABASE {
+            return Err(format!("{} is too large to be read.", file_name(path)));
+        }
+        if !writing() {
+            let data = std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", file_name(path)))?;
+            let newer = std::fs::read(beside("-wal")).ok().filter(|d| !d.is_empty());
+            if before == seen() && !writing() {
+                return Ok((data, newer));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Err(format!("{} is being written by another program. Try again in a moment.", file_name(path)))
 }
 
 fn in_folder(dir: &Path) -> Result<Files, String> {
+    chosen(dir, &belongs)
+}
+
+/// The library with this database: that file, with what belongs to it in its folder.
+fn with_database(path: &Path) -> Result<Files, String> {
+    let (dir, file) = (path.parent().ok_or("This is not a file.")?, file_name(path));
+    let described = ending(&file) == "kicad_dbl";
+    chosen(dir, &|inside, folder| {
+        let way: Vec<&str> = inside.split('/').skip(1).collect();
+        belongs(inside, folder)
+            && match way[..] {
+                [name] if folder => matches!(name, "symbols" | "footprints"),
+                [name] => name == file || name == "library.json" || (described && DATABASES.contains(&ending(name).as_str())),
+                _ => folder || matches!(ending(inside).as_str(), "kicad_sym" | "kicad_mod"),
+            }
+    })
+}
+
+fn chosen(dir: &Path, keep: &dyn Fn(&str, bool) -> bool) -> Result<Files, String> {
     if !dir.is_dir() {
         return Err(format!("The folder {} cannot be reached.", dir.display()));
     }
     let mut out = Files { name: file_name(dir), ..Files::default() };
     let (name, mut size) = (out.name.clone(), 0);
-    walk(dir, &name, &belongs, 0, &mut size, &mut |name, path| out.add(name, path))?;
+    walk(dir, &name, keep, 0, &mut size, &mut |name, path| out.add(name, path))?;
     Ok(out)
 }
 
@@ -212,6 +276,7 @@ fn in_folder(dir: &Path) -> Result<Files, String> {
 fn files(source: &Source, copies: &Path) -> Result<Files, Failure> {
     match source {
         Source::Folder { path } => Ok(in_folder(path)?),
+        Source::Database { path } => Ok(with_database(path)?),
         Source::Git { url } => {
             let (from, into) = (git::checked_address(url)?, copies.join(copy_name(url)));
             git::follow(&from, &into)?;
@@ -290,6 +355,27 @@ mod tests {
         assert_eq!((inside.name.as_str(), inside.texts.keys().map(String::as_str).collect::<Vec<_>>()), ("parts", vec!["parts/parts.csv"]));
         tidy(&t.0, None);
         assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_database_comes_with_what_belongs_to_it() {
+        let t = Temp::new("database");
+        for name in ["parts.sqlite", "parts.sqlite-wal", "other.db", "x.kicad_dbl", "table.csv", "library.json", "symbols/Own.kicad_sym", "symbols/parts.db", "elsewhere/Own.kicad_sym"] {
+            t.file(name, name);
+        }
+        let names = |file: &str| {
+            let f = with_database(&t.0.join(file)).unwrap();
+            let mut all: Vec<String> = f.texts.into_keys().chain(f.data.into_keys()).map(|p| p.split_once('/').unwrap().1.to_string()).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(names("parts.sqlite"), ["library.json", "parts.sqlite", "parts.sqlite-wal", "symbols/Own.kicad_sym"]);
+        assert_eq!(names("x.kicad_dbl"), ["library.json", "other.db", "parts.sqlite", "parts.sqlite-wal", "symbols/Own.kicad_sym", "x.kicad_dbl"]);
+        // While a program writes it, half of it may be new.
+        t.file("other.db-journal", WRITING);
+        assert!(database(&t.0.join("other.db")).unwrap_err().contains("being written"));
+        t.file("other.db-journal", [0; 8]);
+        assert_eq!(database(&t.0.join("other.db")).unwrap(), (b"other.db".to_vec(), None));
     }
 
     #[test]

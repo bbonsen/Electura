@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installPage } from './dom.mjs';
 import { loadCore, skip } from './wasm.mjs';
-import { databaseIn, filesOf, sharedFolder, TABLE } from './team-fixture.mjs';
+import { readFileSync } from 'node:fs';
+import { fromInput, readFiles } from '../src/features/teamlib/files.js';
+import { databaseIn, inputOf, filesOf, sharedFolder, TABLE } from './team-fixture.mjs';
 
 installPage();
 globalThis.window.__TAURI__ = { core: { invoke: async () => null }, event: { listen() {} } };
@@ -84,4 +86,16 @@ test('a folder that is no library does not take the place of the one in use', { 
   assert.equal(m.allParts().length, 4);
   pick = null;
   assert.equal(await use(m), undefined);
+});
+
+test('a database in the folder is read, and text as older programs write it', { skip }, async (t) => {
+  const shared = sharedFolder('Number,Value\n'), made = (name) => readFileSync(new URL(`../../crates/electura-parts/tests/team/${name}`, import.meta.url));
+  t.after(shared.remove);
+  shared.write('open.sqlite', made('open.sqlite'));
+  shared.write('open.sqlite-wal', made('open.sqlite-wal'));
+  const read = readFiles(await fromInput(inputOf(shared.dir)));
+  assert.deepEqual(read.library.parts.map((p) => [p.number, p.value]), [['A', 'new'], ['B', 'later']]);
+  assert.deepEqual(Object.keys(read.drawings.footprints), ['Odd:Odd_2Pad']);
+  const old = Object.assign(new File([Buffer.from('Number;Value\n1;4,7 \xb5F\n', 'latin1')], 'parts.csv'), { webkitRelativePath: 'x/parts.csv' });
+  assert.equal(readFiles(await fromInput([old])).library.parts[0].value, '4,7 µF');
 });
