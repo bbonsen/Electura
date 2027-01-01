@@ -172,9 +172,30 @@ IEC 61508.
 | Altium: schematic, board, library | ○ | `G2` |
 | Command line for every feature, for scripts and continuous integration | ◐ | all |
 
-### 2.13 Not planned
+### 2.13 Circuit simulation
 
-Circuit simulation (SPICE), electromagnetic field simulation, real-time editing by several people
+What the circuit does before there is a board, from the same schematic.
+
+| Feature | State | Package |
+|---|---|---|
+| Operating point, with the voltages and currents shown on the sheet | ○ | `S4` |
+| Signals over time, sweeps of a source or a value, and frequency response | ○ | `S4` |
+| Sources, probes and the settings of a run placed on the sheet and kept in the project | ○ | `S4` |
+| SPICE models: simple ones built in for the basic parts, those of a maker loaded from a file | ○ | `S4` |
+| Graphs with cursors, results as CSV, and the circuit as a SPICE netlist for other simulators | ○ | `S4` |
+| Says which parts have no model and what a run leaves out, rather than guessing | ○ | `S4` |
+
+### 2.14 Help
+
+| Feature | State | Package |
+|---|---|---|
+| A help window in the app, without internet: search, first steps, how to do each task, all keys | ○ | `H1` |
+| Help about what is in front of you: from a tool, a dialog, or a finding of a check | ○ | `H1` |
+| A short tour from an empty sheet to fabrication files | ○ | `H1` |
+
+### 2.15 Not planned
+
+Electromagnetic field simulation, real-time editing by several people
 at once, and an Electura cloud service. They are left out on purpose, so that the parts above get
 finished.
 
@@ -225,6 +246,7 @@ Electura/
 │   ├── electura-autoroute/   automatic routing
 │   ├── electura-fab/         Gerber, drill, pick-and-place, presets, check, reader
 │   ├── electura-sim/         voltage drop, current and heat
+│   ├── electura-spice/       circuit simulation                               planned  S4
 │   ├── electura-fmeda/       failure rates, failure modes, safety metrics, the report as a workbook
 │   ├── electura-plot/        sheets on paper: title block, SVG and PDF
 │   ├── electura-api/         commands and jobs, one module per area
