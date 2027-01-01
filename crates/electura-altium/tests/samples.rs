@@ -20,6 +20,32 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     out.sort();
 }
 
+/// Texts in a font that do not lie where KiCad has them, as seen from the first of them.
+fn texts(b: &electura_core::Board, theirs: &[(String, [f64; 2], f64)]) -> Vec<String> {
+    let mut pairs = Vec::new();
+    for d in &b.drawings {
+        let electura_core::Graphic::Text { x, y, text, size, anchor, .. } = &d.shape else { continue };
+        let same: Vec<_> = theirs.iter().filter(|t| t.0 == *text).collect();
+        let [their] = same[..] else { continue };
+        let width = text.chars().count() as f64 * size * 0.93;
+        let along = match anchor.as_str() {
+            "start" => 0.5,
+            "end" => -0.5,
+            _ => 0.0,
+        } * if d.layer == "silk-bottom" { -1.0 } else { 1.0 };
+        pairs.push((text, [x + along * width, *y], width, their));
+    }
+    println!("    {} texts in a font compared", pairs.len());
+    let Some(first) = pairs.first().map(|p| [p.1[0] - p.3 .1[0], p.1[1] - p.3 .1[1]]) else { return Vec::new() };
+    let mut off = Vec::new();
+    for (text, at, width, (_, place, long)) in pairs {
+        if (width - long).abs() > 0.02 || (0..2).any(|i| (at[i] - place[i] - first[i]).abs() > 0.02) {
+            off.push(format!("{text}: {at:?} {width:.3}, KiCad {place:?} {long:.3}"));
+        }
+    }
+    off
+}
+
 fn samples(endings: &[&str]) -> Vec<PathBuf> {
     let root = std::env::var("ELECTURA_ALTIUM_SAMPLES").expect("set ELECTURA_ALTIUM_SAMPLES to the folder of the designs");
     let mut all = Vec::new();
@@ -83,6 +109,10 @@ fn boards_are_as_kicad_reads_them() {
         let length: f64 = b.tracks.iter().flat_map(|t| t.pts.windows(2)).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum();
         println!("    {} pads, KiCad {}; {} vias, KiCad {} and {inside} in pads; {length:.1} mm of straight tracks and arcs, KiCad {:.1} without arcs; {} zones, KiCad {}", mine.len(), theirs.pads.len(), b.vias.len(), theirs.vias, theirs.tracks, b.zones.len(), theirs.zones);
         told("different pads", &diff);
+        // That board is of an older Altium, which did not keep the sizes of its texts.
+        let off = if name(&path).starts_with("NODEMCU") { Vec::new() } else { texts(b, &theirs.boxes) };
+        told("texts in a font at another place or of another width", &off);
+        bad.extend(off);
         if !diff.is_empty() {
             bad.push(format!("{}: {} pads", name(&path), diff.len()));
         }

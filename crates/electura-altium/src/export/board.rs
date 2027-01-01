@@ -5,6 +5,7 @@
 
 use super::records::{block, text_block, Bin, List};
 use super::schematic::{part_id, unique_id, unique_path, Names};
+use crate::board::footprint::seen_from_behind;
 use crate::board::raw::layer;
 use crate::cfb::Builder;
 use crate::notes::Notes;
@@ -165,7 +166,9 @@ pub fn board(p: &Project, b: &Board, find: &dyn Fn(&str) -> Option<Footprint>, n
                 continue;
             }
         };
-        w.graphic(&d.shape, Head::on(on), d.line_width(), &|x, y| [x, y], on == layer::BOTTOM_SILK);
+        let back = on == layer::BOTTOM_SILK;
+        let shape = if back { seen_from_behind(d.shape.clone()) } else { d.shape.clone() };
+        w.graphic(&shape, Head::on(on), d.line_width(), &|x, y| [x, y], back);
     }
     w.rules(b);
     w.finish(b)

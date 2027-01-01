@@ -233,7 +233,8 @@ fn text(f: Fields, plain: String, wide: &HashMap<usize, String>) -> Option<Item>
         is_comment: f.u8(40).unwrap_or(0) != 0,
         is_designator: f.u8(41).unwrap_or(0) != 0,
         font: f.u8(43) == Some(1),
-        extent: f.mm(123).zip(f.mm(127)).map(|(w, h)| [w, h]),
+        // Older records, which are shorter, have what was left there by another text.
+        extent: f.u8(251).and(f.mm(124)).zip(f.mm(128)).map(|(w, h)| [w, h]),
     });
     Some(Item { what, ..common(f)? })
 }

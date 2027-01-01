@@ -207,17 +207,34 @@ pub fn drawing(what: &What, at: &dyn Fn(P) -> P, mirrored: bool) -> Option<(Grap
     })
 }
 
-/// Size of the letters of a text here, and how high it is in Altium. Letters here are 0.8 of their
-/// height wide. Those of a font are narrower, and its height is that of a whole line: the text
-/// gets the size at which it is as wide as in Altium.
-fn letters(t: &raw::Text, longest: usize) -> (f64, f64) {
+/// On the back of the board a text is mirrored about the place it stands on, so that it starts
+/// at the other side of it.
+pub fn seen_from_behind(mut g: Graphic) -> Graphic {
+    if let Graphic::Text { anchor, .. } = &mut g {
+        *anchor = match anchor.as_str() {
+            "start" => "end".into(),
+            "end" => "start".into(),
+            _ => return g,
+        };
+    }
+    g
+}
+
+/// Width of a letter in Electura, in parts of its height; in Altium's letters of lines it is 0.8.
+const LETTER: f64 = 0.93;
+
+/// Size of the letters of a text here, and how wide and high it is in Altium. The height of a font
+/// is that of a whole line, and its letters are narrower: the text gets the size at which it is as
+/// wide as in Altium.
+fn letters(t: &raw::Text, longest: usize) -> (f64, [f64; 2]) {
+    let n = longest as f64;
     if !t.font || longest == 0 {
-        return (t.height, t.height);
+        return (t.height, [n * t.height * 0.8, t.height]);
     }
     let seen = t.extent.filter(|e| e[0] > 0.0 && e[1] > 0.0 && e[0] < 2.0 * t.height * longest as f64 && e[1] < 2.0 * t.height);
     match seen {
-        Some([w, h]) => ((w / (longest as f64 * 0.8)).clamp(t.height * 0.2, t.height), h),
-        None => (t.height * 0.7, t.height),
+        Some([w, h]) => ((w / (n * LETTER)).clamp(t.height * 0.2, t.height), [w, h]),
+        None => (t.height * 0.6, [n * t.height * 0.6 * LETTER, t.height]),
     }
 }
 
@@ -226,13 +243,12 @@ pub fn text(t: &raw::Text, at: &dyn Fn(P) -> P, notes: &mut Notes) -> Vec<Graphi
     let (s, c) = t.rot.to_radians().sin_cos();
     let lines: Vec<&str> = t.text.lines().filter(|l| !l.trim().is_empty()).collect();
     let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-    let (size, high) = letters(t, longest);
+    let (size, [width, high]) = letters(t, longest);
     if t.font {
         notes.simpler.add("texts in a font of the computer (letters of lines here, as wide)");
     }
     // It starts at the lower left corner; texts here stand on the middle of their height.
     let up = [-s * high / 2.0, -c * high / 2.0];
-    let width = longest as f64 * size * 0.8;
     let turned = (t.rot.rem_euclid(180.0) - 90.0).abs() < 89.0;
     if turned && !lines.is_empty() {
         notes.simpler.add("turned texts on the board");
@@ -418,14 +434,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_text_on_the_back_runs_to_the_left_from_its_start() {
+        let t = raw::Text { at: [10.0, 0.0], height: 1.0, mirrored: true, text: "AB".into(), ..Default::default() };
+        let g = text(&t, &|p| p, &mut Notes::default()).remove(0);
+        // From 10 to the left: it ends at 10 as one looks through the board, and starts there from behind.
+        assert!(matches!(&g, Graphic::Text { x, anchor, .. } if *x == 10.0 && anchor == "end"));
+        assert!(matches!(seen_from_behind(g), Graphic::Text { anchor, .. } if anchor == "start"));
+    }
+
+    #[test]
     fn a_text_in_a_font_is_as_wide_as_in_altium() {
         let t = |font, extent| raw::Text { height: 4.0, font, extent, ..Default::default() };
-        assert_eq!(letters(&t(false, Some([7.2, 2.1])), 6), (4.0, 4.0));
-        let (size, high) = letters(&t(true, Some([7.2, 2.1])), 6);
-        assert!((size - 1.5).abs() < 1e-9 && high == 2.1);
+        assert_eq!(letters(&t(false, Some([7.2, 2.1])), 6).0, 4.0);
+        let (size, drawn) = letters(&t(true, Some([7.2, 2.1])), 6);
+        assert!((size * LETTER * 6.0 - 7.2).abs() < 1e-9 && drawn == [7.2, 2.1]);
         // Nothing of use in the file.
         for extent in [None, Some([-1.0, 900.0])] {
-            assert!((letters(&t(true, extent), 6).0 - 2.8).abs() < 1e-9);
+            assert!((letters(&t(true, extent), 6).0 - 2.4).abs() < 1e-9);
         }
     }
 }

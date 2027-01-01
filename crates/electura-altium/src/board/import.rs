@@ -441,7 +441,12 @@ pub fn import(pcb: &Pcb, project: &mut Project, instances: &[Instance], notes: &
                         continue;
                     }
                 };
+                let back = i.layer == layer::BOTTOM_SILK;
+                if t.mirrored != back {
+                    notes.simpler.add("texts on the board that are to be read from the other side");
+                }
                 for shape in footprint::text(t, &|p| p, notes) {
+                    let shape = if back { footprint::seen_from_behind(shape) } else { shape };
                     board.drawings.push(Drawing { id: format!("d{}", board.drawings.len() + 1), layer: name.into(), width: (t.stroke > 0.0).then(|| r6(t.stroke)), shape });
                 }
             }

@@ -29,6 +29,7 @@ pub fn converted(board: &Path, dir: &Path) -> Result<String, String> {
 }
 
 pub struct Judged {
+    pub boxes: Vec<(String, [f64; 2], f64)>,
     pub pads: Vec<PlacedPad>,
     pub tracks: f64,
     pub vias: usize,
@@ -97,7 +98,9 @@ pub fn read(text: &str) -> Judged {
     };
     let tracks = list(&root, "segment").iter().map(ends).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).sum();
     let zones = list(&root, "zone").iter().filter(|z| z.child("keepout").is_none()).count();
-    Judged { pads, tracks, vias: list(&root, "via").len(), zones, copper: copper.len() }
+    // Texts in a font: what they say, their middle, and their longer side.
+    let boxes = list(&root, "gr_text_box").iter().filter(|t| t.child("effects").and_then(|e| e.child("font")).is_some_and(|f| f.child("face").is_some())).map(|t| (t.arg_text(0).unwrap_or_default().to_string(), ends(t))).map(|(t, (a, b))| (t, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], (a[0] - b[0]).abs().max((a[1] - b[1]).abs()))).collect();
+    Judged { boxes, pads, tracks, vias: list(&root, "via").len(), zones, copper: copper.len() }
 }
 
 /// Move `b` so that it lies on `a`: by the difference that most pads of the same name have.
