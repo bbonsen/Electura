@@ -33,6 +33,7 @@ function computer(pick) {
     },
   };
 }
+const use = async (m, kind = 'folder', address = '') => { const where = await m.locate(kind, address); return where ? m.use(where) : undefined; };
 const values = (m) => Object.fromEntries(m.allParts().map((p) => [p.number, p.value]));
 
 test('two computers see a change after a refresh, and keep the last copy without a connection', { skip }, async (t) => {
@@ -41,9 +42,9 @@ test('two computers see a change after a refresh, and keep the last copy without
   const [a, b] = [computer(() => shared.dir), computer(() => shared.dir)];
   const one = await a.start();
   assert.equal(one.inUse(), null);
-  assert.equal((await one.choose('folder')).changes, null, 'the first time there is nothing to compare with');
+  assert.equal((await use(one)).changes, null, 'the first time there is nothing to compare with');
   const two = await b.start();
-  await two.choose('folder');
+  await use(two);
   assert.deepEqual(values(one), values(two));
   assert.equal(one.inUse().name, 'Example Works');
 
@@ -76,11 +77,11 @@ test('a folder that is no library does not take the place of the one in use', { 
   t.after(() => { good.remove(); bad.remove(); });
   let pick = good.dir;
   const c = computer(() => pick), m = await c.start();
-  await m.choose('folder');
+  await use(m);
   pick = bad.dir;
-  await assert.rejects(m.choose('folder'), /no column for the part number/);
+  await assert.rejects(use(m), /no column for the part number/);
   assert.equal(c.shell.kept.place, good.dir);
   assert.equal(m.allParts().length, 4);
   pick = null;
-  assert.equal(await m.choose('folder'), undefined);
+  assert.equal(await use(m), undefined);
 });

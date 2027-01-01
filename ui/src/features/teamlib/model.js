@@ -105,17 +105,29 @@ function pickFolder() {
   });
 }
 
-/** Use the library in a folder the user picks. Resolves to what changed, or undefined when none was picked. */
-export async function choose(kind) {
-  if (!isDesktop) {
-    const files = await pickFolder();
-    return files ? { changes: await take({ kind, place: files.name }, readFiles(files)) } : undefined;
-  }
-  const where = await ask('team_choose', { kind });
-  if (!where) return undefined;
-  const read = readFiles(await ask('team_files', { new: true }));
-  await ask('team_keep');
+/** Errors of the desktop app that a token may help against, by their kind. */
+export const wantsToken = (err) => ['sign-in', 'not-found'].includes(err?.kind);
+
+/**
+ * Where a library is: what the user picked or agreed to, as { kind, place }; null when nothing. An
+ * address is for the kinds that have one.
+ */
+export async function locate(kind, address = '') {
+  if (isDesktop) return address ? ask('team_address', { kind, address }) : ask('team_choose', { kind });
+  const files = await pickFolder();
+  return files && { kind, place: files.name, files };
+}
+
+/** Use the library that was located, when there are parts in it. Resolves to { changes }. */
+export async function use({ files, ...where }) {
+  const read = readFiles(files || await ask('team_files', { new: true }));
+  if (isDesktop) await ask('team_keep');
   return { changes: await take(where, read) };
+}
+
+/** Keep a token for the place of a library, in the key store of the system. */
+export async function setToken({ place }, token) {
+  await ask('repo_sign_in', { url: place, token });
 }
 
 /**
@@ -123,7 +135,7 @@ export async function choose(kind) {
  * folder. When it cannot be reached, this throws and the last copy stays in use.
  */
 export async function refresh() {
-  if (!isDesktop) return choose(about.kind);
+  if (!isDesktop) { const where = await locate(about.kind); return where ? use(where) : undefined; }
   try {
     return { changes: await take({ kind: about.kind, place: about.place }, readFiles(await ask('team_files', { new: false }))) };
   } catch (err) {

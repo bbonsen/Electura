@@ -13,9 +13,18 @@ const KINDS = {
     title: 'A shared folder', button: 'Choose the folder…', from: 'from a folder',
     about: 'A folder on a server or one that a service keeps the same on all computers, with a table parts.csv and, if you like, symbols and footprints of your own.',
   },
+  git: {
+    title: 'A git repository', button: 'Use it…', from: 'from a git repository', address: 'https://github.com/owner/parts', desktop: true,
+    about: 'The same files as in a shared folder, kept with git. Electura only reads it, and follows its main branch.',
+    token: 'A repository that is not public wants a token that may read it. On GitHub you make one under Settings ▸ Developer settings ▸ Personal access tokens.',
+  },
 };
+const kinds = () => Object.entries(KINDS).filter(([, k]) => isDesktop || !k.desktop);
 
 let dialog = null, busy = '', said = '';
+/** Addresses that were typed, by kind, and the library that waits for a token: { where, again(), refused }. */
+const typed = {};
+let waiting = null;
 
 const number = (n) => n.toLocaleString('en');
 const many = (n, word) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
@@ -38,7 +47,7 @@ async function run(text, work, done) {
     const result = await work();
     if (result !== undefined) said = done(result);
   } catch (err) {
-    fail(err);
+    fail(err instanceof Error ? err : new Error(err?.message || String(err)));
   } finally {
     busy = '';
     draw();
@@ -46,14 +55,37 @@ async function run(text, work, done) {
   }
 }
 
-const use = (kind) => run('Reading the library…', () => model.choose(kind), ({ changes }) => (changes ? `Read again: ${changesInWords(changes)}.` : ''));
+/** Do what may be refused without a token; then the dialog asks for one, and `work` is done again with it. */
+async function signedIn(where, work) {
+  try {
+    const result = await work();
+    waiting = null;
+    return result;
+  } catch (err) {
+    if (!model.wantsToken(err) || !KINDS[where.kind].token) throw err;
+    waiting = { where, work, why: err.message };
+    if (dialog && !dialog.open) dialog.showModal();
+    return undefined;
+  }
+}
 
-/** Get it anew; also from the panel and the menu. */
-export const refreshNow = () => run('Refreshing…', () => model.refresh(), ({ changes }) => {
+const use = (kind) => run('Reading the library…', async () => {
+  const where = await model.locate(kind, KINDS[kind].address && (typed[kind] || '').trim());
+  return where ? signedIn(where, () => model.use(where)) : undefined;
+}, ({ changes }) => (changes ? `Read again: ${changesInWords(changes)}.` : ''));
+
+const refreshed = ({ changes }) => {
   const text = `The library is up to date: ${changesInWords(changes)}.`;
   if (!dialog?.open) toast(text);
   return text;
-});
+};
+/** Get it anew; also from the panel and the menu. */
+export const refreshNow = () => run('Refreshing…', () => signedIn(model.inUse(), () => model.refresh()), refreshed);
+
+const sendToken = (token) => {
+  const { where, work } = waiting;
+  return run('Reading the library…', async () => { await model.setToken(where, token); return signedIn(where, work); }, () => '');
+};
 export const isBusy = () => !!busy;
 
 async function stop() {
@@ -82,12 +114,25 @@ function inUse(a) {
   ];
 }
 
+/** The field for a token, where the library wants one. */
+function tokenField() {
+  const { where, why } = waiting;
+  const field = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Token', placeholder: 'Token', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') void sendToken(field.value); } });
+  return [
+    h('p', {}, h('strong', {}, why)), h('p', { class: 'teamlib-path' }, where.place),
+    h('p', { class: 'muted' }, `${KINDS[where.kind].token} It is kept in the key store of your system and goes only to this address.`),
+    h('div', { class: 'teamlib-address' }, field, h('button', { class: 'primary', disabled: !!busy, onclick: () => void sendToken(field.value) }, 'Use this token'),
+      h('button', { class: 'outline', disabled: !!busy, onclick: () => { waiting = null; draw(); } }, 'Not now')),
+  ];
+}
+
 function offer() {
   return [
     h('p', {}, 'The parts your company or team has approved, with your own part numbers and fields. They come first in the search, and Electura marks parts in a design that are not in the library or are no longer as it has them.'),
-    ...Object.entries(KINDS).map(([kind, k]) => h('div', { class: 'teamlib-kind' },
-      h('div', {}, h('strong', {}, k.title), h('p', { class: 'muted' }, k.about)),
-      h('button', { class: 'outline', disabled: !!busy, onclick: () => use(kind) }, k.button))),
+    ...kinds().map(([kind, k]) => h('div', { class: 'teamlib-kind' },
+      h('div', {}, h('strong', {}, k.title), h('p', { class: 'muted' }, k.about),
+        k.address ? h('input', { type: 'text', value: typed[kind] || '', placeholder: k.address, 'aria-label': `Address of ${k.title.toLowerCase()}`, spellcheck: false, oninput: (e) => { typed[kind] = e.target.value; }, onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') void use(kind); } }) : null),
+      h('button', { class: 'outline', disabled: !!busy, onclick: () => (k.address && !(typed[kind] || '').trim() ? toast('Type its address first.') : use(kind)) }, k.button))),
     isDesktop ? null : h('p', { class: 'muted' }, 'A browser forgets the folder when the page is closed: choose it again for a refresh. The desktop app remembers it.'),
     h('p', { class: 'muted' }, 'No library yet? Save the parts of the design that is open as a table, give them numbers, and put it in a folder. ',
       h('button', { class: 'outline small', onclick: () => void template().catch(fail) }, 'Save parts.csv…')),
@@ -100,7 +145,7 @@ export function draw() {
   const button = (text, action, kind = 'outline') => h('button', { class: kind, disabled: !!busy, onclick: action }, text);
   dialog.replaceChildren(
     h('div', { class: 'dialog-head' }, h('strong', {}, 'Library of a company or team'), h('span', { class: 'spacer' }), helpButton('dialog/team-library')),
-    h('div', { class: 'teamlib-body' }, a ? inUse(a) : offer(), busy || said ? h('p', { role: 'status', class: busy ? 'muted' : 'teamlib-said' }, busy || said) : null),
+    h('div', { class: 'teamlib-body' }, waiting ? tokenField() : a ? inUse(a) : offer(), busy || said ? h('p', { role: 'status', class: busy ? 'muted' : 'teamlib-said' }, busy || said) : null),
     h('div', { class: 'dialog-foot' },
       a ? button('Stop using it…', () => void stop()) : null, h('span', { class: 'spacer' }),
       h('button', { onclick: () => dialog.close() }, 'Close'),
@@ -111,5 +156,6 @@ export function draw() {
 export function open(el) {
   dialog = el;
   said = '';
+  waiting = null;
   draw();
 }

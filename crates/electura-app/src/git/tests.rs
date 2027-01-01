@@ -359,3 +359,41 @@ fn versions_another_program_fetched_are_not_taken_back() {
     let e = ann.commit(&project("2k"), "Mine", &|disk| disk == project("1k")).unwrap_err();
     assert_eq!((e.kind, ann.on_disk().unwrap()), ("found", project("5k")));
 }
+
+#[test]
+fn a_copy_for_reading_follows_the_repository() {
+    let place = Place::new();
+    let ann = place.pair();
+    let (git, hub, copy) = (place.git(), place.0.join("hub").to_string_lossy().into_owned(), place.0.join("deep/copy"));
+    let read = || std::fs::read_to_string(copy.join("board.electura")).unwrap();
+    Repo::follow(&git, &hub, &copy, None).unwrap();
+    assert_eq!(read(), project("1k"));
+    // Another history takes the place of this one too: nobody works in the copy.
+    std::fs::write(copy.join("board.electura"), "changed by hand").unwrap();
+    std::fs::write(ann.root.join("parts.csv"), "Number").unwrap();
+    place.by_hand("ann", &["add", "parts.csv"]);
+    place.by_hand("ann", &["commit", "--quiet", "--amend", "-m", "Other"]);
+    place.by_hand("ann", &["push", "--quiet", "--force"]);
+    Repo::follow(&git, &hub, &copy, None).unwrap();
+    assert_eq!((read(), copy.join("parts.csv").exists()), (project("1k"), true));
+    // Without the repository the copy stays as it was.
+    std::fs::rename(place.0.join("hub"), place.0.join("away")).unwrap();
+    assert!(Repo::follow(&git, &hub, &copy, None).is_err());
+    assert!(copy.join("parts.csv").exists());
+    assert!(Repo::follow(&git, &hub, &place.0.join("other"), None).is_err() && !place.0.join("other").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_repository_leads_nowhere_in_a_copy_for_reading() {
+    let place = Place::new();
+    let ann = place.pair();
+    std::os::unix::fs::symlink("/etc/hosts", ann.root.join("parts.csv")).unwrap();
+    place.by_hand("ann", &["add", "parts.csv"]);
+    place.by_hand("ann", &["commit", "--quiet", "-m", "Link"]);
+    place.by_hand("ann", &["push", "--quiet"]);
+    let copy = place.0.join("copy");
+    Repo::follow(&place.git(), &place.0.join("hub").to_string_lossy(), &copy, None).unwrap();
+    assert!(!copy.join("parts.csv").is_symlink());
+    assert_eq!(std::fs::read_to_string(copy.join("parts.csv")).unwrap(), "/etc/hosts");
+}

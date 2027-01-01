@@ -9,6 +9,9 @@ dialog.teamlib-dialog[open] { display: flex; flex-direction: column; }
 .teamlib-kind { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .teamlib-kind > div { flex: 1; min-width: 0; }
 .teamlib-kind > button { flex: none; }
+.teamlib-kind input { width: 100%; margin-top: 6px; }
+.teamlib-address { display: flex; gap: 8px; align-items: center; }
+.teamlib-address input { flex: 1; min-width: 0; }
 .teamlib-notes ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow-y: auto; }
 .teamlib-said { font-weight: 600; }
 .teamlib-list { overflow-y: auto; padding: 8px; height: min(420px, 56vh); }

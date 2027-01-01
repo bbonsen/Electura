@@ -73,6 +73,7 @@ fn main() {
             libraries::libraries_stop,
             teamlib::team_state,
             teamlib::team_choose,
+            teamlib::team_address,
             teamlib::team_files,
             teamlib::team_keep,
             teamlib::team_forget,

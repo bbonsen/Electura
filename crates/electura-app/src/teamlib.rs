@@ -1,18 +1,20 @@
 //! The library of a company or team: where it is, and getting its files for the page.
 //!
-//! The page does not name a place. The user picks one in a dialog of this app, and the page then asks
-//! for what is there. A new place is tried first: it takes the place of the one in use when the page
+//! The page does not name a place. The user picks one in a dialog of this app, or agrees to an address in
+//! one, which the page cannot answer; the page then asks for what is there. A new place is tried first: it takes the place of the one in use when the page
 //! has found parts in it and says so ([`team_keep`]). What the files mean is for the core; the last copy
-//! of the library is kept by the page.
+//! of the library is kept by the page. Of a git repository there is a copy with the data of the app, for
+//! reading only.
 
-use crate::files::{file_name, walk};
-use crate::keys::blocking;
+use crate::files::{file_name, fingerprint, walk};
+use crate::git::{self, Failure};
+use crate::{ask, keys::blocking};
 use electura_fab::base64;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 /// Files of a library that hold text.
@@ -22,12 +24,14 @@ const TEXTS: [&str; 4] = ["csv", "kicad_sym", "kicad_mod", "kicad_dbl"];
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Source {
     Folder { path: PathBuf },
+    Git { url: String },
 }
 
 impl Source {
     fn shown(&self) -> Shown {
         match self {
             Source::Folder { path } => Shown { kind: "folder", place: path.to_string_lossy().into_owned() },
+            Source::Git { url } => Shown { kind: "git", place: url.clone() },
         }
     }
 }
@@ -39,10 +43,11 @@ pub struct Shown {
     place: String,
 }
 
-/// A source that is being tried.
 #[derive(Default)]
 pub struct Team {
+    /// A source that is being tried.
     next: Mutex<Option<Source>>,
+    working: Mutex<()>,
 }
 
 impl Team {
@@ -73,6 +78,29 @@ fn source(app: &AppHandle, new: bool) -> Result<Source, String> {
     found.ok_or_else(|| "No library was chosen.".into())
 }
 
+/// Where the copies of repositories are.
+fn copies(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("teamlib"))
+}
+
+fn copy_name(url: &str) -> String {
+    format!("{:016x}", fingerprint(url))
+}
+
+/// Delete the copies but the one of `source`.
+fn tidy(copies: &Path, source: Option<&Source>) {
+    let needed = match source {
+        Some(Source::Git { url }) => copy_name(url),
+        _ => String::new(),
+    };
+    for e in std::fs::read_dir(copies).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy() != needed {
+            // One that stays takes room, and is in nobody's way.
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// The library in use, if there is one.
 #[tauri::command]
 pub async fn team_state(app: AppHandle) -> Result<Option<Shown>, String> {
@@ -94,19 +122,41 @@ pub async fn team_choose(app: AppHandle, kind: String) -> Result<Option<Shown>, 
     Ok(Some(shown))
 }
 
+/// Ask the user if the library may be fetched from an address. `None` when it may not.
+#[tauri::command]
+pub async fn team_address(window: WebviewWindow, kind: String, address: String) -> Result<Option<Shown>, String> {
+    let app = window.app_handle().clone();
+    let (source, question) = match kind.as_str() {
+        "git" => {
+            let url = git::checked_address(&address).map_err(|f| f.message)?.url;
+            let question = format!("Fetch the library of your company or team from the git repository\n\n{url}\n\nElectura only reads it. It keeps a copy on this computer.");
+            (Source::Git { url }, question)
+        }
+        _ => return Err("This is no kind of library.".into()),
+    };
+    if !ask::confirm(window, question).await {
+        return Ok(None);
+    }
+    let shown = source.shown();
+    *app.state::<Team>().next() = Some(source);
+    Ok(Some(shown))
+}
+
 /// Use the source that was tried from now on.
 #[tauri::command]
 pub async fn team_keep(app: AppHandle) -> Result<(), String> {
     let source = source(&app, true)?;
     keep(&kept_file(&app)?, &source)?;
     *app.state::<Team>().next() = None;
-    Ok(())
+    let copies = copies(&app)?;
+    blocking(move || { tidy(&copies, Some(&source)); Ok(()) }).await
 }
 
 /// Use no library any more. What is at its place stays as it is.
 #[tauri::command]
 pub async fn team_forget(app: AppHandle) -> Result<(), String> {
     *app.state::<Team>().next() = None;
+    tidy(&copies(&app)?, None);
     match std::fs::remove_file(kept_file(&app)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Could not forget the library: {e}")),
         _ => Ok(()),
@@ -133,6 +183,12 @@ impl Files {
         }
         Ok(())
     }
+
+    /// The same under the name people know the folder by.
+    fn named(self, name: String) -> Files {
+        let under = |path: String| path.split_once('/').map_or(path.clone(), |(_, inside)| format!("{name}/{inside}"));
+        Files { texts: self.texts.into_iter().map(|(p, t)| (under(p), t)).collect(), data: self.data.into_iter().map(|(p, d)| (under(p), d)).collect(), name: name.clone() }
+    }
 }
 
 /// Is this a file of a library? Hidden folders, such as that of git, are left alone.
@@ -152,17 +208,31 @@ fn in_folder(dir: &Path) -> Result<Files, String> {
     Ok(out)
 }
 
-fn files(source: &Source) -> Result<Files, String> {
+/// The files of a source; `copies` is where a repository is kept.
+fn files(source: &Source, copies: &Path) -> Result<Files, Failure> {
     match source {
-        Source::Folder { path } => in_folder(path),
+        Source::Folder { path } => Ok(in_folder(path)?),
+        Source::Git { url } => {
+            let (from, into) = (git::checked_address(url)?, copies.join(copy_name(url)));
+            git::follow(&from, &into)?;
+            let name = url.trim_end_matches('/').rsplit(['/', ':']).next().unwrap_or_default().trim_end_matches(".git").to_string();
+            Ok(in_folder(&into)?.named(name))
+        }
     }
 }
 
 /// The files of the library as they are now; with `new` of the one that is being tried.
 #[tauri::command]
-pub async fn team_files(app: AppHandle, new: bool) -> Result<Files, String> {
-    let source = source(&app, new)?;
-    blocking(move || files(&source)).await
+pub async fn team_files(app: AppHandle, new: bool) -> Result<Files, Failure> {
+    let (source, copies) = (source(&app, new)?, copies(&app)?);
+    tauri::async_runtime::spawn_blocking(move || {
+        let team = app.state::<Team>();
+        // Two at once would work in the same copy of a repository.
+        let _one = team.working.lock().unwrap_or_else(|e| e.into_inner());
+        files(&source, &copies)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -198,14 +268,28 @@ mod tests {
             assert_eq!(kept(s), None);
             keep(s, &Source::Folder { path: shared.0.clone() }).unwrap();
         }
-        let see = |s: &PathBuf| files(&kept(s).unwrap()).map(|f| f.texts.into_values().collect::<String>());
+        let see = |s: &PathBuf| files(&kept(s).unwrap(), &one.0).map(|f| f.texts.into_values().collect::<String>());
         assert_eq!(see(&settings[0]), see(&settings[1]));
         shared.file("parts.csv", "Number,Value\nEX-1,12k\n");
         for s in &settings {
             assert!(see(s).unwrap().contains("12k"));
         }
         std::fs::remove_dir_all(&shared.0).unwrap();
-        assert!(see(&settings[0]).unwrap_err().contains("cannot be reached"));
+        assert!(see(&settings[0]).unwrap_err().message.contains("cannot be reached"));
+    }
+
+    #[test]
+    fn the_copy_of_a_repository_that_is_not_used_any_more_goes() {
+        let t = Temp::new("copies");
+        let source = Source::Git { url: "https://example.com/a/parts".into() };
+        t.file(&format!("{}/parts.csv", copy_name("https://example.com/a/parts")), "x");
+        t.file("other/parts.csv", "x");
+        tidy(&t.0, Some(&source));
+        assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 1);
+        let inside = in_folder(&t.0.join(copy_name("https://example.com/a/parts"))).unwrap().named("parts".into());
+        assert_eq!((inside.name.as_str(), inside.texts.keys().map(String::as_str).collect::<Vec<_>>()), ("parts", vec!["parts/parts.csv"]));
+        tidy(&t.0, None);
+        assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 0);
     }
 
     #[test]
