@@ -92,7 +92,32 @@ If pins or sizes are only in pictures, **Ask a model** can read them, with the s
 [assistant](assistant.md). Before anything is sent you see which pages go where. Check those answers with extra
 care.
 
-## From KiCad
+## All of KiCad's libraries
+
+<!-- help
+menu/file/import/KiCad’s libraries…
+dialog/kicad-libraries
+command/kicad-libraries
+-->
+
+KiCad comes with more than 20,000 symbols, 15,000 footprints and 7,000 3D models. Electura can search them together
+with its own. **File ▸ KiCad’s libraries…** sets that up, once.
+
+* **KiCad is on this computer:** the desktop app finds it. Press **Use its libraries**.
+* **KiCad is somewhere else:** press **Choose a folder…** and take the folder with `symbols` and `footprints` in it.
+* **You do not have KiCad:** press **Download them…** in the desktop app. You see the terms first.
+* **In a browser:** choose the folder. The symbols and footprints are copied into the browser, which takes half a
+  minute. The browser forgets the folder when you close the page; choose it again for 3D models you have not seen yet.
+
+Nothing in KiCad's own folder is changed. A project keeps the symbols and footprints it uses, so it also opens where
+these libraries are not.
+
+With downloaded libraries, the 3D model of a part can be fetched from gitlab.com when a board first needs it. That
+site then sees which packages you use. You choose this before the download.
+
+**Stop using them…** takes them out of the search. A download or a copy is deleted; your own folder stays.
+
+## One library from KiCad
 
 <!-- help
 menu/file/import/KiCad symbol library…
@@ -102,7 +127,8 @@ menu/file/import/KiCad footprint library (a folder)…
 **File ▸ KiCad symbol library…** opens the component library; press **Import KiCad library…** there and choose
 `.kicad_sym` files. **KiCad footprint library (a folder)…** takes a whole `.pretty` folder.
 
-Libraries of Eagle and Altium are under [Import and export](import-export.md).
+To search everything KiCad has, see [above](#all-of-kicads-libraries). Libraries of Eagle and Altium are under
+[Import and export](import-export.md).
 
 ## What the editors check
 

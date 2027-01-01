@@ -25,6 +25,8 @@ let desk = { found: [], release: '', source: '' };
 /** { entries, footprints, symbolCount, footprintCount, libraries } once the index has been read. */
 let index = null;
 let reading = null;
+/** Goes up when other libraries are chosen: what was being read of the ones before is then of no use. */
+let round = 0;
 /** In a browser: name of a model -> its file in the folder that was picked since the page was opened. */
 let models = new Map();
 /** Symbols and footprints that were asked for, by id. */
@@ -33,6 +35,7 @@ const symbols = new Map(), footprints = new Map();
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 
 function reset() {
+  round++;
   index = null;
   reading = null;
   symbols.clear();
@@ -82,17 +85,17 @@ export const contents = () => index || nothing;
 
 /** Read the index, once. Resolves to the contents, which are empty without libraries. */
 export function load() {
+  const mine = round;
   reading ||= (async () => {
-    const mine = reading;
     if ((await state()).used === null) return contents();
     const rows = tauri ? await ask('libraries_index') : await store.unpack(await store.get('state', 'index'));
     const ready = prepare(JSON.parse(typeof rows === 'string' ? rows : new TextDecoder().decode(rows)));
     // Meanwhile others may have been chosen.
-    if (reading && mine && reading !== mine) return contents();
+    if (mine !== round) return load();
     index = ready;
     told();
     return index;
-  })().catch((err) => { reading = null; throw err; });
+  })().catch((err) => { if (mine === round) reading = null; throw err; });
   return reading;
 }
 

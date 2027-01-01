@@ -2,7 +2,7 @@
 // installed KiCad, and can download the libraries after the user has seen their terms; a browser gets
 // a folder from the user. What is done with them is in `kicad/index.js`.
 
-import { register, style, refresh, openDialog } from '../../shell.js';
+import { register, style, refresh, openDialog, helpButton } from '../../shell.js';
 import { h, toast, fail } from '../../ui.js';
 import { isDesktop, confirm } from '../../platform.js';
 import * as kicad from '../../kicad/index.js';
@@ -135,7 +135,7 @@ function draw() {
       isDesktop ? button(used ? 'Choose another folder…' : 'Choose a folder…', () => use(null)) : button(used ? 'Choose the folder again…' : 'Choose the folder…', pickFolder, used ? 'outline' : 'primary'),
     ];
   dialog.replaceChildren(
-    h('div', { class: 'dialog-head' }, h('strong', {}, view === 'terms' ? 'Download KiCad’s libraries' : 'KiCad’s libraries')),
+    h('div', { class: 'dialog-head' }, h('strong', {}, view === 'terms' ? 'Download KiCad’s libraries' : 'KiCad’s libraries'), h('span', { class: 'spacer' }), helpButton('dialog/kicad-libraries')),
     h('div', { class: 'libraries-body' }, (now ? (view === 'terms' ? terms() : used ? inUse(used) : offer()) : [h('p', { class: 'muted' }, 'Looking for KiCad…')]),
       busy ? h('div', { class: 'libraries-busy', role: 'status' }, h('progress', busy.all ? { max: busy.all, value: busy.done } : {}), h('span', {}, busy.text)) : null),
     h('div', { class: 'dialog-foot' }, buttons),

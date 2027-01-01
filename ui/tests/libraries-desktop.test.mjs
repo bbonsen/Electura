@@ -68,6 +68,25 @@ test('an installed KiCad is offered and used with one click', { skip }, async ()
   assert.equal(lib.libraryCount(), own);
 });
 
+test('libraries that were chosen while others were being read are not replaced by those', { skip }, async () => {
+  const index = answers.libraries_index, use = answers.libraries_use, state = desk;
+  let old = null;
+  desk = used('installed');
+  answers.libraries_index = () => new Promise((resolve) => { old = () => resolve(new TextEncoder().encode('{"symbols":{"Old":[["X","","","",1,1,0,""]]},"footprints":{}}').buffer); });
+  const first = kicad.load();
+  await until(() => old);
+  answers.libraries_index = index;
+  answers.libraries_use = () => (desk = used('chosen', { path: '/Other' }));
+  await kicad.use('/Other');
+  old();
+  await first;
+  assert.deepEqual(kicad.contents().libraries.map((l) => l.name), ['Zeta']);
+  answers.libraries_use = use;
+  await kicad.forget();
+  assert.equal(kicad.contents().libraries.length, 0);
+  desk = state;
+});
+
 test('a download begins only after the terms, can be stopped, and says how far it is', { skip }, async () => {
   await open();
   button('Download them').click();

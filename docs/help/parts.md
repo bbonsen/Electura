@@ -6,11 +6,13 @@
 dialog/picker
 -->
 
-`A` opens the component library: 488 symbols that come with Electura, and your own. Type what you need, such as
+`A` opens the component library: more than 1,200 symbols that come with Electura, and your own. Type what you need, such as
 `opamp` or `nmos`, or choose a group on the left. `Enter` places the one that is marked.
 
 These symbols are general. For a real part you still choose a value, a footprint and a part number, in the
 panel on the right.
+
+With [KiCad's libraries](library.md#all-of-kicads-libraries) the search finds more than 20,000 others.
 
 Your own components stand under *My components*. How to make them is in [Your own components](library.md).
 
@@ -41,10 +43,11 @@ dialog/footprints
 -->
 
 A footprint is the pattern of pads on the board. Press the magnifying glass next to **Footprint** to choose
-one. Those that fit the pins of the part come first. Electura has about 400 standard packages; they follow the
+one. Those that fit the pins of the part come first. Electura has more than 700 standard packages; they follow the
 names and sizes of KiCad. Always compare with the datasheet before you order boards.
 
-If yours is not there, [draw it](library.md#the-footprint-editor).
+If yours is not there, look in [KiCad's libraries](library.md#all-of-kicads-libraries), or
+[draw it](library.md#the-footprint-editor).
 
 ## Parts lists
 

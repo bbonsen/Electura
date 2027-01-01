@@ -35,7 +35,7 @@ Each piece also goes by itself:
 | KiCad board (.kicad_pcb) | Saves the board |
 | Netlist for KiCad PCB (.net) | Saves what is connected to what, to draw the board in KiCad |
 
-Libraries of KiCad: see [Your own components](library.md#from-kicad).
+Libraries of KiCad: see [Your own components](library.md#all-of-kicads-libraries).
 
 ## Eagle
 

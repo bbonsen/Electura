@@ -28,8 +28,7 @@ the version at the top of this page. Problems there are public: leave out anythi
 
 ## Licence
 
-Electura is free to use, change and pass on, under the MIT licence or the Apache licence 2.0, at your option. Electura
-comes without any warranty.
+Electura is free to use, change and pass on, under the Apache licence 2.0. Electura comes without any warranty.
 
 The footprints follow the names and sizes of KiCad's libraries but are made by Electura itself. Datasheets are
 read with PDF.js, by Mozilla (Apache licence 2.0).

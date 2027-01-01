@@ -12,7 +12,19 @@ panel/view3d-panel
 * `1` looks from above, `2` from below, `3` at an angle. `F` fits the board in the window.
 * **Show**, on the right, hides components, silkscreen, solder mask, copper or the board.
 
-The bodies are simple shapes of the size of each package. They are not models of one maker's part.
+A component has a detailed model when there is one on your computer, and else a simple shape of the size of its package.
+The panel says how many have which.
+
+## Detailed models
+
+[KiCad's libraries](library.md#all-of-kicads-libraries) bring models for most packages. For another one, select the
+component and press **STEP file…** under *3D model*. Many makers offer such a file on the page of the part.
+
+* **Shift** and **Turn** put the model in its place on the pads.
+* **Simple body** goes back to the plain shape, and **Reset** to the model the footprint came with.
+
+A change goes for all components with that footprint. The file stays on this computer: the project keeps only its name, so
+someone else sees a simple shape until they have the file as well.
 
 ## Heights and collisions
 
@@ -28,5 +40,5 @@ for the module above it. Click one to go there.
 menu/file/export/Board as STEP (3D)
 -->
 
-**Export STEP…** saves the board with its components as solids. Most programs for mechanical design read that
-file. Check the heights first: the enclosure will be made to them.
+**Export STEP…** saves the board with its components as solids, detailed ones where there is a model.
+Most programs for mechanical design read that file. Check the heights first: the enclosure will be made to them.
