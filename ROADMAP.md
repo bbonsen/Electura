@@ -34,7 +34,6 @@ Known limits, each with the package that removes it:
 |---|---|
 | Pictures, shapes and tables on a KiCad schematic are not imported, and what differs per variant besides being fitted is not either; the import names them | open |
 | Text on the board cannot be turned (turned text on a KiCad board is kept for the way back); a logo cannot be made from a picture | open |
-| The design check after an edit takes about 0.25 s in the browser on the speed board, §10 of ARCHITECTURE asks 0.2 s | open |
 | The heat calculation makes small packages such as SOT-223 40 to 80 % too warm | open |
 | On macOS, *Quit* in the Dock and logging out end the desktop app without a question: the project is kept, an unsaved drawing in a library editor is not | open |
 
@@ -643,5 +642,6 @@ Tests show that the parts work; this shows that a person can make a board with t
 | `G2` Altium | done, on `main`: import and export, with entries in the File menu; nine public designs come in with the nets Altium stored on their boards and the pads KiCad's import finds, and the libraries with the pins and pads Altium itself lists. Open: someone with Altium to open an exported file, which nobody has done; not used in the desktop app | `claude/g2-altium-d38dd8` |
 | `H1` Help | done, on `main`: 20 pages in `docs/help/`, shown in the app and on GitHub; a test fails when a menu entry, tool, panel, dialog, command or finding has no page. Written from the browser build; the Help menu in the menu bar of a Mac and the window *Versions and GitHub* (desktop app only) not yet tried by hand | `claude/h1-help-665af4` |
 | `A5` Board shape | done, on `main`; used by hand in the browser build; the desktop app, and Eagle and Altium themselves, still to try | `claude/a5-board-shape-914324` |
+| `A6` Curved tracks and teardrops | done, on its branch; used by hand in the browser build; KiCad reads the teardrops without a finding. Eagle and Altium get no teardrops, and the notes say so. Not yet tried in the desktop app, nor in Eagle and Altium themselves | `claude/a6-curved-tracks-fe49e4` |
 | `R1` Release | preview 0.1.0 before `T1`, at the user's wish: unsigned installers for three systems, made by `.github/workflows/release.yml`. Open: signing, updates, opening a file with a double click, a guide for contributors (the one for users is `docs/help/`) | `main` |
 | all others | open | – |
